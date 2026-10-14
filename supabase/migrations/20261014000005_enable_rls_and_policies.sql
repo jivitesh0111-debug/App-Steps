@@ -61,8 +61,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.milestones TO authenticated;
 GRANT SELECT ON public.challenge_groups TO authenticated;
 REVOKE INSERT, UPDATE, DELETE ON public.challenge_groups FROM authenticated;
 
-GRANT SELECT, UPDATE ON public.group_members TO authenticated;
-REVOKE INSERT, DELETE ON public.group_members FROM authenticated;
+GRANT SELECT ON public.group_members TO authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.group_members FROM authenticated;
+GRANT UPDATE (share_milestones) ON public.group_members TO authenticated;
 
 GRANT SELECT ON public.user_achievements TO authenticated;
 REVOKE INSERT, UPDATE, DELETE ON public.user_achievements FROM authenticated;

@@ -80,6 +80,28 @@ CREATE TRIGGER trg_daily_logs_immutable_guard
   FOR EACH ROW
   EXECUTE FUNCTION public.guard_daily_log_immutable_fields();
 
+-- Trigger to guard against forged created_at on daily_logs insert
+CREATE OR REPLACE FUNCTION public.guard_daily_log_insert()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  -- If created_at is explicitly specified and differs from current server timestamp by more than 5 seconds, reject the forged timestamp
+  IF NEW.created_at IS NOT NULL AND abs(extract(epoch from (NEW.created_at - now()))) > 5 THEN
+    RAISE EXCEPTION 'FORGED_CREATED_AT_DENIED' USING ERRCODE = '22000';
+  END IF;
+  NEW.created_at := now();
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_daily_logs_guard_insert ON public.daily_logs;
+CREATE TRIGGER trg_daily_logs_guard_insert
+  BEFORE INSERT ON public.daily_logs
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_daily_log_insert();
+
 -- Table: milestones
 CREATE TABLE IF NOT EXISTS public.milestones (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

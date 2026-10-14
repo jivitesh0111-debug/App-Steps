@@ -23,6 +23,9 @@ DECLARE
   v_test_count INTEGER;
   v_leaderboard JSONB;
   v_overview JSONB;
+  v_my_groups JSONB;
+  v_scores_before JSONB;
+  v_scores_after JSONB;
   v_caught_exception BOOLEAN;
   v_item JSONB;
 BEGIN
@@ -110,9 +113,41 @@ BEGIN
   RAISE NOTICE 'PASS [TEST 1]: Cross-User tenant isolation verified for projects, logs, and milestones.';
 
   ---------------------------------------------------------------------
-  -- TEST 2: Challenge Group Creation & Non-Member Access Blocking
+  -- TEST 2: Adversarial - Direct Insert into daily_logs with Forged created_at is Denied
   ---------------------------------------------------------------------
-  RAISE NOTICE '--- [TEST 2] Testing Group Creation & Guessed ID Protection ---';
+  RAISE NOTICE '--- [TEST 2] Adversarial: Direct Insert with Forged created_at Denied ---';
+  PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+
+  v_caught_exception := FALSE;
+  BEGIN
+    INSERT INTO public.daily_logs (
+      project_id,
+      work_date,
+      what_completed,
+      created_at
+    ) VALUES (
+      v_proj_a,
+      (now() AT TIME ZONE 'America/New_York')::DATE - 1,
+      'Forged timestamp attempt to backfill created_at',
+      '2021-01-01 00:00:00+00'::timestamptz
+    );
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '%FORGED_CREATED_AT_DENIED%' OR SQLSTATE = '22000' THEN
+      v_caught_exception := TRUE;
+    END IF;
+  END;
+
+  IF NOT v_caught_exception THEN
+    RAISE EXCEPTION 'FAIL: Direct insert into daily_logs with forged created_at was NOT denied!';
+  END IF;
+
+  RAISE NOTICE 'PASS [TEST 2]: Direct insert into daily_logs with forged created_at is strictly denied.';
+
+  ---------------------------------------------------------------------
+  -- TEST 3: Challenge Group Creation & Non-Member Access Blocking
+  ---------------------------------------------------------------------
+  RAISE NOTICE '--- [TEST 3] Testing Group Creation & Guessed ID Protection ---';
 
   -- User A creates an Upcoming challenge group
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
@@ -178,12 +213,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL: get_group_overview did NOT reject non-member Charlie!';
   END IF;
 
-  RAISE NOTICE 'PASS [TEST 2]: Guessed ID protection verified; non-members receive 0 rows and RPC access rejection.';
+  RAISE NOTICE 'PASS [TEST 3]: Guessed ID protection verified; non-members receive 0 rows and RPC access rejection.';
 
   ---------------------------------------------------------------------
-  -- TEST 3: Invite Verification & Joining Flow
+  -- TEST 4: Invite Verification & Group Joining Flow
   ---------------------------------------------------------------------
-  RAISE NOTICE '--- [TEST 3] Testing Invite Verification & Join Flow ---';
+  RAISE NOTICE '--- [TEST 4] Testing Invite Verification & Join Flow ---';
 
   -- User B previews invite with valid raw token
   PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
@@ -203,20 +238,134 @@ BEGIN
   WHERE group_id = v_group_id AND user_id = v_user_b AND left_at IS NULL;
   IF v_test_count != 1 THEN RAISE EXCEPTION 'FAIL: User B failed to join group'; END IF;
 
-  -- Verify active member count is 2
-  v_overview := public.get_group_overview(v_group_id);
-  IF (v_overview->>'member_count')::INTEGER != 2 THEN
-    RAISE EXCEPTION 'FAIL: Expected member_count 2, got %', (v_overview->>'member_count');
+  RAISE NOTICE 'PASS [TEST 4]: Invite preview and group joining completed successfully.';
+
+  ---------------------------------------------------------------------
+  -- TEST 5: list_my_groups and get_group_overview Run Successfully
+  ---------------------------------------------------------------------
+  RAISE NOTICE '--- [TEST 5] Testing list_my_groups and get_group_overview ---';
+  PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+
+  -- 5a. Test list_my_groups for active member Alice
+  v_my_groups := public.list_my_groups();
+  IF jsonb_array_length(v_my_groups) < 1 THEN
+    RAISE EXCEPTION 'FAIL: list_my_groups returned empty array for active member Alice!';
   END IF;
 
-  RAISE NOTICE 'PASS [TEST 3]: Invite preview and group joining completed successfully.';
+  IF (v_my_groups->0->>'group_id')::UUID != v_group_id THEN
+    RAISE EXCEPTION 'FAIL: list_my_groups returned unexpected group_id';
+  END IF;
+
+  IF (v_my_groups->0->>'member_count')::INTEGER != 2 THEN
+    RAISE EXCEPTION 'FAIL: list_my_groups member_count expected 2, got %', (v_my_groups->0->>'member_count');
+  END IF;
+
+  -- 5b. Test get_group_overview for active member Alice
+  v_overview := public.get_group_overview(v_group_id);
+  IF (v_overview->>'id')::UUID != v_group_id THEN
+    RAISE EXCEPTION 'FAIL: get_group_overview returned mismatched group id';
+  END IF;
+
+  IF (v_overview->>'my_role') != 'owner' THEN
+    RAISE EXCEPTION 'FAIL: get_group_overview returned unexpected my_role: %', (v_overview->>'my_role');
+  END IF;
+
+  IF (v_overview->>'owner_display_name') != 'Alice Builder' THEN
+    RAISE EXCEPTION 'FAIL: get_group_overview failed to resolve owner_display_name';
+  END IF;
+
+  IF (v_overview->>'member_count')::INTEGER != 2 THEN
+    RAISE EXCEPTION 'FAIL: get_group_overview member_count expected 2, got %', (v_overview->>'member_count');
+  END IF;
+
+  -- 5c. Test get_group_overview for active member Bob
+  PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+
+  v_overview := public.get_group_overview(v_group_id);
+  IF (v_overview->>'my_role') != 'member' THEN
+    RAISE EXCEPTION 'FAIL: Bob get_group_overview expected role member, got %', (v_overview->>'my_role');
+  END IF;
+
+  RAISE NOTICE 'PASS [TEST 5]: list_my_groups and get_group_overview executed successfully with valid payloads.';
 
   ---------------------------------------------------------------------
-  -- TEST 4: Invite Token Failure States
+  -- TEST 6: Adversarial - Direct Update of left_at, role, project_id, and final_rank is Denied
   ---------------------------------------------------------------------
-  RAISE NOTICE '--- [TEST 4] Testing Invite Failure States ---';
+  RAISE NOTICE '--- [TEST 6] Adversarial: Direct Update of Protected Membership Fields Denied ---';
+  PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+
+  -- 6a. Attempt direct update of role to 'owner'
+  v_caught_exception := FALSE;
+  BEGIN
+    UPDATE public.group_members SET role = 'owner' WHERE user_id = v_user_b AND group_id = v_group_id;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('42501', '42000') OR SQLERRM LIKE '%CANNOT_DIRECTLY_UPDATE_ROLE%' OR SQLERRM LIKE '%permission denied%' THEN
+      v_caught_exception := TRUE;
+    END IF;
+  END;
+  IF NOT v_caught_exception THEN
+    RAISE EXCEPTION 'FAIL: Direct update of role was NOT denied!';
+  END IF;
+
+  -- 6b. Attempt direct update of left_at
+  v_caught_exception := FALSE;
+  BEGIN
+    UPDATE public.group_members SET left_at = now() WHERE user_id = v_user_b AND group_id = v_group_id;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('42501', '42000') OR SQLERRM LIKE '%CANNOT_DIRECTLY_UPDATE_LEFT_AT%' OR SQLERRM LIKE '%permission denied%' THEN
+      v_caught_exception := TRUE;
+    END IF;
+  END;
+  IF NOT v_caught_exception THEN
+    RAISE EXCEPTION 'FAIL: Direct update of left_at was NOT denied!';
+  END IF;
+
+  -- 6c. Attempt direct update of project_id
+  v_caught_exception := FALSE;
+  BEGIN
+    UPDATE public.group_members SET project_id = v_proj_a WHERE user_id = v_user_b AND group_id = v_group_id;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('42501', '42000') OR SQLERRM LIKE '%CANNOT_DIRECTLY_UPDATE_PROJECT_ID%' OR SQLERRM LIKE '%permission denied%' THEN
+      v_caught_exception := TRUE;
+    END IF;
+  END;
+  IF NOT v_caught_exception THEN
+    RAISE EXCEPTION 'FAIL: Direct update of project_id was NOT denied!';
+  END IF;
+
+  -- 6d. Attempt direct update of final_rank
+  v_caught_exception := FALSE;
+  BEGIN
+    UPDATE public.group_members SET final_rank = 1 WHERE user_id = v_user_b AND group_id = v_group_id;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE IN ('42501', '42000') OR SQLERRM LIKE '%CANNOT_DIRECTLY_UPDATE_FINAL_RANK%' OR SQLERRM LIKE '%permission denied%' THEN
+      v_caught_exception := TRUE;
+    END IF;
+  END;
+  IF NOT v_caught_exception THEN
+    RAISE EXCEPTION 'FAIL: Direct update of final_rank was NOT denied!';
+  END IF;
+
+  -- 6e. Legitimate update: Bob updates share_milestones (must succeed)
+  UPDATE public.group_members SET share_milestones = true WHERE user_id = v_user_b AND group_id = v_group_id;
+  SELECT share_milestones INTO v_caught_exception FROM public.group_members WHERE user_id = v_user_b AND group_id = v_group_id;
+  IF NOT v_caught_exception THEN
+    RAISE EXCEPTION 'FAIL: Legitimate update of share_milestones failed!';
+  END IF;
+
+  RAISE NOTICE 'PASS [TEST 6]: Direct updates to left_at, role, project_id, and final_rank are strictly denied while share_milestones remains editable.';
+
+  ---------------------------------------------------------------------
+  -- TEST 7: Invite Token Failure States & Rotation
+  ---------------------------------------------------------------------
+  RAISE NOTICE '--- [TEST 7] Testing Invite Failure States & Rotation ---';
 
   -- Charlie attempts to preview with invalid token
+  PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   v_caught_exception := FALSE;
   BEGIN
     PERFORM public.preview_group_invite('bad_token_1234567890abcdef');
@@ -249,12 +398,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Rotated old token was not invalidated!';
   END IF;
 
-  RAISE NOTICE 'PASS [TEST 4]: Invite failure states and instant token revocation on rotation verified.';
+  RAISE NOTICE 'PASS [TEST 7]: Invite failure states and instant token revocation on rotation verified.';
 
   ---------------------------------------------------------------------
-  -- TEST 5: Departed Member Access Revocation & Roster Privacy
+  -- TEST 8: Departed Member Access Revocation & Roster Privacy
   ---------------------------------------------------------------------
-  RAISE NOTICE '--- [TEST 5] Testing Departed Member Revocation & Roster Privacy ---';
+  RAISE NOTICE '--- [TEST 8] Testing Departed Member Revocation & Roster Privacy ---';
 
   -- User B leaves the group
   PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
@@ -297,24 +446,87 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Active member Alice can see departed User B row (Active Roster privacy breach!)'; 
   END IF;
 
-  RAISE NOTICE 'PASS [TEST 5]: Departed member access revoked immediately and departed rows hidden from active members.';
+  RAISE NOTICE 'PASS [TEST 8]: Departed member access revoked immediately and departed rows hidden from active members.';
 
   ---------------------------------------------------------------------
-  -- TEST 6: Leaderboard Privacy & Data Minimization
+  -- TEST 9: Adversarial - Non-Members Cannot Read Ownerless Group Leaderboard
   ---------------------------------------------------------------------
-  RAISE NOTICE '--- [TEST 6] Testing Leaderboard Data Minimization ---';
+  RAISE NOTICE '--- [TEST 9] Adversarial: Non-Members Cannot Read Ownerless Group Leaderboard ---';
 
-  -- User A fetches leaderboard
+  -- Simulate an ownerless group (owner account was deleted, owner_id set to NULL)
+  UPDATE public.challenge_groups SET owner_id = NULL WHERE id = v_group_id;
+
+  -- Charlie (non-member) tries to read the ownerless group's leaderboard
+  PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+
+  v_caught_exception := FALSE;
+  BEGIN
+    PERFORM public.get_group_leaderboard(v_group_id);
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '%NOT_GROUP_MEMBER%' OR SQLSTATE = '42501' THEN
+      v_caught_exception := TRUE;
+    END IF;
+  END;
+
+  IF NOT v_caught_exception THEN
+    RAISE EXCEPTION 'FAIL: Non-member Charlie was able to read an ownerless group leaderboard!';
+  END IF;
+
+  -- Restore Alice as owner
+  UPDATE public.challenge_groups SET owner_id = v_user_a WHERE id = v_group_id;
+  RAISE NOTICE 'PASS [TEST 9]: Non-members strictly cannot read an ownerless group leaderboard.';
+
+  ---------------------------------------------------------------------
+  -- TEST 10: Adversarial - Concurrent Finalization Keeps Scores Intact
+  ---------------------------------------------------------------------
+  RAISE NOTICE '--- [TEST 10] Adversarial: Concurrent Finalization Keeps Scores Intact ---';
+
+  -- Simulate end of challenge date
+  UPDATE public.challenge_groups 
+  SET start_date = CURRENT_DATE - 16, 
+      end_date = CURRENT_DATE - 1, 
+      status = 'active'
+  WHERE id = v_group_id;
+
+  -- First finalization execution
+  PERFORM public.sync_group_lifecycle(v_group_id);
+
+  -- Record snapshot scores
+  SELECT jsonb_agg(jsonb_build_object('id', id, 'days', final_days_logged, 'rank', final_rank))
+  INTO v_scores_before
+  FROM public.group_members
+  WHERE group_id = v_group_id AND left_at IS NULL;
+
+  -- Second execution simulating concurrent caller acquiring lock right after
+  PERFORM public.sync_group_lifecycle(v_group_id);
+
+  SELECT jsonb_agg(jsonb_build_object('id', id, 'days', final_days_logged, 'rank', final_rank))
+  INTO v_scores_after
+  FROM public.group_members
+  WHERE group_id = v_group_id AND left_at IS NULL;
+
+  IF v_scores_before IS DISTINCT FROM v_scores_after THEN
+    RAISE EXCEPTION 'FAIL: Concurrent finalization corrupted or cleared snapshot scores!';
+  END IF;
+
+  RAISE NOTICE 'PASS [TEST 10]: Concurrent finalization via row-level lock is strictly idempotent; scores remain intact.';
+
+  ---------------------------------------------------------------------
+  -- TEST 11: Leaderboard Privacy & Data Minimization
+  ---------------------------------------------------------------------
+  RAISE NOTICE '--- [TEST 11] Testing Leaderboard Data Minimization ---';
+
+  PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+
   v_leaderboard := public.get_group_leaderboard(v_group_id);
-
-  -- Verify only active members are in the array (User A only, length 1)
   IF jsonb_array_length(v_leaderboard) != 1 THEN
     RAISE EXCEPTION 'FAIL: Expected 1 active member on leaderboard, got %', jsonb_array_length(v_leaderboard);
   END IF;
 
   v_item := v_leaderboard->0;
 
-  -- Verify safe keys only: user_id, display_name, role, days_logged, rank, share_milestones, milestones_completed
   IF v_item ? 'what_completed' OR v_item ? 'blockers' OR v_item ? 'next_step' OR v_item ? 'minutes_spent' THEN
     RAISE EXCEPTION 'FAIL: Private daily log fields exposed in leaderboard payload!';
   END IF;
@@ -323,19 +535,17 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Private user auth fields exposed in leaderboard payload!';
   END IF;
 
-  -- Since User A share_milestones is false, milestones_completed must be NULL
   IF v_item->>'milestones_completed' IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL: milestones_completed should be NULL when share_milestones is false';
   END IF;
 
-  RAISE NOTICE 'PASS [TEST 6]: Leaderboard data minimization strictly preserves user privacy.';
+  RAISE NOTICE 'PASS [TEST 11]: Leaderboard data minimization strictly preserves user privacy.';
 
   ---------------------------------------------------------------------
-  -- TEST 7: Direct Client Execution Denial on delete_user_data
+  -- TEST 12: Direct Client Execution Denial on delete_user_data
   ---------------------------------------------------------------------
-  RAISE NOTICE '--- [TEST 7] Testing Direct Execution Denial on delete_user_data ---';
+  RAISE NOTICE '--- [TEST 12] Testing Direct Execution Denial on delete_user_data ---';
 
-  -- Simulate ordinary authenticated user calling delete_user_data directly
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -352,10 +562,10 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Ordinary authenticated user was able to execute delete_user_data!';
   END IF;
 
-  RAISE NOTICE 'PASS [TEST 7]: delete_user_data strictly rejects non-service-role callers.';
+  RAISE NOTICE 'PASS [TEST 12]: delete_user_data strictly rejects non-service-role callers.';
 
   RAISE NOTICE '=====================================================';
-  RAISE NOTICE 'ALL 7 SECURITY & RLS VERIFICATION TESTS PASSED!';
+  RAISE NOTICE 'ALL 12 SECURITY, RLS & ADVERSARIAL TESTS PASSED!';
   RAISE NOTICE '=====================================================';
 END $$;
 

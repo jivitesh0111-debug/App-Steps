@@ -86,3 +86,47 @@ CREATE TRIGGER trg_group_members_updated_at
   BEFORE UPDATE ON public.group_members
   FOR EACH ROW
   EXECUTE FUNCTION public.handle_updated_at();
+
+-- Trigger to guard group_members fields from unauthorized direct client modification
+CREATE OR REPLACE FUNCTION public.guard_group_members_update()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  -- If invoked directly by an authenticated user (not running as trusted postgres / service_role)
+  IF (session_user != 'postgres' AND COALESCE(auth.role(), '') = 'authenticated') THEN
+    IF NEW.role IS DISTINCT FROM OLD.role THEN
+      RAISE EXCEPTION 'CANNOT_DIRECTLY_UPDATE_ROLE' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.left_at IS DISTINCT FROM OLD.left_at THEN
+      RAISE EXCEPTION 'CANNOT_DIRECTLY_UPDATE_LEFT_AT' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.project_id IS DISTINCT FROM OLD.project_id THEN
+      RAISE EXCEPTION 'CANNOT_DIRECTLY_UPDATE_PROJECT_ID' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.final_rank IS DISTINCT FROM OLD.final_rank THEN
+      RAISE EXCEPTION 'CANNOT_DIRECTLY_UPDATE_FINAL_RANK' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.final_days_logged IS DISTINCT FROM OLD.final_days_logged THEN
+      RAISE EXCEPTION 'CANNOT_DIRECTLY_UPDATE_FINAL_DAYS_LOGGED' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.final_milestones_completed IS DISTINCT FROM OLD.final_milestones_completed THEN
+      RAISE EXCEPTION 'CANNOT_DIRECTLY_UPDATE_FINAL_MILESTONES' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.finalized_at IS DISTINCT FROM OLD.finalized_at THEN
+      RAISE EXCEPTION 'CANNOT_DIRECTLY_UPDATE_FINALIZED_AT' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.user_id IS DISTINCT FROM OLD.user_id OR NEW.group_id IS DISTINCT FROM OLD.group_id THEN
+      RAISE EXCEPTION 'CANNOT_DIRECTLY_UPDATE_IMMUTABLE_KEYS' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_group_members_guard_update ON public.group_members;
+CREATE TRIGGER trg_group_members_guard_update
+  BEFORE UPDATE ON public.group_members
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_group_members_update();

@@ -15,7 +15,7 @@ DECLARE
   v_end_instant TIMESTAMPTZ;
   v_now TIMESTAMPTZ := now();
 BEGIN
-  SELECT * INTO v_group FROM public.challenge_groups WHERE id = p_group_id;
+  SELECT * INTO v_group FROM public.challenge_groups WHERE id = p_group_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN;
   END IF;
@@ -228,7 +228,7 @@ BEGIN
     RAISE EXCEPTION 'GROUP_NOT_FOUND';
   END IF;
 
-  IF v_group.owner_id != v_user_id THEN
+  IF v_group.owner_id IS NULL OR v_group.owner_id != v_user_id THEN
     RAISE EXCEPTION 'NOT_GROUP_OWNER' USING ERRCODE = '42501';
   END IF;
 
@@ -492,7 +492,7 @@ BEGIN
     RAISE EXCEPTION 'GROUP_NOT_FOUND';
   END IF;
 
-  IF v_group.owner_id != v_user_id THEN
+  IF v_group.owner_id IS NULL OR v_group.owner_id != v_user_id THEN
     RAISE EXCEPTION 'NOT_GROUP_OWNER' USING ERRCODE = '42501';
   END IF;
 
@@ -544,7 +544,7 @@ BEGIN
     RAISE EXCEPTION 'GROUP_NOT_FOUND';
   END IF;
 
-  IF v_group.owner_id != v_user_id THEN
+  IF v_group.owner_id IS NULL OR v_group.owner_id != v_user_id THEN
     RAISE EXCEPTION 'NOT_GROUP_OWNER' USING ERRCODE = '42501';
   END IF;
 
@@ -600,12 +600,12 @@ BEGIN
     RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '42501';
   END IF;
 
-  SELECT * INTO v_group FROM public.challenge_groups WHERE id = p_group_id;
+  SELECT * INTO v_group FROM public.challenge_groups WHERE id = p_group_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'GROUP_NOT_FOUND';
   END IF;
 
-  IF v_group.owner_id != v_user_id THEN
+  IF v_group.owner_id IS NULL OR v_group.owner_id != v_user_id THEN
     RAISE EXCEPTION 'NOT_GROUP_OWNER' USING ERRCODE = '42501';
   END IF;
 
@@ -687,8 +687,8 @@ BEGIN
     RAISE EXCEPTION 'GROUP_NOT_FOUND';
   END IF;
 
-  -- Caller must be active member or owner
-  IF v_group.owner_id != v_user_id AND NOT public.is_active_member_of(p_group_id) THEN
+  -- Caller must be active member or owner (handles ownerless groups safely without NULL bypass)
+  IF (v_group.owner_id IS NULL OR v_group.owner_id != v_user_id) AND NOT public.is_active_member_of(p_group_id) THEN
     RAISE EXCEPTION 'NOT_GROUP_MEMBER' USING ERRCODE = '42501';
   END IF;
 
