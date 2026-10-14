@@ -35,3 +35,6 @@ export interface LeaderboardEntry {
   share_milestones: boolean;
   milestones_completed: number | null;
 }
+
+export type GroupOverview = Database['public']['Functions']['get_group_overview']['Returns'];
+export type GroupListItem = Database['public']['Functions']['list_my_groups']['Returns'][number];

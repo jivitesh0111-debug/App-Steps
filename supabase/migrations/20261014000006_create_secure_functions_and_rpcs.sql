@@ -770,7 +770,290 @@ $$;
 REVOKE ALL ON FUNCTION public.get_group_leaderboard(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_group_leaderboard(UUID) TO authenticated;
 
--- 11. delete_user_data
+-- 11. save_daily_log
+-- Validates caller authentication, project ownership, project status, field constraints,
+-- and local calendar date according to the project's timezone (MVP prohibits backfilling).
+-- Upserts the daily log entry and idempotently awards milestone achievements (first_log, seven_days_logged).
+-- Requires SECURITY DEFINER because user_achievements table mutations are restricted from the authenticated role.
+CREATE OR REPLACE FUNCTION public.save_daily_log(
+  p_project_id UUID,
+  p_work_date DATE,
+  p_what_completed TEXT,
+  p_blockers TEXT DEFAULT NULL,
+  p_next_step TEXT DEFAULT NULL,
+  p_minutes_spent INTEGER DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_caller_id UUID;
+  v_project RECORD;
+  v_project_today DATE;
+  v_log RECORD;
+  v_logged_days_count INTEGER;
+BEGIN
+  v_caller_id := auth.uid();
+  IF v_caller_id IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_project_id IS NULL THEN
+    RAISE EXCEPTION 'PROJECT_ID_REQUIRED' USING ERRCODE = '22004';
+  END IF;
+
+  -- 1. Validate project ownership and active status
+  SELECT * INTO v_project
+  FROM public.projects
+  WHERE id = p_project_id AND user_id = v_caller_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PROJECT_NOT_OWNED' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_project.status != 'active' THEN
+    RAISE EXCEPTION 'PROJECT_NOT_ACTIVE' USING ERRCODE = '22000';
+  END IF;
+
+  -- 2. Date validation: must match current calendar date in project timezone (no backfill in MVP)
+  v_project_today := (now() AT TIME ZONE v_project.timezone_name)::DATE;
+  IF p_work_date IS NULL OR p_work_date != v_project_today THEN
+    RAISE EXCEPTION 'LOG_DATE_INVALID' USING ERRCODE = '22000';
+  END IF;
+
+  -- 3. Field constraints validation
+  IF length(trim(COALESCE(p_what_completed, ''))) < 10 OR length(p_what_completed) > 2000 THEN
+    RAISE EXCEPTION 'INVALID_COMPLETION_SUMMARY' USING ERRCODE = '22000';
+  END IF;
+
+  IF p_blockers IS NOT NULL AND length(p_blockers) > 1000 THEN
+    RAISE EXCEPTION 'INVALID_BLOCKERS_LENGTH' USING ERRCODE = '22000';
+  END IF;
+
+  IF p_next_step IS NOT NULL AND length(p_next_step) > 1000 THEN
+    RAISE EXCEPTION 'INVALID_NEXT_STEP_LENGTH' USING ERRCODE = '22000';
+  END IF;
+
+  IF p_minutes_spent IS NOT NULL AND (p_minutes_spent < 0 OR p_minutes_spent > 1440) THEN
+    RAISE EXCEPTION 'INVALID_MINUTES_SPENT' USING ERRCODE = '22000';
+  END IF;
+
+  -- 4. Upsert daily log (preserves created_at, project_id, work_date on conflict)
+  INSERT INTO public.daily_logs (
+    project_id,
+    work_date,
+    what_completed,
+    blockers,
+    next_step,
+    minutes_spent,
+    created_at,
+    updated_at
+  )
+  VALUES (
+    p_project_id,
+    p_work_date,
+    trim(p_what_completed),
+    NULLIF(trim(p_blockers), ''),
+    NULLIF(trim(p_next_step), ''),
+    p_minutes_spent,
+    now(),
+    now()
+  )
+  ON CONFLICT (project_id, work_date) DO UPDATE
+  SET what_completed = EXCLUDED.what_completed,
+      blockers = EXCLUDED.blockers,
+      next_step = EXCLUDED.next_step,
+      minutes_spent = EXCLUDED.minutes_spent,
+      updated_at = now()
+  RETURNING * INTO v_log;
+
+  -- 5. Idempotent achievement awards
+  -- Award first_log
+  INSERT INTO public.user_achievements (user_id, achievement_key, earned_at)
+  VALUES (v_caller_id, 'first_log', now())
+  ON CONFLICT (user_id, achievement_key) DO NOTHING;
+
+  -- Award seven_days_logged if qualifying day count reaches 7
+  SELECT COUNT(DISTINCT dl.work_date) INTO v_logged_days_count
+  FROM public.daily_logs dl
+  JOIN public.projects p ON p.id = dl.project_id
+  WHERE p.user_id = v_caller_id
+    AND length(trim(dl.what_completed)) >= 10;
+
+  IF v_logged_days_count >= 7 THEN
+    INSERT INTO public.user_achievements (user_id, achievement_key, earned_at)
+    VALUES (v_caller_id, 'seven_days_logged', now())
+    ON CONFLICT (user_id, achievement_key) DO NOTHING;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_log.id,
+    'project_id', v_log.project_id,
+    'work_date', v_log.work_date,
+    'what_completed', v_log.what_completed,
+    'blockers', v_log.blockers,
+    'next_step', v_log.next_step,
+    'minutes_spent', v_log.minutes_spent,
+    'created_at', v_log.created_at,
+    'updated_at', v_log.updated_at
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.save_daily_log(UUID, DATE, TEXT, TEXT, TEXT, INTEGER) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_daily_log(UUID, DATE, TEXT, TEXT, TEXT, INTEGER) TO authenticated;
+
+-- 12. list_my_groups
+-- Returns safe metadata for all active/relevant groups in which the authenticated caller is an active member.
+-- Synchronizes lifecycle state before returning so statuses reflect current server time.
+-- Uses SECURITY DEFINER to aggregate active member counts and compute current lifecycle status without broad table grants.
+CREATE OR REPLACE FUNCTION public.list_my_groups()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_caller_id UUID;
+  v_results JSONB;
+BEGIN
+  v_caller_id := auth.uid();
+  IF v_caller_id IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '42501';
+  END IF;
+
+  -- Synchronize lifecycle for all groups caller belongs to
+  PERFORM public.sync_group_lifecycle(gm.group_id)
+  FROM public.group_members gm
+  WHERE gm.user_id = v_caller_id AND gm.left_at IS NULL;
+
+  SELECT jsonb_agg(
+    jsonb_build_object(
+      'group_id', cg.id,
+      'name', cg.name,
+      'description', cg.description,
+      'duration_days', cg.duration_days,
+      'start_date', cg.start_date,
+      'end_date', cg.end_date,
+      'timezone_name', cg.timezone_name,
+      'status', cg.status,
+      'capacity', cg.capacity,
+      'member_count', (
+        SELECT COUNT(*) 
+        FROM public.group_members m_cnt 
+        WHERE m_cnt.group_id = cg.id AND m_cnt.left_at IS NULL
+      ),
+      'my_role', gm.role,
+      'my_project_id', gm.project_id,
+      'my_share_milestones', gm.share_milestones,
+      'joined_at', gm.joined_at,
+      'final_days_logged', gm.final_days_logged,
+      'final_rank', gm.final_rank
+    ) ORDER BY cg.start_date DESC, cg.created_at DESC
+  ) INTO v_results
+  FROM public.group_members gm
+  JOIN public.challenge_groups cg ON cg.id = gm.group_id
+  WHERE gm.user_id = v_caller_id
+    AND gm.left_at IS NULL;
+
+  RETURN COALESCE(v_results, '[]'::jsonb);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.list_my_groups() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.list_my_groups() TO authenticated;
+
+-- 13. get_group_overview
+-- Verifies caller is an active member of the specified group and returns safe group metadata and owner display name.
+-- If the caller is not an active member, raises NOT_GROUP_MEMBER (never leaks group existence to non-members).
+-- Uses SECURITY DEFINER to retrieve the group owner's display name without exposing broad profiles table access.
+CREATE OR REPLACE FUNCTION public.get_group_overview(p_group_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_caller_id UUID;
+  v_group RECORD;
+  v_member RECORD;
+  v_member_count INTEGER;
+  v_owner_display_name TEXT;
+BEGIN
+  v_caller_id := auth.uid();
+  IF v_caller_id IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_group_id IS NULL THEN
+    RAISE EXCEPTION 'GROUP_ID_REQUIRED' USING ERRCODE = '22004';
+  END IF;
+
+  -- 1. Active membership authorization check
+  SELECT role, project_id, share_milestones, joined_at
+  INTO v_member
+  FROM public.group_members
+  WHERE group_id = p_group_id
+    AND user_id = v_caller_id
+    AND left_at IS NULL;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'NOT_GROUP_MEMBER' USING ERRCODE = '42501';
+  END IF;
+
+  -- 2. Synchronize lifecycle state
+  PERFORM public.sync_group_lifecycle(p_group_id);
+
+  -- 3. Fetch group record
+  SELECT * INTO v_group
+  FROM public.challenge_groups
+  WHERE id = p_group_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'GROUP_NOT_FOUND' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- 4. Count active members
+  SELECT COUNT(*) INTO v_member_count
+  FROM public.group_members
+  WHERE group_id = p_group_id AND left_at IS NULL;
+
+  -- 5. Fetch owner display name
+  IF v_group.owner_id IS NOT NULL THEN
+    SELECT display_name INTO v_owner_display_name
+    FROM public.profiles
+    WHERE id = v_group.owner_id;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_group.id,
+    'name', v_group.name,
+    'description', v_group.description,
+    'duration_days', v_group.duration_days,
+    'start_date', v_group.start_date,
+    'end_date', v_group.end_date,
+    'timezone_name', v_group.timezone_name,
+    'capacity', v_group.capacity,
+    'status', v_group.status,
+    'member_count', v_member_count,
+    'owner_id', v_group.owner_id,
+    'owner_display_name', COALESCE(v_owner_display_name, 'Unknown'),
+    'my_role', v_member.role,
+    'my_project_id', v_member.project_id,
+    'my_share_milestones', v_member.share_milestones,
+    'joined_at', v_member.joined_at,
+    'finalized_at', v_group.finalized_at,
+    'closed_at', v_group.closed_at
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_group_overview(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_group_overview(UUID) TO authenticated;
+
+-- 14. delete_user_data
 CREATE OR REPLACE FUNCTION public.delete_user_data(p_user_id UUID)
 RETURNS VOID
 LANGUAGE plpgsql

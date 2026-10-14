@@ -395,6 +395,71 @@ export interface Database {
           milestones_completed: number | null;
         }[];
       };
+      save_daily_log: {
+        Args: {
+          p_project_id: string;
+          p_work_date: string;
+          p_what_completed: string;
+          p_blockers?: string | null;
+          p_next_step?: string | null;
+          p_minutes_spent?: number | null;
+        };
+        Returns: {
+          id: string;
+          project_id: string;
+          work_date: string;
+          what_completed: string;
+          blockers: string | null;
+          next_step: string | null;
+          minutes_spent: number | null;
+          created_at: string;
+          updated_at: string;
+        };
+      };
+      list_my_groups: {
+        Args: Record<string, never>;
+        Returns: {
+          group_id: string;
+          name: string;
+          description: string | null;
+          duration_days: number;
+          start_date: string;
+          end_date: string;
+          timezone_name: string;
+          status: GroupStatus;
+          capacity: number;
+          member_count: number;
+          my_role: MemberRole;
+          my_project_id: string | null;
+          my_share_milestones: boolean;
+          joined_at: string;
+          final_days_logged: number | null;
+          final_rank: number | null;
+        }[];
+      };
+      get_group_overview: {
+        Args: { p_group_id: string };
+        Returns: {
+          id: string;
+          name: string;
+          description: string | null;
+          duration_days: number;
+          start_date: string;
+          end_date: string;
+          timezone_name: string;
+          capacity: number;
+          status: GroupStatus;
+          member_count: number;
+          owner_id: string | null;
+          owner_display_name: string;
+          my_role: MemberRole;
+          my_project_id: string | null;
+          my_share_milestones: boolean;
+          joined_at: string;
+          finalized_at: string | null;
+          closed_at: string | null;
+        };
+      };
       delete_user_data: {
         Args: { p_user_id: string };
         Returns: void;
