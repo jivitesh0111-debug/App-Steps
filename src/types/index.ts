@@ -1,11 +1,37 @@
-export type ProjectStatus = 'active' | 'paused' | 'completed' | 'abandoned';
-export type ProjectCategory = 'software' | 'open_source' | 'learning' | 'design' | 'other';
-export type GroupStatus = 'upcoming' | 'active' | 'completed' | 'closed';
-export type MemberRole = 'owner' | 'member';
+import { Database } from './database.types';
 
-export type AchievementKey =
-  | 'first_log'
-  | 'first_milestone'
-  | 'seven_days_logged'
-  | 'first_project_completed'
-  | 'first_group_completed';
+export * from './database.types';
+
+export type Profile = Database['public']['Tables']['profiles']['Row'];
+export type ProfileInsert = Database['public']['Tables']['profiles']['Insert'];
+export type ProfileUpdate = Database['public']['Tables']['profiles']['Update'];
+
+export type Project = Database['public']['Tables']['projects']['Row'];
+export type ProjectInsert = Database['public']['Tables']['projects']['Insert'];
+export type ProjectUpdate = Database['public']['Tables']['projects']['Update'];
+
+export type DailyLog = Database['public']['Tables']['daily_logs']['Row'];
+export type DailyLogInsert = Database['public']['Tables']['daily_logs']['Insert'];
+export type DailyLogUpdate = Database['public']['Tables']['daily_logs']['Update'];
+
+export type Milestone = Database['public']['Tables']['milestones']['Row'];
+export type MilestoneInsert = Database['public']['Tables']['milestones']['Insert'];
+export type MilestoneUpdate = Database['public']['Tables']['milestones']['Update'];
+
+export type ChallengeGroup = Database['public']['Tables']['challenge_groups']['Row'];
+export type ChallengeGroupInsert = Database['public']['Tables']['challenge_groups']['Insert'];
+
+export type GroupMember = Database['public']['Tables']['group_members']['Row'];
+export type GroupMemberInsert = Database['public']['Tables']['group_members']['Insert'];
+
+export type UserAchievement = Database['public']['Tables']['user_achievements']['Row'];
+
+export interface LeaderboardEntry {
+  user_id: string;
+  display_name: string;
+  role: 'owner' | 'member';
+  days_logged: number;
+  rank: number;
+  share_milestones: boolean;
+  milestones_completed: number | null;
+}
