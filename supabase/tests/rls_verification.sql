@@ -34,8 +34,19 @@ BEGIN
   RAISE NOTICE '=====================================================';
 
   ---------------------------------------------------------------------
-  -- TEST SETUP: Provision Test Profiles
+  -- TEST SETUP: Provision Test Auth Users & Profiles
   ---------------------------------------------------------------------
+  INSERT INTO auth.users (
+    id, instance_id, aud, role, email, encrypted_password,
+    email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+    created_at, updated_at
+  ) VALUES 
+    (v_user_a, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'alice@test.local', '', now(), '{"provider":"email","providers":["email"]}'::jsonb, '{"display_name":"Alice Builder","timezone_name":"America/New_York"}'::jsonb, now(), now()),
+    (v_user_b, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'bob@test.local', '', now(), '{"provider":"email","providers":["email"]}'::jsonb, '{"display_name":"Bob Challenger","timezone_name":"America/New_York"}'::jsonb, now(), now()),
+    (v_user_c, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'charlie@test.local', '', now(), '{"provider":"email","providers":["email"]}'::jsonb, '{"display_name":"Charlie NonMember","timezone_name":"America/New_York"}'::jsonb, now(), now())
+  ON CONFLICT (id) DO NOTHING;
+
+  -- Ensure profile data is accurate (using ON CONFLICT DO UPDATE in case handle_new_user trigger created initial row)
   INSERT INTO public.profiles (
     id, display_name, timezone_name, adult_attested_at,
     accepted_terms_version, accepted_terms_at,
@@ -43,9 +54,18 @@ BEGIN
   ) VALUES 
     (v_user_a, 'Alice Builder', 'America/New_York', now(), '1.0', now(), '1.0', now()),
     (v_user_b, 'Bob Challenger', 'America/New_York', now(), '1.0', now(), '1.0', now()),
-    (v_user_c, 'Charlie NonMember', 'America/New_York', now(), '1.0', now(), '1.0', now());
+    (v_user_c, 'Charlie NonMember', 'America/New_York', now(), '1.0', now(), '1.0', now())
+  ON CONFLICT (id) DO UPDATE SET
+    display_name = EXCLUDED.display_name,
+    timezone_name = EXCLUDED.timezone_name,
+    adult_attested_at = EXCLUDED.adult_attested_at,
+    accepted_terms_version = EXCLUDED.accepted_terms_version,
+    accepted_terms_at = EXCLUDED.accepted_terms_at,
+    accepted_privacy_version = EXCLUDED.accepted_privacy_version,
+    accepted_privacy_at = EXCLUDED.accepted_privacy_at,
+    updated_at = now();
 
-  RAISE NOTICE '[SETUP] Created 3 test profiles (Alice, Bob, Charlie).';
+  RAISE NOTICE '[SETUP] Created 3 test auth users and profiles (Alice, Bob, Charlie).';
 
   ---------------------------------------------------------------------
   -- TEST 1: Cross-User Tenant Isolation (Projects, Logs, Milestones)
