@@ -10,20 +10,22 @@ import {
 import { useRouter } from 'expo-router';
 import { Button, Input } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
+import { theme } from '../../src/theme';
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
 
   const [email, setEmail] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleResetPassword = async () => {
-    setSuccessMessage(null);
+    setInfoMessage(null);
     setErrorMessage(null);
 
-    if (!email.trim() || !email.includes('@')) {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
       setErrorMessage('Please enter a valid email address.');
       return;
     }
@@ -31,15 +33,13 @@ export default function ForgotPasswordScreen() {
     setIsLoading(true);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(
-        email.trim().toLowerCase()
-      );
+      const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail);
 
       if (error) {
         setErrorMessage(error.message);
       } else {
-        setSuccessMessage(
-          'Password reset email sent! If an account exists with this email, you will receive reset instructions.'
+        setInfoMessage(
+          'If an account exists with this email, you will receive password reset instructions shortly.'
         );
       }
     } catch (err: unknown) {
@@ -61,9 +61,9 @@ export default function ForgotPasswordScreen() {
           Enter your registered email address and we will send you a password reset link.
         </Text>
 
-        {successMessage ? (
-          <View style={styles.successBox}>
-            <Text style={styles.successText}>{successMessage}</Text>
+        {infoMessage ? (
+          <View style={styles.infoBox}>
+            <Text style={styles.infoText}>{infoMessage}</Text>
           </View>
         ) : null}
 
@@ -104,52 +104,52 @@ export default function ForgotPasswordScreen() {
 const styles = StyleSheet.create({
   keyboardView: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: theme.colors.background,
   },
   container: {
-    paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingHorizontal: theme.spacing.xxl,
+    paddingVertical: theme.spacing.xxxl,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#0f172a',
-    marginBottom: 6,
+    fontSize: theme.fontSize.title,
+    fontWeight: theme.fontWeight.extraBold,
+    color: theme.colors.text,
+    marginBottom: theme.spacing.sm - 2,
   },
   subtitle: {
-    fontSize: 15,
-    color: '#64748b',
-    marginBottom: 24,
+    fontSize: theme.fontSize.base,
+    color: theme.colors.textSecondary,
+    marginBottom: theme.spacing.xxl,
     lineHeight: 22,
   },
-  successBox: {
-    backgroundColor: '#f0fdf4',
+  infoBox: {
+    backgroundColor: theme.colors.infoBg,
     borderWidth: 1,
-    borderColor: '#bbf7d0',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 16,
+    borderColor: theme.colors.infoBorder,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.lg,
   },
-  successText: {
-    color: '#15803d',
-    fontSize: 14,
+  infoText: {
+    color: theme.colors.infoText,
+    fontSize: theme.fontSize.md,
     lineHeight: 20,
   },
   errorBox: {
-    backgroundColor: '#fef2f2',
+    backgroundColor: theme.colors.errorBg,
     borderWidth: 1,
-    borderColor: '#fecaca',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 16,
+    borderColor: theme.colors.errorBorder,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.lg,
   },
   errorText: {
-    color: '#b91c1c',
-    fontSize: 14,
+    color: theme.colors.errorText,
+    fontSize: theme.fontSize.md,
     lineHeight: 20,
   },
   submitBtn: {
-    marginTop: 8,
-    marginBottom: 12,
+    marginTop: theme.spacing.sm,
+    marginBottom: theme.spacing.md,
   },
 });

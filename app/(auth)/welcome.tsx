@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, SafeAreaView, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Button } from '../../src/components/ui';
+import { theme } from '../../src/theme';
 
 export default function WelcomeScreen() {
   const router = useRouter();
@@ -74,80 +75,80 @@ export default function WelcomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: theme.colors.background,
   },
   container: {
     flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingHorizontal: theme.spacing.xxl,
+    paddingVertical: theme.spacing.xxxl,
     justifyContent: 'space-between',
   },
   header: {
     alignItems: 'center',
-    marginTop: 20,
-    marginBottom: 28,
+    marginTop: theme.spacing.xl,
+    marginBottom: theme.spacing.xxxl - 4,
   },
   badge: {
-    backgroundColor: '#e0f2fe',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    marginBottom: 16,
+    backgroundColor: theme.colors.primaryLight,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm - 2,
+    borderRadius: theme.borderRadius.xl + 4,
+    marginBottom: theme.spacing.lg,
   },
   badgeText: {
-    color: '#0369a1',
-    fontSize: 12,
-    fontWeight: '600',
+    color: theme.colors.primaryHover,
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.semiBold,
   },
   title: {
-    fontSize: 34,
-    fontWeight: '800',
-    color: '#0f172a',
-    marginBottom: 10,
+    fontSize: theme.fontSize.hero + 2,
+    fontWeight: theme.fontWeight.extraBold,
+    color: theme.colors.text,
+    marginBottom: theme.spacing.sm + 2,
     textAlign: 'center',
   },
   subtitle: {
-    fontSize: 16,
-    color: '#64748b',
+    fontSize: theme.fontSize.lg,
+    color: theme.colors.textSecondary,
     textAlign: 'center',
     lineHeight: 24,
-    paddingHorizontal: 8,
+    paddingHorizontal: theme.spacing.sm,
   },
   featureList: {
-    marginVertical: 12,
+    marginVertical: theme.spacing.md,
   },
   featureItem: {
     flexDirection: 'row',
-    marginBottom: 20,
+    marginBottom: theme.spacing.xl,
     alignItems: 'flex-start',
   },
   featureIcon: {
     fontSize: 24,
-    marginRight: 14,
+    marginRight: theme.spacing.md + 2,
     marginTop: 2,
   },
   featureTextContainer: {
     flex: 1,
   },
   featureTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1e293b',
-    marginBottom: 4,
+    fontSize: theme.fontSize.lg,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+    marginBottom: theme.spacing.xs,
   },
   featureDesc: {
-    fontSize: 14,
-    color: '#64748b',
+    fontSize: theme.fontSize.md,
+    color: theme.colors.textSecondary,
     lineHeight: 20,
   },
   actions: {
-    marginTop: 24,
+    marginTop: theme.spacing.xxl,
   },
   disclaimer: {
-    fontSize: 12,
-    color: '#94a3b8',
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textMuted,
     textAlign: 'center',
-    marginTop: 14,
+    marginTop: theme.spacing.md + 2,
     lineHeight: 18,
   },
 });

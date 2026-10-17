@@ -1,16 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   TextInput,
   StyleSheet,
   TextInputProps,
+  TouchableOpacity,
 } from 'react-native';
+import { theme } from '../../theme';
 
 interface InputProps extends TextInputProps {
   label?: string;
   error?: string | null;
   helperText?: string;
+  showPasswordToggle?: boolean;
 }
 
 export function Input({
@@ -18,17 +21,42 @@ export function Input({
   error,
   helperText,
   style,
+  secureTextEntry,
+  showPasswordToggle,
   ...props
 }: InputProps) {
+  const hasToggle = showPasswordToggle ?? Boolean(secureTextEntry);
+  const [isSecure, setIsSecure] = useState(Boolean(secureTextEntry));
+
   return (
     <View style={styles.container}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
-      <TextInput
-        style={[styles.input, !!error && styles.inputError, style]}
-        placeholderTextColor="#94a3b8"
-        autoCapitalize="none"
-        {...props}
-      />
+      <View style={styles.inputWrapper}>
+        <TextInput
+          style={[
+            styles.input,
+            hasToggle && styles.inputWithToggle,
+            !!error && styles.inputError,
+            style,
+          ]}
+          placeholderTextColor={theme.colors.textMuted}
+          autoCapitalize="none"
+          secureTextEntry={hasToggle ? isSecure : secureTextEntry}
+          {...props}
+        />
+        {hasToggle ? (
+          <TouchableOpacity
+            style={styles.toggleButton}
+            onPress={() => setIsSecure((prev) => !prev)}
+            activeOpacity={0.7}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel={isSecure ? 'Show password' : 'Hide password'}
+          >
+            <Text style={styles.toggleText}>{isSecure ? 'Show' : 'Hide'}</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
       {error ? (
         <Text style={styles.errorText}>{error}</Text>
       ) : helperText ? (
@@ -40,36 +68,56 @@ export function Input({
 
 const styles = StyleSheet.create({
   container: {
-    marginVertical: 6,
+    marginVertical: theme.spacing.xs + 2,
     width: '100%',
   },
   label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#334155',
-    marginBottom: 6,
+    fontSize: theme.fontSize.md,
+    fontWeight: theme.fontWeight.semiBold,
+    color: theme.colors.infoText,
+    marginBottom: theme.spacing.sm - 2,
+  },
+  inputWrapper: {
+    position: 'relative',
+    justifyContent: 'center',
+    width: '100%',
   },
   input: {
     height: 48,
     borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    fontSize: 16,
-    color: '#0f172a',
-    backgroundColor: '#ffffff',
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.lg,
+    paddingHorizontal: theme.spacing.md + 2,
+    fontSize: theme.fontSize.lg,
+    color: theme.colors.text,
+    backgroundColor: theme.colors.surface,
+  },
+  inputWithToggle: {
+    paddingRight: 64,
+  },
+  toggleButton: {
+    position: 'absolute',
+    right: theme.spacing.md,
+    height: 48,
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.xs + 2,
+  },
+  toggleText: {
+    fontSize: theme.fontSize.md,
+    fontWeight: theme.fontWeight.semiBold,
+    color: theme.colors.primary,
   },
   inputError: {
-    borderColor: '#ef4444',
+    borderColor: theme.colors.error,
   },
   errorText: {
-    fontSize: 12,
-    color: '#ef4444',
-    marginTop: 4,
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.error,
+    marginTop: theme.spacing.xs,
   },
   helperText: {
-    fontSize: 12,
-    color: '#64748b',
-    marginTop: 4,
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    marginTop: theme.spacing.xs,
   },
 });

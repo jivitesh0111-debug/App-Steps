@@ -8,22 +8,32 @@ import {
   Platform,
   TouchableOpacity,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Button, Input } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
+import { theme } from '../../src/theme';
 
 export default function SignInScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ email?: string }>();
+  const initialEmail = typeof params.email === 'string' ? params.email : '';
 
-  const [email, setEmail] = useState('');
+  const [prevInitialEmail, setPrevInitialEmail] = useState(initialEmail);
+  const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  if (initialEmail !== prevInitialEmail) {
+    setPrevInitialEmail(initialEmail);
+    setEmail(initialEmail);
+  }
+
   const handleSignIn = async () => {
     setErrorMessage(null);
 
-    if (!email.trim()) {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail) {
       setErrorMessage('Please enter your email address.');
       return;
     }
@@ -37,7 +47,7 @@ export default function SignInScreen() {
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
+        email: trimmedEmail,
         password,
       });
 
@@ -49,7 +59,10 @@ export default function SignInScreen() {
 
       if (data.user) {
         if (!data.user.email_confirmed_at) {
-          router.replace('/(auth)/verify-email');
+          router.replace({
+            pathname: '/(auth)/verify-email',
+            params: { email: trimmedEmail },
+          });
         } else {
           router.replace('/');
         }
@@ -124,63 +137,63 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   keyboardView: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: theme.colors.background,
   },
   container: {
-    paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingHorizontal: theme.spacing.xxl,
+    paddingVertical: theme.spacing.xxxl,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#0f172a',
-    marginBottom: 6,
+    fontSize: theme.fontSize.title,
+    fontWeight: theme.fontWeight.extraBold,
+    color: theme.colors.text,
+    marginBottom: theme.spacing.sm - 2,
   },
   subtitle: {
-    fontSize: 15,
-    color: '#64748b',
-    marginBottom: 24,
+    fontSize: theme.fontSize.base,
+    color: theme.colors.textSecondary,
+    marginBottom: theme.spacing.xxl,
     lineHeight: 22,
   },
   errorBox: {
-    backgroundColor: '#fef2f2',
+    backgroundColor: theme.colors.errorBg,
     borderWidth: 1,
-    borderColor: '#fecaca',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 16,
+    borderColor: theme.colors.errorBorder,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.lg,
   },
   errorText: {
-    color: '#b91c1c',
-    fontSize: 14,
+    color: theme.colors.errorText,
+    fontSize: theme.fontSize.md,
     lineHeight: 20,
   },
   forgotPasswordContainer: {
     alignItems: 'flex-end',
-    marginBottom: 16,
-    marginTop: 4,
+    marginBottom: theme.spacing.lg,
+    marginTop: theme.spacing.xs,
   },
   forgotPasswordText: {
-    fontSize: 14,
-    color: '#0284c7',
-    fontWeight: '500',
+    fontSize: theme.fontSize.md,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.medium,
   },
   submitBtn: {
-    marginTop: 8,
+    marginTop: theme.spacing.sm,
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 24,
+    marginTop: theme.spacing.xxl,
   },
   footerText: {
-    fontSize: 14,
-    color: '#64748b',
+    fontSize: theme.fontSize.md,
+    color: theme.colors.textSecondary,
   },
   footerLink: {
-    fontSize: 14,
-    color: '#0284c7',
-    fontWeight: '600',
+    fontSize: theme.fontSize.md,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semiBold,
   },
 });

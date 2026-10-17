@@ -11,6 +11,7 @@ import {
 import { useRouter } from 'expo-router';
 import { Button, Input } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
+import { theme } from '../../src/theme';
 
 export default function SignUpScreen() {
   const router = useRouter();
@@ -22,35 +23,47 @@ export default function SignUpScreen() {
   const [adultAttested, setAdultAttested] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
-  const [isLoading, setIsLoading] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [confirmPasswordError, setConfirmPasswordError] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const userTimezone =
-    typeof Intl !== 'undefined'
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : 'UTC';
+  const validatePassword = (pass: string): string | null => {
+    if (/\s/.test(pass)) {
+      return 'Password cannot contain spaces.';
+    }
+    if (pass.length < 8) {
+      return 'Password must be at least 8 characters long.';
+    }
+    return null;
+  };
 
   const handleSignUp = async () => {
+    setPasswordError(null);
+    setConfirmPasswordError(null);
     setErrorMessage(null);
 
     const trimmedName = displayName.trim();
-    if (trimmedName.length < 2 || trimmedName.length > 32) {
+    const trimmedEmail = email.trim().toLowerCase();
+
+    if (!trimmedName || trimmedName.length < 2 || trimmedName.length > 32) {
       setErrorMessage('Display name must be between 2 and 32 characters.');
       return;
     }
 
-    if (!email.includes('@') || !email.includes('.')) {
+    if (!trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
       setErrorMessage('Please enter a valid email address.');
       return;
     }
 
-    if (password.length < 8) {
-      setErrorMessage('Password must be at least 8 characters long.');
+    const pwdErr = validatePassword(password);
+    if (pwdErr) {
+      setPasswordError(pwdErr);
       return;
     }
 
     if (password !== confirmPassword) {
-      setErrorMessage('Passwords do not match.');
+      setConfirmPasswordError('Passwords do not match.');
       return;
     }
 
@@ -68,8 +81,10 @@ export default function SignUpScreen() {
 
     try {
       const nowIso = new Date().toISOString();
+      const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
+
       const { data, error } = await supabase.auth.signUp({
-        email: email.trim().toLowerCase(),
+        email: trimmedEmail,
         password,
         options: {
           data: {
@@ -91,21 +106,11 @@ export default function SignUpScreen() {
       }
 
       if (data.user) {
-        // The handle_new_user trigger creates the profile from auth metadata.
-        // Update display_name and timezone_name if an active session exists.
-        if (data.session) {
-          await supabase
-            .from('profiles')
-            .update({
-              display_name: trimmedName,
-              timezone_name: userTimezone,
-            })
-            .eq('id', data.user.id);
-        }
-
-        // Check email confirmation status
         if (!data.user.email_confirmed_at) {
-          router.replace('/(auth)/verify-email');
+          router.replace({
+            pathname: '/(auth)/verify-email',
+            params: { email: trimmedEmail },
+          });
         } else {
           router.replace('/');
         }
@@ -157,7 +162,19 @@ export default function SignUpScreen() {
           label="Password"
           placeholder="At least 8 characters"
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(text) => {
+            setPassword(text);
+            if (passwordError) {
+              if (/\s/.test(text)) {
+                setPasswordError('Password cannot contain spaces.');
+              } else if (text.length < 8) {
+                setPasswordError('Password must be at least 8 characters long.');
+              } else {
+                setPasswordError(null);
+              }
+            }
+          }}
+          error={passwordError}
           secureTextEntry
         />
 
@@ -165,7 +182,17 @@ export default function SignUpScreen() {
           label="Confirm Password"
           placeholder="Re-enter password"
           value={confirmPassword}
-          onChangeText={setConfirmPassword}
+          onChangeText={(text) => {
+            setConfirmPassword(text);
+            if (confirmPasswordError) {
+              if (text !== password) {
+                setConfirmPasswordError('Passwords do not match.');
+              } else {
+                setConfirmPasswordError(null);
+              }
+            }
+          }}
+          error={confirmPasswordError}
           secureTextEntry
         />
 
@@ -193,13 +220,9 @@ export default function SignUpScreen() {
             {termsAccepted ? <Text style={styles.checkmark}>✓</Text> : null}
           </View>
           <Text style={styles.checkboxLabel}>
-            I accept the Terms of Service (v1.0) and acknowledge the Privacy Notice (v1.0).
+            I accept the Terms of Service and Privacy Notice.
           </Text>
         </TouchableOpacity>
-
-        <Text style={styles.timezoneInfo}>
-          Detected Timezone: <Text style={styles.timezoneBold}>{userTimezone}</Text>
-        </Text>
 
         <Button
           title="Create Account"
@@ -223,95 +246,85 @@ export default function SignUpScreen() {
 const styles = StyleSheet.create({
   keyboardView: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: theme.colors.background,
   },
   container: {
-    paddingHorizontal: 24,
-    paddingVertical: 24,
+    paddingHorizontal: theme.spacing.xxl,
+    paddingVertical: theme.spacing.xxxl,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#0f172a',
-    marginBottom: 6,
+    fontSize: theme.fontSize.title,
+    fontWeight: theme.fontWeight.extraBold,
+    color: theme.colors.text,
+    marginBottom: theme.spacing.sm - 2,
   },
   subtitle: {
-    fontSize: 15,
-    color: '#64748b',
-    marginBottom: 20,
+    fontSize: theme.fontSize.base,
+    color: theme.colors.textSecondary,
+    marginBottom: theme.spacing.xxl,
     lineHeight: 22,
   },
   errorBox: {
-    backgroundColor: '#fef2f2',
+    backgroundColor: theme.colors.errorBg,
     borderWidth: 1,
-    borderColor: '#fecaca',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 16,
+    borderColor: theme.colors.errorBorder,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.lg,
   },
   errorText: {
-    color: '#b91c1c',
-    fontSize: 14,
+    color: theme.colors.errorText,
+    fontSize: theme.fontSize.md,
     lineHeight: 20,
   },
   checkboxContainer: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginVertical: 8,
+    alignItems: 'center',
+    marginVertical: theme.spacing.sm + 2,
   },
   checkbox: {
-    width: 22,
-    height: 22,
+    width: 20,
+    height: 20,
     borderWidth: 2,
-    borderColor: '#94a3b8',
-    borderRadius: 6,
-    marginRight: 12,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.sm - 2,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
+    marginRight: theme.spacing.md - 2,
+    backgroundColor: theme.colors.surface,
   },
   checkboxChecked: {
-    backgroundColor: '#0284c7',
-    borderColor: '#0284c7',
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
   },
   checkmark: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: 'bold',
+    color: theme.colors.textLight,
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.bold,
   },
   checkboxLabel: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.secondary,
     flex: 1,
-    fontSize: 14,
-    color: '#334155',
-    lineHeight: 20,
-  },
-  timezoneInfo: {
-    fontSize: 13,
-    color: '#64748b',
-    marginTop: 10,
-    marginBottom: 16,
-  },
-  timezoneBold: {
-    fontWeight: '600',
-    color: '#1e293b',
+    lineHeight: 18,
   },
   submitBtn: {
-    marginTop: 8,
+    marginTop: theme.spacing.lg,
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 20,
-    marginBottom: 32,
+    marginTop: theme.spacing.xxl,
+    marginBottom: theme.spacing.xl,
   },
   footerText: {
-    fontSize: 14,
-    color: '#64748b',
+    fontSize: theme.fontSize.md,
+    color: theme.colors.textSecondary,
   },
   footerLink: {
-    fontSize: 14,
-    color: '#0284c7',
-    fontWeight: '600',
+    fontSize: theme.fontSize.md,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semiBold,
   },
 });

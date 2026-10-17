@@ -1,52 +1,45 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, SafeAreaView, ScrollView } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Button } from '../../src/components/ui';
 import { useAuth } from '../../src/features/auth';
 import { supabase } from '../../src/lib/supabase';
+import { theme } from '../../src/theme';
 
 export default function VerifyEmailScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ email?: string }>();
   const { user, signOut } = useAuth();
+
+  const emailParam = typeof params.email === 'string' ? params.email.trim().toLowerCase() : '';
+  const targetEmail = emailParam || (user?.email ? user.email.trim().toLowerCase() : '');
 
   const [isLoading, setIsLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
 
-  const handleCheckVerification = async () => {
-    setIsLoading(true);
-    setStatusMessage(null);
-    setErrorMessage(null);
-
-    try {
-      const { data, error } = await supabase.auth.refreshSession();
-      if (error) {
-        setErrorMessage(error.message);
-        setIsLoading(false);
-        return;
-      }
-
-      if (data.user?.email_confirmed_at) {
-        setStatusMessage('Email verified successfully! Redirecting...');
-        setTimeout(() => {
-          router.replace('/');
-        }, 1000);
-      } else {
-        setErrorMessage('Email has not been verified yet. Please check your inbox and click the verification link.');
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error refreshing verification status.';
-      setErrorMessage(msg);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const interval = setInterval(() => {
+      setCooldown((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [cooldown]);
 
   const handleResendEmail = async () => {
-    if (!user?.email) {
-      setErrorMessage('User email not found. Please sign in again.');
+    if (!targetEmail) {
+      setErrorMessage('No email address found. Please return to sign in.');
       return;
     }
+
+    if (cooldown > 0) return;
 
     setIsLoading(true);
     setStatusMessage(null);
@@ -55,24 +48,41 @@ export default function VerifyEmailScreen() {
     try {
       const { error } = await supabase.auth.resend({
         type: 'signup',
-        email: user.email,
+        email: targetEmail,
       });
 
       if (error) {
-        setErrorMessage(error.message);
+        const lowerMsg = error.message.toLowerCase();
+        if (lowerMsg.includes('rate') || lowerMsg.includes('security') || error.status === 429) {
+          setErrorMessage('Please wait a moment before requesting another verification email.');
+        } else {
+          setErrorMessage(error.message);
+        }
       } else {
-        setStatusMessage(`A new verification link has been sent to ${user.email}.`);
+        setCooldown(60);
+        setStatusMessage(`Verification email sent to ${targetEmail}`);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error resending email.';
+      const msg = err instanceof Error ? err.message : 'Error resending verification email.';
       setErrorMessage(msg);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const handleVerifiedSignIn = () => {
+    router.replace({
+      pathname: '/(auth)/sign-in',
+      params: targetEmail ? { email: targetEmail } : {},
+    });
+  };
+
   const handleSignOut = async () => {
-    await signOut();
+    try {
+      await signOut();
+    } catch {
+      // ignore
+    }
     router.replace('/(auth)/welcome');
   };
 
@@ -87,7 +97,7 @@ export default function VerifyEmailScreen() {
         <Text style={styles.subtitle}>
           We sent a verification link to:
         </Text>
-        <Text style={styles.emailText}>{user?.email ?? 'your email'}</Text>
+        <Text style={styles.emailText}>{targetEmail || 'your email'}</Text>
 
         <Text style={styles.instructions}>
           Email verification is required before you can create projects, log daily progress, or join challenge groups.
@@ -107,17 +117,17 @@ export default function VerifyEmailScreen() {
 
         <View style={styles.actions}>
           <Button
-            title="I've Verified My Email"
+            title="I've verified, sign in"
             variant="primary"
-            onPress={handleCheckVerification}
-            isLoading={isLoading}
+            onPress={handleVerifiedSignIn}
           />
 
           <Button
-            title="Resend Verification Email"
+            title={cooldown > 0 ? `Resend email (${cooldown}s)` : 'Resend Verification Email'}
             variant="outline"
             onPress={handleResendEmail}
-            disabled={isLoading}
+            disabled={isLoading || cooldown > 0 || !targetEmail}
+            isLoading={isLoading}
           />
 
           <Button
@@ -135,84 +145,84 @@ export default function VerifyEmailScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: theme.colors.background,
   },
   container: {
     flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingHorizontal: theme.spacing.xxl,
+    paddingVertical: theme.spacing.xxxl,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconContainer: {
     width: 80,
     height: 80,
-    borderRadius: 40,
-    backgroundColor: '#f0f9ff',
+    borderRadius: theme.borderRadius.round,
+    backgroundColor: theme.colors.primarySubtle,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
+    marginBottom: theme.spacing.xl,
   },
   icon: {
     fontSize: 40,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#0f172a',
-    marginBottom: 8,
+    fontSize: theme.fontSize.title,
+    fontWeight: theme.fontWeight.extraBold,
+    color: theme.colors.text,
+    marginBottom: theme.spacing.sm,
     textAlign: 'center',
   },
   subtitle: {
-    fontSize: 15,
-    color: '#64748b',
+    fontSize: theme.fontSize.base,
+    color: theme.colors.textSecondary,
     textAlign: 'center',
   },
   emailText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0284c7',
-    marginVertical: 6,
+    fontSize: theme.fontSize.lg,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.primary,
+    marginVertical: theme.spacing.sm - 2,
     textAlign: 'center',
   },
   instructions: {
-    fontSize: 14,
-    color: '#64748b',
+    fontSize: theme.fontSize.md,
+    color: theme.colors.textSecondary,
     textAlign: 'center',
     lineHeight: 20,
-    marginVertical: 16,
-    paddingHorizontal: 12,
+    marginVertical: theme.spacing.lg,
+    paddingHorizontal: theme.spacing.md,
   },
   successBox: {
-    backgroundColor: '#f0fdf4',
+    backgroundColor: theme.colors.successBg,
     borderWidth: 1,
-    borderColor: '#bbf7d0',
-    borderRadius: 8,
-    padding: 12,
-    marginVertical: 10,
+    borderColor: theme.colors.successBorder,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginVertical: theme.spacing.sm + 2,
     width: '100%',
   },
   successText: {
-    color: '#15803d',
-    fontSize: 14,
+    color: theme.colors.successText,
+    fontSize: theme.fontSize.md,
     textAlign: 'center',
   },
   errorBox: {
-    backgroundColor: '#fef2f2',
+    backgroundColor: theme.colors.errorBg,
     borderWidth: 1,
-    borderColor: '#fecaca',
-    borderRadius: 8,
-    padding: 12,
-    marginVertical: 10,
+    borderColor: theme.colors.errorBorder,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginVertical: theme.spacing.sm + 2,
     width: '100%',
   },
   errorText: {
-    color: '#b91c1c',
-    fontSize: 14,
+    color: theme.colors.errorText,
+    fontSize: theme.fontSize.md,
     textAlign: 'center',
   },
   actions: {
     width: '100%',
-    marginTop: 20,
+    marginTop: theme.spacing.xl,
   },
 });

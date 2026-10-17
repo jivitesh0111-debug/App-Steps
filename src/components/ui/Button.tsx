@@ -6,6 +6,7 @@ import {
   StyleSheet,
   TouchableOpacityProps,
 } from 'react-native';
+import { theme } from '../../theme';
 
 interface ButtonProps extends TouchableOpacityProps {
   title: string;
@@ -37,7 +38,7 @@ export function Button({
     >
       {isLoading ? (
         <ActivityIndicator
-          color={variant === 'outline' ? '#0284c7' : '#ffffff'}
+          color={variant === 'outline' ? theme.colors.primary : theme.colors.textLight}
           size="small"
         />
       ) : (
@@ -57,37 +58,37 @@ export function Button({
 const styles = StyleSheet.create({
   button: {
     height: 50,
-    borderRadius: 12,
+    borderRadius: theme.borderRadius.xl,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
-    marginVertical: 6,
+    paddingHorizontal: theme.spacing.xl,
+    marginVertical: theme.spacing.xs + 2,
   },
   primary: {
-    backgroundColor: '#0284c7', // Primary blue
+    backgroundColor: theme.colors.primary,
   },
   secondary: {
-    backgroundColor: '#475569',
+    backgroundColor: theme.colors.secondary,
   },
   outline: {
     backgroundColor: 'transparent',
     borderWidth: 1.5,
-    borderColor: '#0284c7',
+    borderColor: theme.colors.primary,
   },
   danger: {
-    backgroundColor: '#ef4444',
+    backgroundColor: theme.colors.error,
   },
   disabled: {
     opacity: 0.5,
   },
   text: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: theme.fontSize.lg,
+    fontWeight: theme.fontWeight.semiBold,
   },
   textSolid: {
-    color: '#ffffff',
+    color: theme.colors.textLight,
   },
   textOutline: {
-    color: '#0284c7',
+    color: theme.colors.primary,
   },
 });
