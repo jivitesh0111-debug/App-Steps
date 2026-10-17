@@ -1072,7 +1072,7 @@ SET search_path = ''
 AS $$
 BEGIN
   -- Strict Administrative Role Guard
-  IF (COALESCE(auth.role(), '') != 'service_role' AND session_user != 'postgres') THEN
+  IF COALESCE(auth.role(), '') != 'service_role' THEN
     RAISE EXCEPTION 'FORBIDDEN_SERVICE_ROLE_ONLY' USING ERRCODE = '42501';
   END IF;
 

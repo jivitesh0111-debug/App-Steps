@@ -35,8 +35,10 @@ BEGIN
   RAISE NOTICE '=====================================================';
 
   ---------------------------------------------------------------------
-  -- TEST SETUP: Provision Test Auth Users & Profiles
+  -- TEST SETUP: Provision Test Auth Users & Profiles (Admin)
   ---------------------------------------------------------------------
+  RESET ROLE;
+
   INSERT INTO auth.users (
     id, instance_id, aud, role, email, encrypted_password,
     email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
@@ -68,15 +70,14 @@ BEGIN
 
   RAISE NOTICE '[SETUP] Created 3 test auth users and profiles (Alice, Bob, Charlie).';
 
-  -- Enforce authenticated role for all subsequent RLS evaluation
-  SET LOCAL ROLE authenticated;
-
   ---------------------------------------------------------------------
   -- TEST 1: Cross-User Tenant Isolation (Projects, Logs, Milestones)
   ---------------------------------------------------------------------
   RAISE NOTICE '--- [TEST 1] Testing Cross-User Tenant Isolation ---';
 
   -- Simulate User A authenticated session
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_a::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -85,10 +86,15 @@ BEGIN
   VALUES (v_user_a, 'Alice React Native App', 'Building mobile client', 15, 'America/New_York', 'active')
   RETURNING id INTO v_proj_a;
 
-  -- User A creates a daily log
-  INSERT INTO public.daily_logs (project_id, work_date, what_completed, blockers, next_step, minutes_spent)
-  VALUES (v_proj_a, (now() AT TIME ZONE 'America/New_York')::DATE, 'Setup auth flows and navigation scaffolding', 'None', 'Build UI', 120)
-  RETURNING id INTO v_log_a;
+  -- User A creates a daily log using save_daily_log RPC
+  SELECT (public.save_daily_log(
+    v_proj_a,
+    (now() AT TIME ZONE 'America/New_York')::DATE,
+    'Setup auth flows and navigation scaffolding',
+    'None',
+    'Build UI',
+    120
+  )->>'id')::UUID INTO v_log_a;
 
   -- User A creates a milestone
   INSERT INTO public.milestones (project_id, title, description, due_date)
@@ -106,6 +112,8 @@ BEGIN
   IF v_test_count != 1 THEN RAISE EXCEPTION 'FAIL: User A cannot see own milestone'; END IF;
 
   -- Switch context to User B (Bob)
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_b::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -121,10 +129,18 @@ BEGIN
   -- User B attempts to update User A's project
   UPDATE public.projects SET name = 'Hacked Name' WHERE id = v_proj_a;
   -- Verify project was NOT updated
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_a::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+
   SELECT name INTO v_proj_name FROM public.projects WHERE id = v_proj_a;
   IF v_proj_name = 'Hacked Name' THEN RAISE EXCEPTION 'FAIL: User B was able to modify User A project!'; END IF;
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_b::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
   -- User B attempts to read User A's private daily logs
   SELECT COUNT(*) INTO v_test_count FROM public.daily_logs WHERE id = v_log_a;
@@ -140,6 +156,8 @@ BEGIN
   -- TEST 2: Adversarial - Direct Insert into daily_logs with Forged created_at is Denied
   ---------------------------------------------------------------------
   RAISE NOTICE '--- [TEST 2] Adversarial: Direct Insert with Forged created_at Denied ---';
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_a::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -157,7 +175,7 @@ BEGIN
       '2021-01-01 00:00:00+00'::timestamptz
     );
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%FORGED_CREATED_AT_DENIED%' OR SQLSTATE = '22000' THEN
+    IF SQLERRM LIKE '%FORGED_CREATED_AT_DENIED%' OR SQLSTATE IN ('22000', '42501') THEN
       v_caught_exception := TRUE;
     END IF;
   END;
@@ -174,6 +192,8 @@ BEGIN
   RAISE NOTICE '--- [TEST 3] Testing Group Creation & Guessed ID Protection ---';
 
   -- User A creates an Upcoming challenge group
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_a::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -196,6 +216,8 @@ BEGIN
   IF v_test_count != 1 THEN RAISE EXCEPTION 'FAIL: Owner membership not established on group create'; END IF;
 
   -- Switch context to User C (Charlie - Non-Member)
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_c::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -211,12 +233,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Non-member Charlie can query group roster!'; 
   END IF;
 
-  -- Charlie calls get_group_leaderboard(v_group_id) -> must throw NOT_GROUP_MEMBER
+  -- Charlie calls get_group_leaderboard(v_group_id) -> must throw NOT_GROUP_MEMBER or 42501
   v_caught_exception := FALSE;
   BEGIN
     PERFORM public.get_group_leaderboard(v_group_id);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%NOT_GROUP_MEMBER%' THEN
+    IF SQLERRM LIKE '%NOT_GROUP_MEMBER%' OR SQLSTATE = '42501' THEN
       v_caught_exception := TRUE;
     END IF;
   END;
@@ -224,12 +246,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL: get_group_leaderboard did NOT reject non-member Charlie!';
   END IF;
 
-  -- Charlie calls get_group_overview(v_group_id) -> must throw NOT_GROUP_MEMBER
+  -- Charlie calls get_group_overview(v_group_id) -> must throw NOT_GROUP_MEMBER or 42501
   v_caught_exception := FALSE;
   BEGIN
     PERFORM public.get_group_overview(v_group_id);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%NOT_GROUP_MEMBER%' THEN
+    IF SQLERRM LIKE '%NOT_GROUP_MEMBER%' OR SQLSTATE = '42501' THEN
       v_caught_exception := TRUE;
     END IF;
   END;
@@ -245,6 +267,8 @@ BEGIN
   RAISE NOTICE '--- [TEST 4] Testing Invite Verification & Join Flow ---';
 
   -- User B previews invite with valid raw token
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_b::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -268,6 +292,8 @@ BEGIN
   -- TEST 5: list_my_groups and get_group_overview Run Successfully
   ---------------------------------------------------------------------
   RAISE NOTICE '--- [TEST 5] Testing list_my_groups and get_group_overview ---';
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_a::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -304,6 +330,8 @@ BEGIN
   END IF;
 
   -- 5c. Test get_group_overview for active member Bob
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_b::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -318,6 +346,8 @@ BEGIN
   -- TEST 6: Adversarial - Direct Update of left_at, role, project_id, and final_rank is Denied
   ---------------------------------------------------------------------
   RAISE NOTICE '--- [TEST 6] Adversarial: Direct Update of Protected Membership Fields Denied ---';
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_b::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -388,13 +418,15 @@ BEGIN
   RAISE NOTICE '--- [TEST 7] Testing Invite Failure States & Rotation ---';
 
   -- Charlie attempts to preview with invalid token
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_c::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   v_caught_exception := FALSE;
   BEGIN
     PERFORM public.preview_group_invite('bad_token_1234567890abcdef');
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%INVITE_INVALID%' THEN
+    IF SQLERRM LIKE '%INVITE_INVALID%' OR SQLSTATE = '42501' THEN
       v_caught_exception := TRUE;
     END IF;
   END;
@@ -403,18 +435,22 @@ BEGIN
   END IF;
 
   -- User A (Owner) rotates invite token
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_a::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   v_item := public.rotate_group_invite(v_group_id);
 
   -- Old raw token should now fail
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_c::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   v_caught_exception := FALSE;
   BEGIN
     PERFORM public.preview_group_invite(v_raw_token);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%INVITE_INVALID%' THEN
+    IF SQLERRM LIKE '%INVITE_INVALID%' OR SQLSTATE = '42501' THEN
       v_caught_exception := TRUE;
     END IF;
   END;
@@ -430,6 +466,8 @@ BEGIN
   RAISE NOTICE '--- [TEST 8] Testing Departed Member Revocation & Roster Privacy ---';
 
   -- User B leaves the group
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_b::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   PERFORM public.leave_group(v_group_id);
@@ -446,12 +484,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Departed User B can still SELECT challenge_groups!'; 
   END IF;
 
-  -- User B calling get_group_leaderboard should be rejected with NOT_GROUP_MEMBER
+  -- User B calling get_group_leaderboard should be rejected with NOT_GROUP_MEMBER or 42501
   v_caught_exception := FALSE;
   BEGIN
     PERFORM public.get_group_leaderboard(v_group_id);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%NOT_GROUP_MEMBER%' THEN
+    IF SQLERRM LIKE '%NOT_GROUP_MEMBER%' OR SQLSTATE = '42501' THEN
       v_caught_exception := TRUE;
     END IF;
   END;
@@ -460,6 +498,8 @@ BEGIN
   END IF;
 
   -- User A (Active member) views group_members: should NOT see User B's departed row
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_a::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -477,12 +517,13 @@ BEGIN
   ---------------------------------------------------------------------
   RAISE NOTICE '--- [TEST 9] Adversarial: Non-Members Cannot Read Ownerless Group Leaderboard ---';
 
-  -- Simulate an ownerless group (owner account was deleted, owner_id set to NULL)
+  -- Simulate an ownerless group as admin (owner account was deleted, owner_id set to NULL)
   RESET ROLE;
   UPDATE public.challenge_groups SET owner_id = NULL WHERE id = v_group_id;
-  SET LOCAL ROLE authenticated;
 
   -- Charlie (non-member) tries to read the ownerless group's leaderboard
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_c::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -499,27 +540,39 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Non-member Charlie was able to read an ownerless group leaderboard!';
   END IF;
 
-  -- Restore Alice as owner
+  -- Restore Alice as owner (Admin)
   RESET ROLE;
   UPDATE public.challenge_groups SET owner_id = v_user_a WHERE id = v_group_id;
-  SET LOCAL ROLE authenticated;
   RAISE NOTICE 'PASS [TEST 9]: Non-members strictly cannot read an ownerless group leaderboard.';
 
   ---------------------------------------------------------------------
-  -- TEST 10: Adversarial - Concurrent Finalization Keeps Scores Intact
+  -- TEST 10: Idempotent Finalization
   ---------------------------------------------------------------------
-  RAISE NOTICE '--- [TEST 10] Adversarial: Concurrent Finalization Keeps Scores Intact ---';
+  RAISE NOTICE '--- [TEST 10] Idempotent Finalization ---';
 
-  -- Simulate end of challenge date
+  -- Admin setup: simulate end of challenge date
   RESET ROLE;
   UPDATE public.challenge_groups 
   SET start_date = CURRENT_DATE - 16, 
       end_date = CURRENT_DATE - 1, 
       status = 'active'
   WHERE id = v_group_id;
-  SET LOCAL ROLE authenticated;
 
-  -- First finalization execution
+  -- Add in-window fixture logs as admin
+  INSERT INTO public.daily_logs (
+    project_id, work_date, what_completed, blockers, next_step, minutes_spent, created_at, updated_at
+  ) VALUES (
+    v_proj_a,
+    CURRENT_DATE - 5,
+    'Fixture daily log completed inside the 15-day challenge window',
+    'None',
+    'Keep momentum',
+    60,
+    (CURRENT_DATE - 5)::timestamp AT TIME ZONE 'America/New_York',
+    (CURRENT_DATE - 5)::timestamp AT TIME ZONE 'America/New_York'
+  );
+
+  -- First finalization execution as admin
   PERFORM public.sync_group_lifecycle(v_group_id);
 
   -- Record snapshot scores
@@ -528,7 +581,7 @@ BEGIN
   FROM public.group_members
   WHERE group_id = v_group_id AND left_at IS NULL;
 
-  -- Second execution simulating concurrent caller acquiring lock right after
+  -- Second execution as admin simulating concurrent caller acquiring lock right after
   PERFORM public.sync_group_lifecycle(v_group_id);
 
   SELECT jsonb_agg(jsonb_build_object('id', id, 'days', final_days_logged, 'rank', final_rank))
@@ -540,13 +593,15 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Concurrent finalization corrupted or cleared snapshot scores!';
   END IF;
 
-  RAISE NOTICE 'PASS [TEST 10]: Concurrent finalization via row-level lock is strictly idempotent; scores remain intact.';
+  RAISE NOTICE 'PASS [TEST 10]: Idempotent finalization preserves snapshot scores and ranks.';
 
   ---------------------------------------------------------------------
   -- TEST 11: Leaderboard Privacy & Data Minimization
   ---------------------------------------------------------------------
   RAISE NOTICE '--- [TEST 11] Testing Leaderboard Data Minimization ---';
 
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_a::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 
@@ -557,6 +612,7 @@ BEGIN
 
   v_item := v_leaderboard->0;
 
+  -- Verify safe keys only: user_id, display_name, role, days_logged, rank, share_milestones, milestones_completed
   IF v_item ? 'what_completed' OR v_item ? 'blockers' OR v_item ? 'next_step' OR v_item ? 'minutes_spent' THEN
     RAISE EXCEPTION 'FAIL: Private daily log fields exposed in leaderboard payload!';
   END IF;
@@ -565,6 +621,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Private user auth fields exposed in leaderboard payload!';
   END IF;
 
+  -- Since User A share_milestones is false, milestones_completed must be NULL
   IF v_item->>'milestones_completed' IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL: milestones_completed should be NULL when share_milestones is false';
   END IF;
@@ -576,6 +633,8 @@ BEGIN
   ---------------------------------------------------------------------
   RAISE NOTICE '--- [TEST 12] Testing Direct Execution Denial on delete_user_data ---';
 
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user_a::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
 

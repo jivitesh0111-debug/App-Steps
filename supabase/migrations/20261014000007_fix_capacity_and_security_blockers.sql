@@ -696,3 +696,49 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_group_overview(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_group_overview(UUID) TO authenticated;
+
+-- =====================================================================
+-- 12. delete_user_data (Service-Role Only Guard)
+-- =====================================================================
+CREATE OR REPLACE FUNCTION public.delete_user_data(p_user_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  -- Strict Administrative Role Guard
+  IF COALESCE(auth.role(), '') != 'service_role' THEN
+    RAISE EXCEPTION 'FORBIDDEN_SERVICE_ROLE_ONLY' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'INVALID_ARGUMENT_NULL_USER_ID' USING ERRCODE = '22004';
+  END IF;
+
+  -- 1. Close owned upcoming/active groups & revoke invite tokens (Adheres to 14-day rule)
+  UPDATE public.challenge_groups
+  SET status = 'closed',
+      closed_at = now(),
+      owner_id = NULL,
+      invite_token_hash = NULL,
+      updated_at = now()
+  WHERE owner_id = p_user_id
+    AND status IN ('upcoming', 'active');
+
+  -- 2. Clear project links across all memberships
+  UPDATE public.group_members
+  SET project_id = NULL,
+      updated_at = now()
+  WHERE user_id = p_user_id;
+
+  -- 3. Delete profile record (cascades to projects, logs, milestones, memberships, achievements)
+  DELETE FROM public.profiles
+  WHERE id = p_user_id;
+
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.delete_user_data(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_user_data(UUID) TO service_role;
+
