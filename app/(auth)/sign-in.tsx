@@ -11,6 +11,7 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Button, Input } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
+import { signInWithOAuth } from '../../src/lib/oauth';
 import { theme } from '../../src/theme';
 
 export default function SignInScreen() {
@@ -22,6 +23,7 @@ export default function SignInScreen() {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [oauthLoadingProvider, setOauthLoadingProvider] = useState<'google' | 'github' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (initialEmail !== prevInitialEmail) {
@@ -75,6 +77,25 @@ export default function SignInScreen() {
     }
   };
 
+  const handleOAuth = async (provider: 'google' | 'github') => {
+    setErrorMessage(null);
+    setOauthLoadingProvider(provider);
+
+    try {
+      const res = await signInWithOAuth(provider);
+      if (res.success) {
+        router.replace('/');
+      } else if (res.error) {
+        setErrorMessage(res.error);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'An error occurred during social sign in.';
+      setErrorMessage(msg);
+    } finally {
+      setOauthLoadingProvider(null);
+    }
+  };
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -120,8 +141,35 @@ export default function SignInScreen() {
           variant="primary"
           onPress={handleSignIn}
           isLoading={isLoading}
+          disabled={isLoading || !!oauthLoadingProvider}
           style={styles.submitBtn}
         />
+
+        <View style={styles.dividerContainer}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>or continue with</Text>
+          <View style={styles.dividerLine} />
+        </View>
+
+        <View style={styles.oauthContainer}>
+          <Button
+            title="Continue with Google"
+            variant="outline"
+            onPress={() => handleOAuth('google')}
+            isLoading={oauthLoadingProvider === 'google'}
+            disabled={isLoading || !!oauthLoadingProvider}
+            style={styles.oauthBtn}
+          />
+
+          <Button
+            title="Continue with GitHub"
+            variant="outline"
+            onPress={() => handleOAuth('github')}
+            isLoading={oauthLoadingProvider === 'github'}
+            disabled={isLoading || !!oauthLoadingProvider}
+            style={styles.oauthBtn}
+          />
+        </View>
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>Don&apos;t have an account? </Text>
@@ -180,6 +228,29 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     marginTop: theme.spacing.sm,
+  },
+  dividerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: theme.spacing.xl,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: theme.colors.borderSubtle,
+  },
+  dividerText: {
+    paddingHorizontal: theme.spacing.md,
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textMuted,
+    fontWeight: theme.fontWeight.medium,
+    textTransform: 'uppercase',
+  },
+  oauthContainer: {
+    gap: theme.spacing.sm + 2,
+  },
+  oauthBtn: {
+    marginVertical: 0,
   },
   footer: {
     flexDirection: 'row',

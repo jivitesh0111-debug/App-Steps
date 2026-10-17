@@ -1,7 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, ScrollView } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  SafeAreaView,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Button } from '../../src/components/ui';
+import { Button, Input } from '../../src/components/ui';
 import { useAuth } from '../../src/features/auth';
 import { supabase } from '../../src/lib/supabase';
 import { theme } from '../../src/theme';
@@ -9,12 +17,14 @@ import { theme } from '../../src/theme';
 export default function VerifyEmailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ email?: string }>();
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
 
   const emailParam = typeof params.email === 'string' ? params.email.trim().toLowerCase() : '';
   const targetEmail = emailParam || (user?.email ? user.email.trim().toLowerCase() : '');
 
-  const [isLoading, setIsLoading] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
@@ -33,7 +43,54 @@ export default function VerifyEmailScreen() {
     return () => clearInterval(interval);
   }, [cooldown]);
 
-  const handleResendEmail = async () => {
+  const handleVerifyOtp = async () => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+
+    const token = otpCode.trim();
+    if (token.length !== 6) {
+      setErrorMessage('Please enter the full 6-digit verification code.');
+      return;
+    }
+
+    if (!targetEmail) {
+      setErrorMessage('No email address found. Please return to sign in or sign up.');
+      return;
+    }
+
+    setIsVerifying(true);
+
+    try {
+      const { data, error } = await supabase.auth.verifyOtp({
+        email: targetEmail,
+        token,
+        type: 'signup',
+      });
+
+      if (error) {
+        setErrorMessage(error.message);
+        setIsVerifying(false);
+        return;
+      }
+
+      if (data.session) {
+        setStatusMessage('Email verified successfully! Opening App Steps...');
+        router.replace('/');
+      } else {
+        router.replace({
+          pathname: '/(auth)/sign-in',
+          params: { email: targetEmail },
+        });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error verifying confirmation code.';
+      setErrorMessage(msg);
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const handleResendCode = async () => {
     if (!targetEmail) {
       setErrorMessage('No email address found. Please return to sign in.');
       return;
@@ -41,7 +98,7 @@ export default function VerifyEmailScreen() {
 
     if (cooldown > 0) return;
 
-    setIsLoading(true);
+    setIsResending(true);
     setStatusMessage(null);
     setErrorMessage(null);
 
@@ -54,90 +111,104 @@ export default function VerifyEmailScreen() {
       if (error) {
         const lowerMsg = error.message.toLowerCase();
         if (lowerMsg.includes('rate') || lowerMsg.includes('security') || error.status === 429) {
-          setErrorMessage('Please wait a moment before requesting another verification email.');
+          setErrorMessage('Please wait a moment before requesting another verification code.');
         } else {
           setErrorMessage(error.message);
         }
       } else {
         setCooldown(60);
-        setStatusMessage(`Verification email sent to ${targetEmail}`);
+        setStatusMessage(`Verification code sent to ${targetEmail}`);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error resending verification email.';
+      const msg = err instanceof Error ? err.message : 'Error resending verification code.';
       setErrorMessage(msg);
     } finally {
-      setIsLoading(false);
+      setIsResending(false);
     }
   };
 
-  const handleVerifiedSignIn = () => {
+  const handleBackToSignIn = () => {
     router.replace({
       pathname: '/(auth)/sign-in',
       params: targetEmail ? { email: targetEmail } : {},
     });
   };
 
-  const handleSignOut = async () => {
-    try {
-      await signOut();
-    } catch {
-      // ignore
-    }
-    router.replace('/(auth)/welcome');
-  };
-
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.iconContainer}>
-          <Text style={styles.icon}>✉️</Text>
-        </View>
-
-        <Text style={styles.title}>Check Your Inbox</Text>
-        <Text style={styles.subtitle}>
-          We sent a verification link to:
-        </Text>
-        <Text style={styles.emailText}>{targetEmail || 'your email'}</Text>
-
-        <Text style={styles.instructions}>
-          Email verification is required before you can create projects, log daily progress, or join challenge groups.
-        </Text>
-
-        {statusMessage ? (
-          <View style={styles.successBox}>
-            <Text style={styles.successText}>{statusMessage}</Text>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.keyboardView}
+      >
+        <ScrollView contentContainerStyle={styles.container}>
+          <View style={styles.iconContainer}>
+            <Text style={styles.icon}>✉️</Text>
           </View>
-        ) : null}
 
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{errorMessage}</Text>
+          <Text style={styles.title}>Enter Verification Code</Text>
+          <Text style={styles.subtitle}>
+            We sent a 6-digit confirmation code to:
+          </Text>
+          <Text style={styles.emailText}>{targetEmail || 'your email'}</Text>
+
+          <Text style={styles.instructions}>
+            Enter the 6-digit code below to confirm your account and get started.
+          </Text>
+
+          {statusMessage ? (
+            <View style={styles.successBox}>
+              <Text style={styles.successText}>{statusMessage}</Text>
+            </View>
+          ) : null}
+
+          {errorMessage ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.otpInputContainer}>
+            <Input
+              label="6-Digit Code"
+              placeholder="123456"
+              value={otpCode}
+              onChangeText={(text) => setOtpCode(text.replace(/[^0-9]/g, ''))}
+              keyboardType="number-pad"
+              maxLength={6}
+              style={styles.otpInput}
+              autoFocus
+            />
           </View>
-        ) : null}
 
-        <View style={styles.actions}>
-          <Button
-            title="I've verified, sign in"
-            variant="primary"
-            onPress={handleVerifiedSignIn}
-          />
+          <View style={styles.actions}>
+            <Button
+              title="Verify Code"
+              variant="primary"
+              onPress={handleVerifyOtp}
+              isLoading={isVerifying}
+              disabled={otpCode.trim().length !== 6 || isVerifying}
+              style={styles.actionBtn}
+            />
 
-          <Button
-            title={cooldown > 0 ? `Resend email (${cooldown}s)` : 'Resend Verification Email'}
-            variant="outline"
-            onPress={handleResendEmail}
-            disabled={isLoading || cooldown > 0 || !targetEmail}
-            isLoading={isLoading}
-          />
+            <Button
+              title={cooldown > 0 ? `Resend Code (${cooldown}s)` : 'Resend Code'}
+              variant="outline"
+              onPress={handleResendCode}
+              disabled={isResending || cooldown > 0 || !targetEmail}
+              isLoading={isResending}
+              style={styles.actionBtn}
+            />
 
-          <Button
-            title="Sign Out"
-            variant="secondary"
-            onPress={handleSignOut}
-            disabled={isLoading}
-          />
-        </View>
-      </ScrollView>
+            <Button
+              title="Back to Sign In"
+              variant="secondary"
+              onPress={handleBackToSignIn}
+              disabled={isVerifying || isResending}
+              style={styles.actionBtn}
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -146,6 +217,9 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: theme.colors.background,
+  },
+  keyboardView: {
+    flex: 1,
   },
   container: {
     flexGrow: 1,
@@ -190,8 +264,20 @@ const styles = StyleSheet.create({
     color: theme.colors.textSecondary,
     textAlign: 'center',
     lineHeight: 20,
-    marginVertical: theme.spacing.lg,
+    marginTop: theme.spacing.md,
+    marginBottom: theme.spacing.xl,
     paddingHorizontal: theme.spacing.md,
+  },
+  otpInputContainer: {
+    width: '100%',
+    marginBottom: theme.spacing.lg,
+  },
+  otpInput: {
+    textAlign: 'center',
+    fontSize: theme.fontSize.title,
+    fontWeight: theme.fontWeight.bold,
+    letterSpacing: 8,
+    height: 56,
   },
   successBox: {
     backgroundColor: theme.colors.successBg,
@@ -223,6 +309,11 @@ const styles = StyleSheet.create({
   },
   actions: {
     width: '100%',
-    marginTop: theme.spacing.xl,
+    marginTop: theme.spacing.md,
+    gap: theme.spacing.sm + 2,
+  },
+  actionBtn: {
+    width: '100%',
+    marginVertical: 0,
   },
 });
