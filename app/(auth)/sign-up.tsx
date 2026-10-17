@@ -91,18 +91,16 @@ export default function SignUpScreen() {
       }
 
       if (data.user) {
-        // Create initial profile record if session exists
+        // The handle_new_user trigger creates the profile from auth metadata.
+        // Update display_name and timezone_name if an active session exists.
         if (data.session) {
-          await supabase.from('profiles').upsert({
-            id: data.user.id,
-            display_name: trimmedName,
-            timezone_name: userTimezone,
-            adult_attested_at: nowIso,
-            accepted_terms_version: '1.0',
-            accepted_terms_at: nowIso,
-            accepted_privacy_version: '1.0',
-            accepted_privacy_at: nowIso,
-          });
+          await supabase
+            .from('profiles')
+            .update({
+              display_name: trimmedName,
+              timezone_name: userTimezone,
+            })
+            .eq('id', data.user.id);
         }
 
         // Check email confirmation status
