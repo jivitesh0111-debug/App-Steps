@@ -427,7 +427,7 @@ export interface Database {
           end_date: string;
           timezone_name: string;
           status: GroupStatus;
-          capacity: number;
+          max_members: number;
           member_count: number;
           my_role: MemberRole;
           my_project_id: string | null;
@@ -447,7 +447,7 @@ export interface Database {
           start_date: string;
           end_date: string;
           timezone_name: string;
-          capacity: number;
+          max_members: number;
           status: GroupStatus;
           member_count: number;
           owner_id: string | null;

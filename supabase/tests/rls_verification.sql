@@ -28,6 +28,7 @@ DECLARE
   v_scores_after JSONB;
   v_caught_exception BOOLEAN;
   v_item JSONB;
+  v_proj_name TEXT;
 BEGIN
   RAISE NOTICE '=====================================================';
   RAISE NOTICE 'STARTING APP STEPS RLS & SECURITY VERIFICATION SUITE';
@@ -66,6 +67,9 @@ BEGIN
     updated_at = now();
 
   RAISE NOTICE '[SETUP] Created 3 test auth users and profiles (Alice, Bob, Charlie).';
+
+  -- Enforce authenticated role for all subsequent RLS evaluation
+  SET LOCAL ROLE authenticated;
 
   ---------------------------------------------------------------------
   -- TEST 1: Cross-User Tenant Isolation (Projects, Logs, Milestones)
@@ -118,8 +122,8 @@ BEGIN
   UPDATE public.projects SET name = 'Hacked Name' WHERE id = v_proj_a;
   -- Verify project was NOT updated
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
-  SELECT name INTO v_item FROM public.projects WHERE id = v_proj_a;
-  IF (v_item#>>'{}') = 'Hacked Name' THEN RAISE EXCEPTION 'FAIL: User B was able to modify User A project!'; END IF;
+  SELECT name INTO v_proj_name FROM public.projects WHERE id = v_proj_a;
+  IF v_proj_name = 'Hacked Name' THEN RAISE EXCEPTION 'FAIL: User B was able to modify User A project!'; END IF;
   PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
 
   -- User B attempts to read User A's private daily logs
@@ -474,7 +478,9 @@ BEGIN
   RAISE NOTICE '--- [TEST 9] Adversarial: Non-Members Cannot Read Ownerless Group Leaderboard ---';
 
   -- Simulate an ownerless group (owner account was deleted, owner_id set to NULL)
+  RESET ROLE;
   UPDATE public.challenge_groups SET owner_id = NULL WHERE id = v_group_id;
+  SET LOCAL ROLE authenticated;
 
   -- Charlie (non-member) tries to read the ownerless group's leaderboard
   PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
@@ -494,7 +500,9 @@ BEGIN
   END IF;
 
   -- Restore Alice as owner
+  RESET ROLE;
   UPDATE public.challenge_groups SET owner_id = v_user_a WHERE id = v_group_id;
+  SET LOCAL ROLE authenticated;
   RAISE NOTICE 'PASS [TEST 9]: Non-members strictly cannot read an ownerless group leaderboard.';
 
   ---------------------------------------------------------------------
@@ -503,11 +511,13 @@ BEGIN
   RAISE NOTICE '--- [TEST 10] Adversarial: Concurrent Finalization Keeps Scores Intact ---';
 
   -- Simulate end of challenge date
+  RESET ROLE;
   UPDATE public.challenge_groups 
   SET start_date = CURRENT_DATE - 16, 
       end_date = CURRENT_DATE - 1, 
       status = 'active'
   WHERE id = v_group_id;
+  SET LOCAL ROLE authenticated;
 
   -- First finalization execution
   PERFORM public.sync_group_lifecycle(v_group_id);
@@ -584,6 +594,7 @@ BEGIN
 
   RAISE NOTICE 'PASS [TEST 12]: delete_user_data strictly rejects non-service-role callers.';
 
+  RESET ROLE;
   RAISE NOTICE '=====================================================';
   RAISE NOTICE 'ALL 12 SECURITY, RLS & ADVERSARIAL TESTS PASSED!';
   RAISE NOTICE '=====================================================';

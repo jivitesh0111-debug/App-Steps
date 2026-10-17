@@ -94,7 +94,7 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
   -- If invoked directly by an authenticated user (not running as trusted postgres / service_role)
-  IF (session_user != 'postgres' AND COALESCE(auth.role(), '') = 'authenticated') THEN
+  IF (current_user = 'authenticated' OR (session_user != 'postgres' AND current_user != 'postgres' AND COALESCE(auth.role(), '') = 'authenticated')) THEN
     IF NEW.role IS DISTINCT FROM OLD.role THEN
       RAISE EXCEPTION 'CANNOT_DIRECTLY_UPDATE_ROLE' USING ERRCODE = '42501';
     END IF;

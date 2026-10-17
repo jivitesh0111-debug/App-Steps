@@ -939,7 +939,7 @@ BEGIN
       'end_date', cg.end_date,
       'timezone_name', cg.timezone_name,
       'status', cg.status,
-      'capacity', cg.capacity,
+      'max_members', cg.max_members,
       'member_count', (
         SELECT COUNT(*) 
         FROM public.group_members m_cnt 
@@ -991,7 +991,21 @@ BEGIN
     RAISE EXCEPTION 'GROUP_ID_REQUIRED' USING ERRCODE = '22004';
   END IF;
 
-  -- 1. Active membership authorization check
+  -- 1. Fetch group record
+  SELECT * INTO v_group
+  FROM public.challenge_groups
+  WHERE id = p_group_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'GROUP_NOT_FOUND' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- 2. Authorization: caller must be active member or owner (handles ownerless groups safely without NULL bypass)
+  IF (v_group.owner_id IS NULL OR v_group.owner_id != v_caller_id) AND NOT public.is_active_member_of(p_group_id) THEN
+    RAISE EXCEPTION 'NOT_GROUP_MEMBER' USING ERRCODE = '42501';
+  END IF;
+
+  -- 3. Verify caller membership row for details
   SELECT role, project_id, share_milestones, joined_at
   INTO v_member
   FROM public.group_members
@@ -1003,24 +1017,20 @@ BEGIN
     RAISE EXCEPTION 'NOT_GROUP_MEMBER' USING ERRCODE = '42501';
   END IF;
 
-  -- 2. Synchronize lifecycle state
+  -- 4. Synchronize lifecycle state
   PERFORM public.sync_group_lifecycle(p_group_id);
 
-  -- 3. Fetch group record
+  -- Re-fetch group after lifecycle sync in case status changed
   SELECT * INTO v_group
   FROM public.challenge_groups
   WHERE id = p_group_id;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'GROUP_NOT_FOUND' USING ERRCODE = 'P0002';
-  END IF;
-
-  -- 4. Count active members
+  -- 5. Count active members
   SELECT COUNT(*) INTO v_member_count
   FROM public.group_members
   WHERE group_id = p_group_id AND left_at IS NULL;
 
-  -- 5. Fetch owner display name
+  -- 6. Fetch owner display name
   IF v_group.owner_id IS NOT NULL THEN
     SELECT display_name INTO v_owner_display_name
     FROM public.profiles
@@ -1035,7 +1045,7 @@ BEGIN
     'start_date', v_group.start_date,
     'end_date', v_group.end_date,
     'timezone_name', v_group.timezone_name,
-    'capacity', v_group.capacity,
+    'max_members', v_group.max_members,
     'status', v_group.status,
     'member_count', v_member_count,
     'owner_id', v_group.owner_id,
