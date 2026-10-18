@@ -31,6 +31,7 @@ export default function SignUpScreen() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [confirmPasswordError, setConfirmPasswordError] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [existingAccountEmail, setExistingAccountEmail] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<'google' | 'github' | null>(null);
 
@@ -48,6 +49,7 @@ export default function SignUpScreen() {
     setPasswordError(null);
     setConfirmPasswordError(null);
     setErrorMessage(null);
+    setExistingAccountEmail(null);
 
     const trimmedName = displayName.trim();
     const trimmedEmail = email.trim().toLowerCase();
@@ -102,6 +104,13 @@ export default function SignUpScreen() {
 
       if (error) {
         setErrorMessage(error.message);
+        setIsLoading(false);
+        return;
+      }
+
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setExistingAccountEmail(trimmedEmail);
+        setErrorMessage('An account with this email already exists. Please sign in or reset your password.');
         setIsLoading(false);
         return;
       }
@@ -173,6 +182,20 @@ export default function SignUpScreen() {
         {errorMessage ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{errorMessage}</Text>
+            {existingAccountEmail ? (
+              <TouchableOpacity
+                style={styles.signInLinkButton}
+                activeOpacity={0.7}
+                onPress={() => {
+                  router.replace({
+                    pathname: '/(auth)/sign-in',
+                    params: { email: existingAccountEmail },
+                  });
+                }}
+              >
+                <Text style={styles.signInLinkText}>Go to Sign In →</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : null}
 
@@ -189,7 +212,12 @@ export default function SignUpScreen() {
           label="Email Address"
           placeholder="name@example.com"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(text) => {
+            setEmail(text);
+            if (existingAccountEmail) {
+              setExistingAccountEmail(null);
+            }
+          }}
           keyboardType="email-address"
           autoCapitalize="none"
         />
@@ -341,6 +369,21 @@ const styles = StyleSheet.create({
     color: theme.colors.errorText,
     fontSize: theme.fontSize.md,
     lineHeight: 20,
+  },
+  signInLinkButton: {
+    marginTop: theme.spacing.sm + 2,
+    paddingVertical: theme.spacing.xs + 2,
+    paddingHorizontal: theme.spacing.md,
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.errorBorder,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.sm,
+    alignSelf: 'flex-start',
+  },
+  signInLinkText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.semiBold,
   },
   checkboxContainer: {
     flexDirection: 'row',
