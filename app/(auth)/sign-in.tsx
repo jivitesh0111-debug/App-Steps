@@ -12,6 +12,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Button, Input } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { signInWithOAuth } from '../../src/lib/oauth';
+import { GOOGLE_LOGIN_ENABLED } from '../../src/config';
 import { theme } from '../../src/theme';
 
 export default function SignInScreen() {
@@ -152,14 +153,16 @@ export default function SignInScreen() {
         </View>
 
         <View style={styles.oauthContainer}>
-          <Button
-            title="Continue with Google"
-            variant="outline"
-            onPress={() => handleOAuth('google')}
-            isLoading={oauthLoadingProvider === 'google'}
-            disabled={isLoading || !!oauthLoadingProvider}
-            style={styles.oauthBtn}
-          />
+          {GOOGLE_LOGIN_ENABLED ? (
+            <Button
+              title="Continue with Google"
+              variant="outline"
+              onPress={() => handleOAuth('google')}
+              isLoading={oauthLoadingProvider === 'google'}
+              disabled={isLoading || !!oauthLoadingProvider}
+              style={styles.oauthBtn}
+            />
+          ) : null}
 
           <Button
             title="Continue with GitHub"

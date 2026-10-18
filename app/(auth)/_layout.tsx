@@ -46,6 +46,13 @@ export default function AuthLayout() {
           title: 'Reset Password',
         }}
       />
+      <Stack.Screen
+        name="consent"
+        options={{
+          title: 'Confirm to Continue',
+          headerBackVisible: false,
+        }}
+      />
     </Stack>
   );
 }

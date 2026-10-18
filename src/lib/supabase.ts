@@ -16,6 +16,7 @@ if (!supabaseUrl || !supabaseAnonKey) {
 
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
+    flowType: 'pkce',
     storage: SecureStoreAdapter,
     autoRefreshToken: true,
     persistSession: true,

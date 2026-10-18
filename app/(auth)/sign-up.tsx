@@ -12,6 +12,8 @@ import { useRouter } from 'expo-router';
 import { Button, Input } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { signInWithOAuth } from '../../src/lib/oauth';
+import { setPendingOAuthConsent, clearPendingOAuthConsent } from '../../src/lib/consent-storage';
+import { GOOGLE_LOGIN_ENABLED } from '../../src/config';
 import { theme } from '../../src/theme';
 
 export default function SignUpScreen() {
@@ -23,6 +25,8 @@ export default function SignUpScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [adultAttested, setAdultAttested] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+
+  const canProceed = adultAttested && termsAccepted;
 
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [confirmPasswordError, setConfirmPasswordError] = useState<string | null>(null);
@@ -82,7 +86,6 @@ export default function SignUpScreen() {
     setIsLoading(true);
 
     try {
-      const nowIso = new Date().toISOString();
       const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
 
       const { data, error } = await supabase.auth.signUp({
@@ -92,11 +95,7 @@ export default function SignUpScreen() {
           data: {
             display_name: trimmedName,
             timezone_name: userTimezone,
-            adult_attested_at: nowIso,
-            accepted_terms_version: '1.0',
-            accepted_terms_at: nowIso,
-            accepted_privacy_version: '1.0',
-            accepted_privacy_at: nowIso,
+            consent_confirmed: true,
           },
         },
       });
@@ -126,17 +125,33 @@ export default function SignUpScreen() {
   };
 
   const handleOAuth = async (provider: 'google' | 'github') => {
+    if (!canProceed) return;
+
     setErrorMessage(null);
     setOauthLoadingProvider(provider);
 
     try {
+      await setPendingOAuthConsent(true);
       const res = await signInWithOAuth(provider);
       if (res.success) {
+        try {
+          await supabase.rpc('accept_terms', {
+            p_terms_version: '1.0',
+            p_privacy_version: '1.0',
+          });
+          await clearPendingOAuthConsent();
+        } catch (rpcErr) {
+          console.warn('[SignUp] Error recording consent after OAuth:', rpcErr);
+        }
         router.replace('/');
       } else if (res.error) {
+        await clearPendingOAuthConsent();
         setErrorMessage(res.error);
+      } else if (res.cancelled) {
+        await clearPendingOAuthConsent();
       }
     } catch (err: unknown) {
+      await clearPendingOAuthConsent();
       const msg = err instanceof Error ? err.message : 'An error occurred during social registration.';
       setErrorMessage(msg);
     } finally {
@@ -250,7 +265,7 @@ export default function SignUpScreen() {
           variant="primary"
           onPress={handleSignUp}
           isLoading={isLoading}
-          disabled={isLoading || !!oauthLoadingProvider}
+          disabled={!canProceed || isLoading || !!oauthLoadingProvider}
           style={styles.submitBtn}
         />
 
@@ -261,21 +276,23 @@ export default function SignUpScreen() {
         </View>
 
         <View style={styles.oauthContainer}>
-          <Button
-            title="Continue with Google"
-            variant="outline"
-            onPress={() => handleOAuth('google')}
-            isLoading={oauthLoadingProvider === 'google'}
-            disabled={isLoading || !!oauthLoadingProvider}
-            style={styles.oauthBtn}
-          />
+          {GOOGLE_LOGIN_ENABLED ? (
+            <Button
+              title="Continue with Google"
+              variant="outline"
+              onPress={() => handleOAuth('google')}
+              isLoading={oauthLoadingProvider === 'google'}
+              disabled={!canProceed || isLoading || !!oauthLoadingProvider}
+              style={styles.oauthBtn}
+            />
+          ) : null}
 
           <Button
             title="Continue with GitHub"
             variant="outline"
             onPress={() => handleOAuth('github')}
             isLoading={oauthLoadingProvider === 'github'}
-            disabled={isLoading || !!oauthLoadingProvider}
+            disabled={!canProceed || isLoading || !!oauthLoadingProvider}
             style={styles.oauthBtn}
           />
         </View>

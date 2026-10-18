@@ -1,6 +1,7 @@
 import * as WebBrowser from 'expo-web-browser';
 import { makeRedirectUri } from 'expo-auth-session';
 import { supabase } from './supabase';
+import { getPendingOAuthConsent, clearPendingOAuthConsent } from './consent-storage';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -59,12 +60,22 @@ export async function signInWithOAuth(provider: 'github' | 'google'): Promise<OA
       scheme: 'appsteps',
     });
 
+    const options: {
+      redirectTo: string;
+      skipBrowserRedirect: boolean;
+      queryParams?: { prompt: string };
+    } = {
+      redirectTo,
+      skipBrowserRedirect: true,
+    };
+
+    if (provider === 'google') {
+      options.queryParams = { prompt: 'select_account' };
+    }
+
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider,
-      options: {
-        redirectTo,
-        skipBrowserRedirect: true,
-      },
+      options,
     });
 
     if (error) {
@@ -94,30 +105,34 @@ export async function signInWithOAuth(provider: 'github' | 'google'): Promise<OA
       };
     }
 
-    // 1. PKCE Authorization Code flow
+    const handleSessionEstablished = async () => {
+      const pendingConsent = await getPendingOAuthConsent();
+      if (pendingConsent) {
+        try {
+          await supabase.rpc('accept_terms', {
+            p_terms_version: '1.0',
+            p_privacy_version: '1.0',
+          });
+          await clearPendingOAuthConsent();
+        } catch (rpcErr) {
+          console.warn('[OAuth] Error recording pending consent:', rpcErr);
+        }
+      }
+    };
+
+    // PKCE Authorization Code flow (strict)
     if (params.code) {
       const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(params.code);
       if (exchangeError) {
         return { success: false, error: exchangeError.message };
       }
-      return { success: true };
-    }
-
-    // 2. Implicit token flow
-    if (params.access_token && params.refresh_token) {
-      const { error: sessionError } = await supabase.auth.setSession({
-        access_token: params.access_token,
-        refresh_token: params.refresh_token,
-      });
-      if (sessionError) {
-        return { success: false, error: sessionError.message };
-      }
+      await handleSessionEstablished();
       return { success: true };
     }
 
     return {
       success: false,
-      error: 'No authentication credentials returned from the identity provider.',
+      error: 'No authorization code returned from the identity provider. Expected PKCE authorization flow.',
     };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'An unexpected OAuth error occurred.';

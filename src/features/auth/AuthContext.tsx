@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase';
+import { getPendingOAuthConsent, clearPendingOAuthConsent } from '../../lib/consent-storage';
 import { Profile } from '../../types';
 
 interface AuthContextType {
@@ -9,6 +10,7 @@ interface AuthContextType {
   profile: Profile | null;
   isLoading: boolean;
   isEmailVerified: boolean;
+  hasConsent: boolean;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -19,6 +21,7 @@ const AuthContext = createContext<AuthContextType>({
   profile: null,
   isLoading: true,
   isEmailVerified: false,
+  hasConsent: false,
   refreshProfile: async () => {},
   signOut: async () => {},
 });
@@ -31,6 +34,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const fetchProfile = async (userId: string) => {
     try {
+      // If user accepted consent prior to OAuth redirect, record it automatically
+      const pendingConsent = await getPendingOAuthConsent();
+      if (pendingConsent) {
+        try {
+          await supabase.rpc('accept_terms', {
+            p_terms_version: '1.0',
+            p_privacy_version: '1.0',
+          });
+          await clearPendingOAuthConsent();
+        } catch (rpcErr) {
+          console.warn('[Auth] Error recording pending OAuth consent:', rpcErr);
+        }
+      }
+
       const { data, error } = await supabase
         .from('profiles')
         .select('*')
@@ -110,6 +127,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return !!user.email_confirmed_at;
   }, [user]);
 
+  const hasConsent = useMemo(() => {
+    if (!profile) return false;
+    return Boolean(
+      profile.adult_attested_at &&
+      profile.accepted_terms_at &&
+      profile.accepted_privacy_at
+    );
+  }, [profile]);
+
   const value = useMemo(
     () => ({
       session,
@@ -117,10 +143,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profile,
       isLoading,
       isEmailVerified,
+      hasConsent,
       refreshProfile,
       signOut,
     }),
-    [session, user, profile, isLoading, isEmailVerified, refreshProfile, signOut]
+    [session, user, profile, isLoading, isEmailVerified, hasConsent, refreshProfile, signOut]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

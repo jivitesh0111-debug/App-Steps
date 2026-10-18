@@ -4,7 +4,7 @@ import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { AuthProvider, useAuth } from '../src/features/auth';
 
 function RootLayoutNav() {
-  const { session, user, isEmailVerified, isLoading } = useAuth();
+  const { session, user, isEmailVerified, hasConsent, isLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
@@ -14,6 +14,7 @@ function RootLayoutNav() {
     const segs = segments as string[];
     const inAuthGroup = segs[0] === '(auth)';
     const onVerifyEmail = segs[1] === 'verify-email';
+    const onConsent = segs[1] === 'consent';
 
     if (!session || !user) {
       if (!inAuthGroup) {
@@ -23,12 +24,16 @@ function RootLayoutNav() {
       if (!onVerifyEmail) {
         router.replace('/(auth)/verify-email');
       }
+    } else if (!hasConsent) {
+      if (!onConsent) {
+        router.replace('/(auth)/consent');
+      }
     } else {
       if (inAuthGroup) {
         router.replace('/');
       }
     }
-  }, [session, user, isEmailVerified, isLoading, segments, router]);
+  }, [session, user, isEmailVerified, hasConsent, isLoading, segments, router]);
 
   if (isLoading) {
     return (

@@ -25,11 +25,11 @@ export interface Database {
           id: string;
           display_name: string;
           timezone_name: string;
-          adult_attested_at: string;
-          accepted_terms_version: string;
-          accepted_terms_at: string;
-          accepted_privacy_version: string;
-          accepted_privacy_at: string;
+          adult_attested_at: string | null;
+          accepted_terms_version: string | null;
+          accepted_terms_at: string | null;
+          accepted_privacy_version: string | null;
+          accepted_privacy_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -37,11 +37,11 @@ export interface Database {
           id: string;
           display_name: string;
           timezone_name?: string;
-          adult_attested_at: string;
-          accepted_terms_version: string;
-          accepted_terms_at: string;
-          accepted_privacy_version: string;
-          accepted_privacy_at: string;
+          adult_attested_at?: string | null;
+          accepted_terms_version?: string | null;
+          accepted_terms_at?: string | null;
+          accepted_privacy_version?: string | null;
+          accepted_privacy_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -49,11 +49,11 @@ export interface Database {
           id?: string;
           display_name?: string;
           timezone_name?: string;
-          adult_attested_at?: string;
-          accepted_terms_version?: string;
-          accepted_terms_at?: string;
-          accepted_privacy_version?: string;
-          accepted_privacy_at?: string;
+          adult_attested_at?: string | null;
+          accepted_terms_version?: string | null;
+          accepted_terms_at?: string | null;
+          accepted_privacy_version?: string | null;
+          accepted_privacy_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -463,6 +463,17 @@ export interface Database {
       delete_user_data: {
         Args: { p_user_id: string };
         Returns: void;
+      };
+      accept_terms: {
+        Args: {
+          p_terms_version?: string;
+          p_privacy_version?: string;
+        };
+        Returns: boolean;
+      };
+      has_accepted_terms: {
+        Args: Record<string, never>;
+        Returns: boolean;
       };
     };
     Enums: {
