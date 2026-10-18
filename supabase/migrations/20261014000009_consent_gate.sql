@@ -56,7 +56,7 @@ BEGIN
     NULLIF(TRIM(NEW.raw_user_meta_data->>'display_name'), ''),
     NULLIF(TRIM(NEW.raw_user_meta_data->>'user_name'), ''),
     NULLIF(TRIM(NEW.raw_user_meta_data->>'preferred_username'), ''),
-    NULLIF(TRIM(NEW.raw_user_meta_data #>> '{user_metadata,user_name}'), '')
+    NULLIF(TRIM(NEW.raw_user_meta_data->'user_metadata'->>'user_name'), '')
   );
 
   IF v_provider_username IS NOT NULL THEN
