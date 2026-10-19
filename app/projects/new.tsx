@@ -11,7 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/features/auth';
-import { createProject } from '../../src/features/projects';
+import { createProject, formatProjectDescription } from '../../src/features/projects';
 import { getProjectTodayDate } from '../../src/lib/date-utils';
 import { getFriendlyErrorMessage } from '../../src/lib/rpc-errors';
 import { Button, Input } from '../../src/components/ui';
@@ -36,6 +36,7 @@ export default function CreateProjectScreen() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<ProjectCategory>('software');
+  const [customCategory, setCustomCategory] = useState('');
   const [durationDays, setDurationDays] = useState<15 | 30>(15);
   const [startDate, setStartDate] = useState(todayDate);
 
@@ -55,8 +56,19 @@ export default function CreateProjectScreen() {
       return;
     }
 
-    if (description.length > 500) {
-      setErrorMessage('Description must not exceed 500 characters.');
+    if (category === 'other') {
+      const trimmedCustom = customCategory.trim();
+      if (trimmedCustom.length < 2 || trimmedCustom.length > 40) {
+        setErrorMessage('Please specify your category (2 to 40 characters).');
+        return;
+      }
+    }
+
+    const encodedDescription = formatProjectDescription(category, customCategory, description);
+    if (encodedDescription && encodedDescription.length > 500) {
+      setErrorMessage(
+        'Total description (including category specification) must not exceed 500 characters.'
+      );
       return;
     }
 
@@ -82,7 +94,7 @@ export default function CreateProjectScreen() {
       const { project, error } = await createProject({
         userId: user.id,
         name: trimmedName,
-        description: description.trim() || null,
+        description: encodedDescription,
         category,
         startDate,
         durationDays,
@@ -185,6 +197,20 @@ export default function CreateProjectScreen() {
                 );
               })}
             </View>
+
+            {category === 'other' ? (
+              <View style={styles.customCategoryWrapper}>
+                <Input
+                  label="Specify your category *"
+                  placeholder="e.g. Marathon Training, 3D Art, Book Writing"
+                  value={customCategory}
+                  onChangeText={setCustomCategory}
+                  maxLength={40}
+                  helperText="2 to 40 characters"
+                  autoFocus
+                />
+              </View>
+            ) : null}
           </View>
 
           {/* Duration Selector (15 or 30 days) */}
@@ -359,6 +385,9 @@ const styles = StyleSheet.create({
   pillTextSelected: {
     color: theme.colors.primary,
     fontWeight: theme.fontWeight.bold,
+  },
+  customCategoryWrapper: {
+    marginTop: theme.spacing.sm,
   },
   durationRow: {
     flexDirection: 'row',

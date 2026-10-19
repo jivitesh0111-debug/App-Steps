@@ -11,8 +11,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../src/features/auth';
-import { listUserProjects } from '../src/features/projects';
+import { listUserProjects, parseProjectDescription } from '../src/features/projects';
 import { supabase } from '../src/lib/supabase';
+import { getRandomQuote, Quote } from '../src/lib/quotes';
 import {
   getProjectTodayDate,
   getChallengeDayInfo,
@@ -31,6 +32,8 @@ export interface ProjectWithStats extends Project {
   dayInfo: ReturnType<typeof getChallengeDayInfo>;
   latestNextStep: string | null;
   isLoggedToday: boolean;
+  displayCategory: string;
+  cleanDescription: string;
 }
 
 async function fetchDashboardProjects(): Promise<{
@@ -62,6 +65,7 @@ async function fetchDashboardProjects(): Promise<{
       );
       const latestNextStep = latestWithNextStep?.next_step?.trim() || null;
       const isLoggedToday = projLogs.some((l) => l.work_date === todayDate);
+      const parsed = parseProjectDescription(proj.category, proj.description);
 
       return {
         ...proj,
@@ -70,6 +74,8 @@ async function fetchDashboardProjects(): Promise<{
         dayInfo,
         latestNextStep,
         isLoggedToday,
+        displayCategory: parsed.displayCategory,
+        cleanDescription: parsed.cleanDescription,
       };
     });
 
@@ -85,6 +91,7 @@ export default function DashboardScreen() {
   const { user, profile, signOut } = useAuth();
 
   const [projectsWithStats, setProjectsWithStats] = useState<ProjectWithStats[]>([]);
+  const [dailyQuote] = useState<Quote>(() => getRandomQuote());
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -177,6 +184,15 @@ export default function DashboardScreen() {
           </View>
         </View>
 
+        {/* Fresh Motivational Quote Card */}
+        <View style={styles.quoteCard}>
+          <View style={styles.quoteTopRow}>
+            <Text style={styles.quoteBadge}>DAILY INSPIRATION</Text>
+          </View>
+          <Text style={styles.quoteText}>&ldquo;{dailyQuote.text}&rdquo;</Text>
+          <Text style={styles.quoteAuthor}>— {dailyQuote.author}</Text>
+        </View>
+
         {/* Error Banner */}
         {errorMessage ? (
           <View style={styles.errorBanner}>
@@ -225,7 +241,7 @@ export default function DashboardScreen() {
                 <View style={styles.cardMetaRow}>
                   <View style={styles.categoryBadge}>
                     <Text style={styles.categoryText}>
-                      {project.category.replace('_', ' ').toUpperCase()}
+                      {project.displayCategory.toUpperCase()}
                     </Text>
                   </View>
                   <Text style={styles.durationBadge}>
@@ -235,9 +251,9 @@ export default function DashboardScreen() {
 
                 {/* Project Title & Description */}
                 <Text style={styles.cardTitle}>{project.name}</Text>
-                {project.description ? (
+                {project.cleanDescription ? (
                   <Text style={styles.cardDesc} numberOfLines={2}>
-                    {project.description}
+                    {project.cleanDescription}
                   </Text>
                 ) : null}
 
@@ -331,9 +347,41 @@ export default function DashboardScreen() {
                   </View>
                 </View>
 
-                <Text style={styles.otherProgressText}>
-                  {project.daysLogged} of {project.duration_days} days logged ({project.progressPct}%)
-                </Text>
+                {/* Prominent Status Callout for Paused and Abandoned */}
+                {project.status === 'paused' ? (
+                  <View style={styles.otherCalloutCardPaused}>
+                    <Text style={styles.otherCalloutEmoji}>⏸️</Text>
+                    <Text style={styles.otherCalloutText}>
+                      Project Paused — Take a breath and resume when ready
+                    </Text>
+                  </View>
+                ) : null}
+
+                {project.status === 'abandoned' ? (
+                  <View style={styles.otherCalloutCardAbandoned}>
+                    <Text style={styles.otherCalloutEmoji}>🛑</Text>
+                    <Text style={styles.otherCalloutText}>
+                      Challenge Abandoned — Every attempt builds experience
+                    </Text>
+                  </View>
+                ) : null}
+
+                {project.cleanDescription ? (
+                  <Text style={styles.otherProjectDesc} numberOfLines={1}>
+                    {project.cleanDescription}
+                  </Text>
+                ) : null}
+
+                <View style={styles.otherFooterRow}>
+                  <View style={styles.otherCategoryBadge}>
+                    <Text style={styles.otherCategoryText}>
+                      {project.displayCategory.toUpperCase()}
+                    </Text>
+                  </View>
+                  <Text style={styles.otherProgressText}>
+                    {project.daysLogged} of {project.duration_days} days logged ({project.progressPct}%)
+                  </Text>
+                </View>
               </TouchableOpacity>
             ))}
           </View>
@@ -650,5 +698,91 @@ const styles = StyleSheet.create({
   otherProgressText: {
     fontSize: theme.fontSize.xs,
     color: theme.colors.textMuted,
+  },
+  quoteCard: {
+    backgroundColor: theme.colors.surfaceSecondary,
+    borderColor: theme.colors.borderSubtle,
+    borderWidth: 1,
+    borderLeftWidth: 4,
+    borderLeftColor: theme.colors.primary,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.lg,
+  },
+  quoteTopRow: {
+    marginBottom: theme.spacing.xs,
+  },
+  quoteBadge: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.primary,
+    letterSpacing: 0.8,
+  },
+  quoteText: {
+    fontSize: theme.fontSize.sm,
+    fontStyle: 'italic',
+    color: theme.colors.text,
+    lineHeight: 20,
+    marginBottom: 4,
+  },
+  quoteAuthor: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.textSecondary,
+    textAlign: 'right',
+  },
+  otherCalloutCardPaused: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.borderRadius.md,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 6,
+    marginVertical: theme.spacing.xs,
+  },
+  otherCalloutCardAbandoned: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.errorBg,
+    borderWidth: 1,
+    borderColor: theme.colors.errorBorder,
+    borderRadius: theme.borderRadius.md,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 6,
+    marginVertical: theme.spacing.xs,
+  },
+  otherCalloutEmoji: {
+    fontSize: theme.fontSize.sm,
+    marginRight: 6,
+  },
+  otherCalloutText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.medium,
+    flex: 1,
+  },
+  otherProjectDesc: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    marginBottom: theme.spacing.xs,
+  },
+  otherFooterRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  otherCategoryBadge: {
+    backgroundColor: theme.colors.surfaceMuted,
+    paddingHorizontal: theme.spacing.xs + 2,
+    paddingVertical: 1,
+    borderRadius: theme.borderRadius.sm,
+  },
+  otherCategoryText: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.textSecondary,
   },
 });

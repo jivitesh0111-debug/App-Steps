@@ -12,7 +12,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { getProjectById, updateProject } from '../../../src/features/projects';
+import {
+  getProjectById,
+  updateProject,
+  formatProjectDescription,
+  parseProjectDescription,
+} from '../../../src/features/projects';
 import { calculateProjectEndDate, formatDisplayDate } from '../../../src/lib/date-utils';
 import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
 import { Button, Input } from '../../../src/components/ui';
@@ -42,6 +47,7 @@ export default function EditProjectScreen() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<ProjectCategory>('software');
+  const [customCategory, setCustomCategory] = useState('');
   const [status, setStatus] = useState<ProjectStatus>('active');
 
   const [isLoading, setIsLoading] = useState(true);
@@ -59,10 +65,12 @@ export default function EditProjectScreen() {
       if (error || !data) {
         setErrorMessage(getFriendlyErrorMessage(error || 'Project not found.'));
       } else {
+        const parsed = parseProjectDescription(data.category, data.description);
         setProject(data);
         setName(data.name);
-        setDescription(data.description || '');
+        setDescription(parsed.cleanDescription);
         setCategory(data.category);
+        setCustomCategory(parsed.customCategory || '');
         setStatus(data.status);
       }
       setIsLoading(false);
@@ -89,8 +97,19 @@ export default function EditProjectScreen() {
       return;
     }
 
-    if (description.length > 500) {
-      setErrorMessage('Description must not exceed 500 characters.');
+    if (category === 'other') {
+      const trimmedCustom = customCategory.trim();
+      if (trimmedCustom.length < 2 || trimmedCustom.length > 40) {
+        setErrorMessage('Please specify your category (2 to 40 characters).');
+        return;
+      }
+    }
+
+    const encodedDescription = formatProjectDescription(category, customCategory, description);
+    if (encodedDescription && encodedDescription.length > 500) {
+      setErrorMessage(
+        'Total description (including category specification) must not exceed 500 characters.'
+      );
       return;
     }
 
@@ -99,7 +118,7 @@ export default function EditProjectScreen() {
       try {
         const { project: updated, error } = await updateProject(project.id, {
           name: trimmedName,
-          description: description.trim() || null,
+          description: encodedDescription,
           category,
           status,
         });
@@ -242,6 +261,20 @@ export default function EditProjectScreen() {
                 );
               })}
             </View>
+
+            {category === 'other' ? (
+              <View style={styles.customCategoryWrapper}>
+                <Input
+                  label="Specify your category *"
+                  placeholder="e.g. Marathon Training, 3D Art, Book Writing"
+                  value={customCategory}
+                  onChangeText={setCustomCategory}
+                  maxLength={40}
+                  helperText="2 to 40 characters"
+                  autoFocus
+                />
+              </View>
+            ) : null}
           </View>
 
           {/* Status */}
@@ -414,6 +447,9 @@ const styles = StyleSheet.create({
   pillTextSelected: {
     color: theme.colors.primary,
     fontWeight: theme.fontWeight.bold,
+  },
+  customCategoryWrapper: {
+    marginTop: theme.spacing.sm,
   },
   statusList: {
     gap: theme.spacing.sm,

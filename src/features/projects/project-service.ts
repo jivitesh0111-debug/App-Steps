@@ -18,6 +18,72 @@ export interface UpdateProjectParams {
   status?: ProjectStatus;
 }
 
+export interface ParsedProjectDescription {
+  customCategory: string | null;
+  cleanDescription: string;
+  displayCategory: string;
+}
+
+/**
+ * Encodes custom category into description prefix [Category: <custom>]\n
+ * if category === 'other' and customCategory is provided.
+ */
+export function formatProjectDescription(
+  category: ProjectCategory,
+  customCategory?: string | null,
+  rawDescription?: string | null
+): string | null {
+  const trimmedDesc = rawDescription?.trim() || '';
+  if (category === 'other' && customCategory?.trim()) {
+    const trimmedCustom = customCategory.trim();
+    const prefix = `[Category: ${trimmedCustom}]\n`;
+    return trimmedDesc ? `${prefix}${trimmedDesc}` : `[Category: ${trimmedCustom}]`;
+  }
+  return trimmedDesc || null;
+}
+
+/**
+ * Extracts any [Category: <custom>] prefix from stored project description,
+ * returning the custom category, clean description without prefix, and displayCategory.
+ */
+export function parseProjectDescription(
+  category: ProjectCategory,
+  storedDescription?: string | null
+): ParsedProjectDescription {
+  const categoryLabels: Record<ProjectCategory, string> = {
+    software: 'Software / App',
+    open_source: 'Open Source',
+    learning: 'Learning',
+    design: 'Design / Creative',
+    other: 'Other',
+  };
+
+  if (!storedDescription) {
+    return {
+      customCategory: null,
+      cleanDescription: '',
+      displayCategory: categoryLabels[category] || category,
+    };
+  }
+
+  const match = storedDescription.match(/^\[Category:\s*([^\]]+)\](?:\n)?([\s\S]*)$/);
+  if (match) {
+    const customCat = match[1].trim();
+    const cleanDesc = match[2].trim();
+    return {
+      customCategory: customCat,
+      cleanDescription: cleanDesc,
+      displayCategory: customCat || 'Other',
+    };
+  }
+
+  return {
+    customCategory: null,
+    cleanDescription: storedDescription.trim(),
+    displayCategory: categoryLabels[category] || category,
+  };
+}
+
 /**
  * Fetches all projects owned by the authenticated user.
  */
@@ -76,12 +142,20 @@ export async function createProject(
       return { project: null, error: 'Project name must be between 1 and 80 characters.' };
     }
 
+    const trimmedDesc = params.description?.trim() || null;
+    if (trimmedDesc && trimmedDesc.length > 500) {
+      return {
+        project: null,
+        error: 'Total description (including category specification) must not exceed 500 characters.',
+      };
+    }
+
     const { data, error } = await supabase
       .from('projects')
       .insert({
         user_id: params.userId,
         name: trimmedName,
-        description: params.description?.trim() || null,
+        description: trimmedDesc,
         category: params.category,
         start_date: params.startDate,
         duration_days: params.durationDays,
@@ -129,7 +203,14 @@ export async function updateProject(
     }
 
     if (params.description !== undefined) {
-      payload.description = params.description ? params.description.trim() : null;
+      const trimmedDesc = params.description ? params.description.trim() : null;
+      if (trimmedDesc && trimmedDesc.length > 500) {
+        return {
+          project: null,
+          error: 'Total description (including category specification) must not exceed 500 characters.',
+        };
+      }
+      payload.description = trimmedDesc;
     }
 
     if (params.category !== undefined) {

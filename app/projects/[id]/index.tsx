@@ -16,6 +16,7 @@ import {
   pauseProject,
   resumeProject,
   getProjectLogs,
+  parseProjectDescription,
 } from '../../../src/features/projects';
 import {
   getProjectTodayDate,
@@ -27,6 +28,7 @@ import {
 } from '../../../src/lib/date-utils';
 import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
 import { Button } from '../../../src/components/ui';
+import { ProjectOutcomeBanner } from '../../../src/components/ProjectOutcomeBanner';
 import { theme } from '../../../src/theme';
 import { Project, DailyLog } from '../../../src/types';
 
@@ -148,6 +150,7 @@ export default function ProjectDetailScreen() {
   const daysLogged = calculateDaysLogged(logs, project.start_date, project.duration_days);
   const progressPct = calculateProgressPercentage(daysLogged, project.duration_days);
   const todayLog = logs.find((l) => l.work_date === todayDate);
+  const parsedDesc = parseProjectDescription(project.category, project.description);
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -219,6 +222,40 @@ export default function ProjectDetailScreen() {
           </View>
         ) : null}
 
+        {/* Celebration vs. Empathetic Outcome Banner */}
+        <ProjectOutcomeBanner
+          status={project.status}
+          category={project.category}
+          displayCategory={parsedDesc.displayCategory}
+          isExpired={dayInfo.isCompleted && project.status !== 'completed'}
+          onNewChallengePress={() => router.push('/projects/new')}
+        />
+
+        {/* Prominent Status Callout for Paused and Abandoned */}
+        {project.status === 'paused' ? (
+          <View style={styles.pausedCalloutCard}>
+            <Text style={styles.calloutEmoji}>⏸️</Text>
+            <View style={styles.calloutTextWrap}>
+              <Text style={styles.calloutTitle}>Project Paused</Text>
+              <Text style={styles.calloutSubtitle}>
+                Take a breath and resume when ready.
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        {project.status === 'abandoned' ? (
+          <View style={styles.abandonedCalloutCard}>
+            <Text style={styles.calloutEmoji}>🛑</Text>
+            <View style={styles.calloutTextWrap}>
+              <Text style={styles.calloutTitle}>Challenge Abandoned</Text>
+              <Text style={styles.calloutSubtitle}>
+                Every attempt builds experience.
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
         {/* Project Header Card */}
         <View style={styles.card}>
           <View style={styles.metaRow}>
@@ -240,14 +277,14 @@ export default function ProjectDetailScreen() {
 
             <View style={styles.categoryBadge}>
               <Text style={styles.categoryText}>
-                {project.category.replace('_', ' ').toUpperCase()}
+                {parsedDesc.displayCategory.toUpperCase()}
               </Text>
             </View>
           </View>
 
           <Text style={styles.projectName}>{project.name}</Text>
-          {project.description ? (
-            <Text style={styles.projectDesc}>{project.description}</Text>
+          {parsedDesc.cleanDescription ? (
+            <Text style={styles.projectDesc}>{parsedDesc.cleanDescription}</Text>
           ) : null}
 
           {/* Dates & Timezone Info */}
@@ -688,5 +725,43 @@ const styles = StyleSheet.create({
   },
   retryButton: {
     minWidth: 160,
+  },
+  pausedCalloutCard: {
+    backgroundColor: theme.colors.surfaceMuted,
+    borderColor: theme.colors.border,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.xl,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
+  },
+  abandonedCalloutCard: {
+    backgroundColor: theme.colors.errorBg,
+    borderColor: theme.colors.errorBorder,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.xl,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
+  },
+  calloutEmoji: {
+    fontSize: 26,
+  },
+  calloutTextWrap: {
+    flex: 1,
+  },
+  calloutTitle: {
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+  },
+  calloutSubtitle: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    marginTop: 2,
   },
 });
