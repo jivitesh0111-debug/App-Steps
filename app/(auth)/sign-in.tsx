@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import { theme } from '../../src/theme';
 
 export default function SignInScreen() {
   const router = useRouter();
+  const scrollViewRef = useRef<ScrollView>(null);
   const params = useLocalSearchParams<{ email?: string }>();
   const initialEmail = typeof params.email === 'string' ? params.email : '';
 
@@ -26,6 +27,19 @@ export default function SignInScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<'google' | 'github' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const showError = (msg: string | null) => {
+    setErrorMessage(msg);
+    if (msg) {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    }
+  };
+
+  useEffect(() => {
+    if (errorMessage) {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    }
+  }, [errorMessage]);
 
   if (initialEmail !== prevInitialEmail) {
     setPrevInitialEmail(initialEmail);
@@ -37,12 +51,12 @@ export default function SignInScreen() {
 
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail) {
-      setErrorMessage('Please enter your email address.');
+      showError('Please enter your email address.');
       return;
     }
 
     if (!password) {
-      setErrorMessage('Please enter your password.');
+      showError('Please enter your password.');
       return;
     }
 
@@ -55,7 +69,7 @@ export default function SignInScreen() {
       });
 
       if (error) {
-        setErrorMessage(error.message);
+        showError(error.message);
         setIsLoading(false);
         return;
       }
@@ -72,7 +86,7 @@ export default function SignInScreen() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
-      setErrorMessage(msg);
+      showError(msg);
     } finally {
       setIsLoading(false);
     }
@@ -87,11 +101,11 @@ export default function SignInScreen() {
       if (res.success) {
         router.replace('/');
       } else if (res.error) {
-        setErrorMessage(res.error);
+        showError(res.error);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An error occurred during social sign in.';
-      setErrorMessage(msg);
+      showError(msg);
     } finally {
       setOauthLoadingProvider(null);
     }
@@ -102,7 +116,7 @@ export default function SignInScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.keyboardView}
     >
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView ref={scrollViewRef} contentContainerStyle={styles.container}>
         <Text style={styles.title}>Welcome Back</Text>
         <Text style={styles.subtitle}>
           Sign in to access your projects and challenge groups.

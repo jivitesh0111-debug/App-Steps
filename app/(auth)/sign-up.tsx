@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import { theme } from '../../src/theme';
 
 export default function SignUpScreen() {
   const router = useRouter();
+  const scrollViewRef = useRef<ScrollView>(null);
 
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -34,6 +35,19 @@ export default function SignUpScreen() {
   const [existingAccountEmail, setExistingAccountEmail] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<'google' | 'github' | null>(null);
+
+  const showError = (msg: string | null) => {
+    setErrorMessage(msg);
+    if (msg) {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    }
+  };
+
+  useEffect(() => {
+    if (errorMessage) {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    }
+  }, [errorMessage]);
 
   const validatePassword = (pass: string): string | null => {
     if (/\s/.test(pass)) {
@@ -55,12 +69,12 @@ export default function SignUpScreen() {
     const trimmedEmail = email.trim().toLowerCase();
 
     if (!trimmedName || trimmedName.length < 2 || trimmedName.length > 32) {
-      setErrorMessage('Display name must be between 2 and 32 characters.');
+      showError('Display name must be between 2 and 32 characters.');
       return;
     }
 
     if (!trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
-      setErrorMessage('Please enter a valid email address.');
+      showError('Please enter a valid email address.');
       return;
     }
 
@@ -76,12 +90,12 @@ export default function SignUpScreen() {
     }
 
     if (!adultAttested) {
-      setErrorMessage('You must attest that you are 18 years of age or older to participate.');
+      showError('You must attest that you are 18 years of age or older to participate.');
       return;
     }
 
     if (!termsAccepted) {
-      setErrorMessage('You must accept the Terms of Service and Privacy Notice.');
+      showError('You must accept the Terms of Service and Privacy Notice.');
       return;
     }
 
@@ -103,14 +117,14 @@ export default function SignUpScreen() {
       });
 
       if (error) {
-        setErrorMessage(error.message);
+        showError(error.message);
         setIsLoading(false);
         return;
       }
 
       if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
         setExistingAccountEmail(trimmedEmail);
-        setErrorMessage('An account with this email already exists. Please sign in or reset your password.');
+        showError('An account with this email already exists. Please sign in or reset your password.');
         setIsLoading(false);
         return;
       }
@@ -127,7 +141,7 @@ export default function SignUpScreen() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
-      setErrorMessage(msg);
+      showError(msg);
     } finally {
       setIsLoading(false);
     }
@@ -155,14 +169,14 @@ export default function SignUpScreen() {
         router.replace('/');
       } else if (res.error) {
         await clearPendingOAuthConsent();
-        setErrorMessage(res.error);
+        showError(res.error);
       } else if (res.cancelled) {
         await clearPendingOAuthConsent();
       }
     } catch (err: unknown) {
       await clearPendingOAuthConsent();
       const msg = err instanceof Error ? err.message : 'An error occurred during social registration.';
-      setErrorMessage(msg);
+      showError(msg);
     } finally {
       setOauthLoadingProvider(null);
     }
@@ -173,7 +187,7 @@ export default function SignUpScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.keyboardView}
     >
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView ref={scrollViewRef} contentContainerStyle={styles.container}>
         <Text style={styles.title}>Join App Steps</Text>
         <Text style={styles.subtitle}>
           Create an account to start tracking your 15-day or 30-day challenge.

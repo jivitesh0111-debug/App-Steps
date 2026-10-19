@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { AuthProvider, useAuth } from '../src/features/auth';
+import { theme } from '../src/theme';
 
 function RootLayoutNav() {
   const { session, user, isEmailVerified, hasConsent, isLoading, isProfileLoading } = useAuth();
@@ -18,9 +19,10 @@ function RootLayoutNav() {
     const inAuthGroup = segs[0] === '(auth)';
     const onVerifyEmail = segs[1] === 'verify-email';
     const onConsent = segs[1] === 'consent';
+    const onAuthCallback = segs[0] === 'auth' && segs[1] === 'callback';
 
     if (!session || !user) {
-      if (!inAuthGroup) {
+      if (!inAuthGroup && !onAuthCallback) {
         router.replace('/(auth)/welcome');
       }
     } else if (!isEmailVerified) {
@@ -32,7 +34,7 @@ function RootLayoutNav() {
         router.replace('/(auth)/consent');
       }
     } else {
-      if (inAuthGroup) {
+      if (inAuthGroup || onAuthCallback) {
         router.replace('/');
       }
     }
@@ -41,7 +43,7 @@ function RootLayoutNav() {
   if (isLoading || isProfileLoading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#0284c7" />
+        <ActivityIndicator size="large" color={theme.colors.primary} />
       </View>
     );
   }
@@ -50,6 +52,7 @@ function RootLayoutNav() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+      <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
     </Stack>
   );
 }
@@ -65,7 +68,7 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   loadingContainer: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: theme.colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
