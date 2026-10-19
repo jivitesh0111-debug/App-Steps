@@ -1,0 +1,476 @@
+import React, { useState, useEffect } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  ScrollView,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
+  Alert,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { getProjectById, updateProject } from '../../../src/features/projects';
+import { calculateProjectEndDate, formatDisplayDate } from '../../../src/lib/date-utils';
+import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
+import { Button, Input } from '../../../src/components/ui';
+import { theme } from '../../../src/theme';
+import { Project, ProjectCategory, ProjectStatus } from '../../../src/types';
+
+const CATEGORIES: { label: string; value: ProjectCategory }[] = [
+  { label: 'Software / App', value: 'software' },
+  { label: 'Open Source', value: 'open_source' },
+  { label: 'Learning', value: 'learning' },
+  { label: 'Design / Creative', value: 'design' },
+  { label: 'Other', value: 'other' },
+];
+
+const STATUSES: { label: string; value: ProjectStatus; description: string }[] = [
+  { label: 'Active', value: 'active', description: 'Current work can be logged.' },
+  { label: 'Paused', value: 'paused', description: 'Challenge paused. Start/end dates remain fixed.' },
+  { label: 'Completed', value: 'completed', description: 'Project finished. Historical records preserved.' },
+  { label: 'Abandoned', value: 'abandoned', description: 'Stopped working on project.' },
+];
+
+export default function EditProjectScreen() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState<ProjectCategory>('software');
+  const [status, setStatus] = useState<ProjectStatus>('active');
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+
+    async function fetchProject() {
+      if (!id) return;
+      const { project: data, error } = await getProjectById(id);
+      if (ignore) return;
+
+      if (error || !data) {
+        setErrorMessage(getFriendlyErrorMessage(error || 'Project not found.'));
+      } else {
+        setProject(data);
+        setName(data.name);
+        setDescription(data.description || '');
+        setCategory(data.category);
+        setStatus(data.status);
+      }
+      setIsLoading(false);
+    }
+
+    fetchProject();
+
+    return () => {
+      ignore = true;
+    };
+  }, [id]);
+
+  const handleSave = async () => {
+    if (!project) return;
+    setErrorMessage(null);
+
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setErrorMessage('Project name is required.');
+      return;
+    }
+    if (trimmedName.length > 80) {
+      setErrorMessage('Project name must not exceed 80 characters.');
+      return;
+    }
+
+    if (description.length > 500) {
+      setErrorMessage('Description must not exceed 500 characters.');
+      return;
+    }
+
+    const performUpdate = async () => {
+      setIsSaving(true);
+      try {
+        const { project: updated, error } = await updateProject(project.id, {
+          name: trimmedName,
+          description: description.trim() || null,
+          category,
+          status,
+        });
+
+        if (error || !updated) {
+          setErrorMessage(getFriendlyErrorMessage(error));
+          setIsSaving(false);
+          return;
+        }
+
+        router.replace(`/projects/${project.id}`);
+      } catch (err: unknown) {
+        setErrorMessage(getFriendlyErrorMessage(err));
+        setIsSaving(false);
+      }
+    };
+
+    if (status === 'abandoned' && project.status !== 'abandoned') {
+      Alert.alert(
+        'Abandon Project?',
+        'Are you sure you want to mark this project as abandoned? Historical logs will be preserved.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Abandon', style: 'destructive', onPress: performUpdate },
+        ]
+      );
+    } else {
+      performUpdate();
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="large" color={theme.colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!project) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <Text style={styles.errorBannerText}>{errorMessage || 'Project could not be found.'}</Text>
+          <Button
+            title="Back to Dashboard"
+            onPress={() => router.replace('/')}
+            style={styles.backBtn}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const endDate = calculateProjectEndDate(project.start_date, project.duration_days);
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <KeyboardAvoidingView
+        style={styles.keyboardView}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Header */}
+          <View style={styles.headerRow}>
+            <TouchableOpacity
+              onPress={() => router.back()}
+              style={styles.backButton}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel editing"
+            >
+              <Text style={styles.backButtonText}>← Cancel</Text>
+            </TouchableOpacity>
+            <Text style={styles.screenTitle}>Edit Project</Text>
+            <View style={styles.headerSpacer} />
+          </View>
+
+          {/* Immutable attributes context */}
+          <View style={styles.readOnlyCard}>
+            <Text style={styles.readOnlyTitle}>Challenge Window (Locked)</Text>
+            <Text style={styles.readOnlyText}>
+              Duration: <Text style={styles.boldText}>{project.duration_days} Days</Text> •{' '}
+              {formatDisplayDate(project.start_date)} to {formatDisplayDate(endDate)} ({project.timezone_name})
+            </Text>
+            <Text style={styles.readOnlySubtext}>
+              Start date, duration, and timezone cannot be changed after project creation.
+            </Text>
+          </View>
+
+          {/* Error Banner */}
+          {errorMessage ? (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorBannerText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
+          {/* Project Name */}
+          <Input
+            label="Project Name *"
+            value={name}
+            onChangeText={setName}
+            maxLength={80}
+            placeholder="Project Name"
+          />
+
+          {/* Description */}
+          <Input
+            label="Description (optional)"
+            value={description}
+            onChangeText={setDescription}
+            maxLength={500}
+            multiline
+            numberOfLines={3}
+            style={styles.textArea}
+            placeholder="Description"
+          />
+
+          {/* Category */}
+          <View style={styles.fieldSection}>
+            <Text style={styles.fieldLabel}>Category</Text>
+            <View style={styles.pillContainer}>
+              {CATEGORIES.map((cat) => {
+                const isSelected = category === cat.value;
+                return (
+                  <TouchableOpacity
+                    key={cat.value}
+                    style={[styles.pill, isSelected && styles.pillSelected]}
+                    onPress={() => setCategory(cat.value)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.pillText, isSelected && styles.pillTextSelected]}>
+                      {cat.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Status */}
+          <View style={styles.fieldSection}>
+            <Text style={styles.fieldLabel}>Project Status</Text>
+            <View style={styles.statusList}>
+              {STATUSES.map((st) => {
+                const isSelected = status === st.value;
+                return (
+                  <TouchableOpacity
+                    key={st.value}
+                    style={[styles.statusOption, isSelected && styles.statusOptionSelected]}
+                    onPress={() => setStatus(st.value)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.statusOptionHeader}>
+                      <View style={[styles.radioCircle, isSelected && styles.radioCircleSelected]}>
+                        {isSelected ? <View style={styles.radioInner} /> : null}
+                      </View>
+                      <Text
+                        style={[
+                          styles.statusOptionLabel,
+                          isSelected && styles.statusOptionLabelSelected,
+                        ]}
+                      >
+                        {st.label}
+                      </Text>
+                    </View>
+                    <Text style={styles.statusOptionDesc}>{st.description}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Save Button */}
+          <View style={styles.actionContainer}>
+            <Button
+              title="Save Changes"
+              onPress={handleSave}
+              isLoading={isSaving}
+              variant="primary"
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: theme.spacing.xl,
+  },
+  keyboardView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: theme.spacing.xl,
+    paddingTop: theme.spacing.md,
+    paddingBottom: theme.spacing.xxxl,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: theme.spacing.lg,
+  },
+  backButton: {
+    paddingVertical: theme.spacing.xs,
+    paddingRight: theme.spacing.sm,
+  },
+  backButtonText: {
+    fontSize: theme.fontSize.base,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.semiBold,
+  },
+  screenTitle: {
+    fontSize: theme.fontSize.xl,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+  },
+  headerSpacer: {
+    width: 60,
+  },
+  readOnlyCard: {
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+  },
+  readOnlyTitle: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.textMuted,
+    textTransform: 'uppercase',
+    marginBottom: 4,
+  },
+  readOnlyText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.text,
+    lineHeight: 18,
+  },
+  readOnlySubtext: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textMuted,
+    marginTop: 4,
+  },
+  boldText: {
+    fontWeight: theme.fontWeight.bold,
+  },
+  errorBanner: {
+    backgroundColor: theme.colors.errorBg,
+    borderColor: theme.colors.errorBorder,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.lg,
+  },
+  errorBannerText: {
+    color: theme.colors.errorText,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+  },
+  textArea: {
+    height: 80,
+    textAlignVertical: 'top',
+    paddingTop: theme.spacing.sm,
+  },
+  fieldSection: {
+    marginVertical: theme.spacing.sm,
+  },
+  fieldLabel: {
+    fontSize: theme.fontSize.md,
+    fontWeight: theme.fontWeight.semiBold,
+    color: theme.colors.infoText,
+    marginBottom: theme.spacing.sm,
+  },
+  pillContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.xs + 2,
+  },
+  pill: {
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: theme.borderRadius.full,
+    paddingVertical: theme.spacing.xs + 2,
+    paddingHorizontal: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+  },
+  pillSelected: {
+    backgroundColor: theme.colors.primaryLight,
+    borderColor: theme.colors.primary,
+  },
+  pillText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.medium,
+  },
+  pillTextSelected: {
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.bold,
+  },
+  statusList: {
+    gap: theme.spacing.sm,
+  },
+  statusOption: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    backgroundColor: theme.colors.surface,
+  },
+  statusOptionSelected: {
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.primarySubtle,
+  },
+  statusOptionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  radioCircle: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: theme.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: theme.spacing.sm,
+  },
+  radioCircleSelected: {
+    borderColor: theme.colors.primary,
+  },
+  radioInner: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: theme.colors.primary,
+  },
+  statusOptionLabel: {
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+  },
+  statusOptionLabelSelected: {
+    color: theme.colors.primary,
+  },
+  statusOptionDesc: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    marginLeft: 26,
+  },
+  actionContainer: {
+    marginTop: theme.spacing.xl,
+  },
+  backBtn: {
+    minWidth: 160,
+    marginTop: theme.spacing.md,
+  },
+});

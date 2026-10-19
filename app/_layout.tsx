@@ -55,6 +55,10 @@ function RootLayoutNav() {
       <Stack.Screen name="index" options={{ animation: 'fade' }} />
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
+      <Stack.Screen name="projects/new" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="projects/[id]/index" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="projects/[id]/edit" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="projects/[id]/log" options={{ animation: 'slide_from_bottom' }} />
     </Stack>
   );
 }
