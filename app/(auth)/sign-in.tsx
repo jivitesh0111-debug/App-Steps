@@ -98,9 +98,7 @@ export default function SignInScreen() {
 
     try {
       const res = await signInWithOAuth(provider);
-      if (res.success) {
-        router.replace('/');
-      } else if (res.error) {
+      if (res.error) {
         showError(res.error);
       }
     } catch (err: unknown) {

@@ -5,7 +5,7 @@ import { AuthProvider, useAuth } from '../src/features/auth';
 import { theme } from '../src/theme';
 
 function RootLayoutNav() {
-  const { session, user, isEmailVerified, hasConsent, isLoading, isProfileLoading } = useAuth();
+  const { session, user, isEmailVerified, hasConsent, isLoading, isAuthLoading, isProfileLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
@@ -40,7 +40,9 @@ function RootLayoutNav() {
     }
   }, [session, user, isEmailVerified, hasConsent, isLoading, isProfileLoading, segments, router]);
 
-  if (isLoading || isProfileLoading) {
+  // Only render initial full-screen splash before stored session check finishes.
+  // Once the navigator is active, never unmount <Stack> during transitions.
+  if (isAuthLoading) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color={theme.colors.primary} />
@@ -50,9 +52,9 @@ function RootLayoutNav() {
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="index" />
+      <Stack.Screen name="index" options={{ animation: 'fade' }} />
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-      <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
+      <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
     </Stack>
   );
 }

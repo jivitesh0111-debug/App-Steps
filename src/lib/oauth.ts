@@ -76,10 +76,9 @@ export async function signInWithOAuth(provider: 'github' | 'google'): Promise<OA
   try {
     // Ensure any lingering Custom Tabs or browser session is cleanly cooled down / dismissed
     try {
+      WebBrowser.dismissAuthSession();
       if (Platform.OS === 'android') {
         await WebBrowser.coolDownAsync();
-      } else {
-        WebBrowser.dismissAuthSession();
       }
     } catch {
       // Ignore cleanup error if no browser session was active
@@ -113,7 +112,19 @@ export async function signInWithOAuth(provider: 'github' | 'google'): Promise<OA
       return { success: false, error: 'Failed to retrieve authentication URL.' };
     }
 
-    const res = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    const res = await WebBrowser.openAuthSessionAsync(data.url, redirectTo, {
+      showInRecents: false,
+    });
+
+    // Cleanly dismiss the browser session immediately upon redirect return
+    try {
+      WebBrowser.dismissAuthSession();
+      if (Platform.OS === 'android') {
+        await WebBrowser.coolDownAsync();
+      }
+    } catch {
+      // Ignore cleanup error
+    }
 
     if (res.type === 'cancel' || res.type === 'dismiss') {
       return { success: false, cancelled: true };
@@ -166,6 +177,7 @@ export async function signInWithOAuth(provider: 'github' | 'google'): Promise<OA
     return { success: false, error: message };
   } finally {
     try {
+      WebBrowser.dismissAuthSession();
       if (Platform.OS === 'android') {
         await WebBrowser.coolDownAsync();
       }

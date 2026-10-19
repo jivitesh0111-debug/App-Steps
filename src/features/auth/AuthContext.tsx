@@ -1,5 +1,7 @@
-import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import { Platform } from 'react-native';
 import { Session, User } from '@supabase/supabase-js';
+import * as WebBrowser from 'expo-web-browser';
 import { supabase } from '../../lib/supabase';
 import { getPendingOAuthConsent, clearPendingOAuthConsent } from '../../lib/consent-storage';
 import { Profile } from '../../types';
@@ -37,64 +39,99 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [isProfileLoading, setIsProfileLoading] = useState<boolean>(false);
 
+  const inFlightFetchRef = useRef<Promise<void> | null>(null);
+  const lastFetchedUserIdRef = useRef<string | null>(null);
+
   const isLoading = isAuthLoading || isProfileLoading;
 
-  const fetchProfileAndConsent = async (userId: string) => {
-    try {
-      // If user accepted consent prior to OAuth redirect, record it automatically
-      const pendingConsent = await getPendingOAuthConsent();
-      if (pendingConsent) {
-        try {
-          await supabase.rpc('accept_terms', {
-            p_terms_version: '1.0',
-            p_privacy_version: '1.0',
-          });
-          await clearPendingOAuthConsent();
-        } catch (rpcErr) {
-          console.warn('[Auth] Error recording pending OAuth consent:', rpcErr);
-        }
-      }
-
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .maybeSingle();
-
-      if (error) {
-        console.warn('[Auth] Error fetching profile:', error.message);
-        return;
-      }
-      setProfile(data);
-    } catch (err) {
-      console.warn('[Auth] Exception fetching profile:', err);
+  const fetchProfileAndConsent = useCallback(async (userId: string) => {
+    // If a fetch is already in flight for this user, reuse the exact same promise
+    if (inFlightFetchRef.current) {
+      return inFlightFetchRef.current;
     }
-  };
+
+    const fetchPromise = (async () => {
+      try {
+        // If user accepted consent prior to OAuth redirect, record it automatically
+        const pendingConsent = await getPendingOAuthConsent();
+        if (pendingConsent) {
+          try {
+            await supabase.rpc('accept_terms', {
+              p_terms_version: '1.0',
+              p_privacy_version: '1.0',
+            });
+            await clearPendingOAuthConsent();
+          } catch (rpcErr) {
+            console.warn('[Auth] Error recording pending OAuth consent:', rpcErr);
+          }
+        }
+
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', userId)
+          .maybeSingle();
+
+        if (error) {
+          console.warn('[Auth] Error fetching profile:', error.message);
+          return;
+        }
+        setProfile(data);
+        lastFetchedUserIdRef.current = userId;
+      } catch (err) {
+        console.warn('[Auth] Exception fetching profile:', err);
+      } finally {
+        inFlightFetchRef.current = null;
+      }
+    })();
+
+    inFlightFetchRef.current = fetchPromise;
+    return fetchPromise;
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
 
-    // Fetch initial session
-    supabase.auth.getSession().then(async ({ data: { session: initialSession } }) => {
-      if (!isMounted) return;
-      setSession(initialSession);
-      setUser(initialSession?.user ?? null);
-      if (initialSession?.user) {
-        setIsProfileLoading(true);
-        try {
-          await fetchProfileAndConsent(initialSession.user.id);
-        } finally {
-          if (isMounted) {
-            setIsProfileLoading(false);
-            setIsAuthLoading(false);
-          }
+    const syncSessionUser = async (targetUser: User | null) => {
+      if (!targetUser) {
+        if (isMounted) {
+          lastFetchedUserIdRef.current = null;
+          setProfile(null);
+          setIsProfileLoading(false);
+          setIsAuthLoading(false);
         }
-      } else {
+        return;
+      }
+
+      // If we already resolved the profile for this exact user, do not toggle
+      // isProfileLoading: true -> false again
+      if (lastFetchedUserIdRef.current === targetUser.id) {
+        if (isMounted) {
+          setIsAuthLoading(false);
+        }
+        return;
+      }
+
+      if (isMounted) {
+        setIsProfileLoading(true);
+      }
+      try {
+        await fetchProfileAndConsent(targetUser.id);
+      } finally {
         if (isMounted) {
           setIsProfileLoading(false);
           setIsAuthLoading(false);
         }
       }
+    };
+
+    // Fetch initial session
+    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
+      if (!isMounted) return;
+      setSession(initialSession);
+      const initialUser = initialSession?.user ?? null;
+      setUser(initialUser);
+      syncSessionUser(initialUser);
     });
 
     // Subscribe to auth state updates
@@ -107,23 +144,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(nextUser);
 
         if (nextUser) {
-          // When a user signs in or completes OAuth, do NOT allow route guards
-          // to evaluate consent status until BOTH any pending consent submission
-          // (accept_terms) AND the initial profile fetch have completed.
-          setIsProfileLoading(true);
-          try {
-            await fetchProfileAndConsent(nextUser.id);
-          } finally {
-            if (isMounted) {
-              setIsProfileLoading(false);
-            }
-          }
+          await syncSessionUser(nextUser);
         } else {
+          lastFetchedUserIdRef.current = null;
           setProfile(null);
           setIsProfileLoading(false);
-        }
-
-        if (isMounted) {
           setIsAuthLoading(false);
         }
       }
@@ -133,10 +158,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isMounted = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [fetchProfileAndConsent]);
 
-  const refreshProfile = React.useCallback(async () => {
+  const refreshProfile = useCallback(async () => {
     if (user) {
+      lastFetchedUserIdRef.current = null;
       setIsProfileLoading(true);
       try {
         await fetchProfileAndConsent(user.id);
@@ -144,14 +170,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsProfileLoading(false);
       }
     }
-  }, [user]);
+  }, [user, fetchProfileAndConsent]);
 
-  const signOut = React.useCallback(async () => {
+  const signOut = useCallback(async () => {
+    try {
+      WebBrowser.dismissAuthSession();
+      if (Platform.OS === 'android') {
+        await WebBrowser.coolDownAsync();
+      }
+    } catch {
+      // Ignore
+    }
     try {
       await supabase.auth.signOut();
     } catch (err) {
       console.warn('[Auth] Error signing out:', err);
     } finally {
+      lastFetchedUserIdRef.current = null;
       setSession(null);
       setUser(null);
       setProfile(null);

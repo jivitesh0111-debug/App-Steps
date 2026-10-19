@@ -156,18 +156,7 @@ export default function SignUpScreen() {
     try {
       await setPendingOAuthConsent(true);
       const res = await signInWithOAuth(provider);
-      if (res.success) {
-        try {
-          await supabase.rpc('accept_terms', {
-            p_terms_version: '1.0',
-            p_privacy_version: '1.0',
-          });
-          await clearPendingOAuthConsent();
-        } catch (rpcErr) {
-          console.warn('[SignUp] Error recording consent after OAuth:', rpcErr);
-        }
-        router.replace('/');
-      } else if (res.error) {
+      if (res.error) {
         await clearPendingOAuthConsent();
         showError(res.error);
       } else if (res.cancelled) {
