@@ -9,6 +9,8 @@ interface AuthContextType {
   user: User | null;
   profile: Profile | null;
   isLoading: boolean;
+  isAuthLoading: boolean;
+  isProfileLoading: boolean;
   isEmailVerified: boolean;
   hasConsent: boolean;
   refreshProfile: () => Promise<void>;
@@ -20,6 +22,8 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   profile: null,
   isLoading: true,
+  isAuthLoading: true,
+  isProfileLoading: false,
   isEmailVerified: false,
   hasConsent: false,
   refreshProfile: async () => {},
@@ -30,9 +34,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
+  const [isProfileLoading, setIsProfileLoading] = useState<boolean>(false);
 
-  const fetchProfile = async (userId: string) => {
+  const isLoading = isAuthLoading || isProfileLoading;
+
+  const fetchProfileAndConsent = async (userId: string) => {
     try {
       // If user accepted consent prior to OAuth redirect, record it automatically
       const pendingConsent = await getPendingOAuthConsent();
@@ -68,16 +75,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let isMounted = true;
 
     // Fetch initial session
-    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
+    supabase.auth.getSession().then(async ({ data: { session: initialSession } }) => {
       if (!isMounted) return;
       setSession(initialSession);
       setUser(initialSession?.user ?? null);
       if (initialSession?.user) {
-        fetchProfile(initialSession.user.id).finally(() => {
-          if (isMounted) setIsLoading(false);
-        });
+        setIsProfileLoading(true);
+        try {
+          await fetchProfileAndConsent(initialSession.user.id);
+        } finally {
+          if (isMounted) {
+            setIsProfileLoading(false);
+            setIsAuthLoading(false);
+          }
+        }
       } else {
-        setIsLoading(false);
+        if (isMounted) {
+          setIsProfileLoading(false);
+          setIsAuthLoading(false);
+        }
       }
     });
 
@@ -85,15 +101,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, currentSession) => {
         if (!isMounted) return;
-        setSession(currentSession);
-        setUser(currentSession?.user ?? null);
 
-        if (currentSession?.user) {
-          await fetchProfile(currentSession.user.id);
+        const nextUser = currentSession?.user ?? null;
+        setSession(currentSession);
+        setUser(nextUser);
+
+        if (nextUser) {
+          // When a user signs in or completes OAuth, do NOT allow route guards
+          // to evaluate consent status until BOTH any pending consent submission
+          // (accept_terms) AND the initial profile fetch have completed.
+          setIsProfileLoading(true);
+          try {
+            await fetchProfileAndConsent(nextUser.id);
+          } finally {
+            if (isMounted) {
+              setIsProfileLoading(false);
+            }
+          }
         } else {
           setProfile(null);
+          setIsProfileLoading(false);
         }
-        setIsLoading(false);
+
+        if (isMounted) {
+          setIsAuthLoading(false);
+        }
       }
     );
 
@@ -105,7 +137,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = React.useCallback(async () => {
     if (user) {
-      await fetchProfile(user.id);
+      setIsProfileLoading(true);
+      try {
+        await fetchProfileAndConsent(user.id);
+      } finally {
+        setIsProfileLoading(false);
+      }
     }
   }, [user]);
 
@@ -118,6 +155,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(null);
       setUser(null);
       setProfile(null);
+      setIsProfileLoading(false);
+      setIsAuthLoading(false);
     }
   }, []);
 
@@ -142,12 +181,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       profile,
       isLoading,
+      isAuthLoading,
+      isProfileLoading,
       isEmailVerified,
       hasConsent,
       refreshProfile,
       signOut,
     }),
-    [session, user, profile, isLoading, isEmailVerified, hasConsent, refreshProfile, signOut]
+    [
+      session,
+      user,
+      profile,
+      isLoading,
+      isAuthLoading,
+      isProfileLoading,
+      isEmailVerified,
+      hasConsent,
+      refreshProfile,
+      signOut,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

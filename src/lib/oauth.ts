@@ -1,4 +1,7 @@
+import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { makeRedirectUri } from 'expo-auth-session';
 import { supabase } from './supabase';
 import { getPendingOAuthConsent, clearPendingOAuthConsent } from './consent-storage';
@@ -9,6 +12,21 @@ export interface OAuthResult {
   success: boolean;
   cancelled?: boolean;
   error?: string | null;
+}
+
+export function getOAuthRedirectUri(): string {
+  const isExpoGo =
+    Constants.appOwnership === 'expo' ||
+    Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+  if (isExpoGo) {
+    return Linking.createURL('auth/callback');
+  }
+
+  return makeRedirectUri({
+    scheme: 'appsteps',
+    path: 'auth/callback',
+  });
 }
 
 function parseUrlParams(urlStr: string): Record<string, string> {
@@ -56,9 +74,18 @@ function parseUrlParams(urlStr: string): Record<string, string> {
  */
 export async function signInWithOAuth(provider: 'github' | 'google'): Promise<OAuthResult> {
   try {
-    const redirectTo = makeRedirectUri({
-      scheme: 'appsteps',
-    });
+    // Ensure any lingering Custom Tabs or browser session is cleanly cooled down / dismissed
+    try {
+      if (Platform.OS === 'android') {
+        await WebBrowser.coolDownAsync();
+      } else {
+        WebBrowser.dismissAuthSession();
+      }
+    } catch {
+      // Ignore cleanup error if no browser session was active
+    }
+
+    const redirectTo = getOAuthRedirectUri();
 
     const options: {
       redirectTo: string;
@@ -137,5 +164,13 @@ export async function signInWithOAuth(provider: 'github' | 'google'): Promise<OA
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'An unexpected OAuth error occurred.';
     return { success: false, error: message };
+  } finally {
+    try {
+      if (Platform.OS === 'android') {
+        await WebBrowser.coolDownAsync();
+      }
+    } catch {
+      // Ignore
+    }
   }
 }

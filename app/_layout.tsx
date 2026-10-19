@@ -4,12 +4,15 @@ import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { AuthProvider, useAuth } from '../src/features/auth';
 
 function RootLayoutNav() {
-  const { session, user, isEmailVerified, hasConsent, isLoading } = useAuth();
+  const { session, user, isEmailVerified, hasConsent, isLoading, isProfileLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
   useEffect(() => {
-    if (isLoading) return;
+    // Do NOT allow route guards to evaluate consent status until BOTH any
+    // pending consent submission (accept_terms) AND the initial profile fetch
+    // from public.profiles have completed.
+    if (isLoading || isProfileLoading) return;
 
     const segs = segments as string[];
     const inAuthGroup = segs[0] === '(auth)';
@@ -33,9 +36,9 @@ function RootLayoutNav() {
         router.replace('/');
       }
     }
-  }, [session, user, isEmailVerified, hasConsent, isLoading, segments, router]);
+  }, [session, user, isEmailVerified, hasConsent, isLoading, isProfileLoading, segments, router]);
 
-  if (isLoading) {
+  if (isLoading || isProfileLoading) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#0284c7" />
