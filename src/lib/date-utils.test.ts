@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import './__tests__/date-utils.test.ts';
 import {
   getProjectTodayDate,
   parseDateParts,

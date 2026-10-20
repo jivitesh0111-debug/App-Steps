@@ -475,6 +475,28 @@ export interface Database {
         Args: Record<string, never>;
         Returns: boolean;
       };
+      set_milestone_completed: {
+        Args: {
+          p_milestone_id: string;
+          p_completed: boolean;
+        };
+        Returns: Database['public']['Tables']['milestones']['Row'];
+      };
+      complete_project: {
+        Args: {
+          p_project_id: string;
+        };
+        Returns: {
+          project_id: string;
+          status: ProjectStatus;
+          duration: number;
+          duration_days: number;
+          days_logged: number;
+          milestones_completed: number;
+          total_milestones: number;
+          completed_at: string;
+        };
+      };
     };
     Enums: {
       project_status: ProjectStatus;

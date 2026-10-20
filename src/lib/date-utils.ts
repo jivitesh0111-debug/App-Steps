@@ -205,3 +205,160 @@ export function formatDisplayDate(dateStr: string): string {
     return dateStr;
   }
 }
+
+export interface StreakResult {
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export type CalendarDayStatus = 'logged' | 'missed' | 'today_pending' | 'upcoming';
+
+export interface CalendarDayCell {
+  dayNumber: number;
+  date: string;
+  status: CalendarDayStatus;
+  log?: {
+    id?: string;
+    work_date: string;
+    what_completed?: string | null;
+    blockers?: string | null;
+    next_step?: string | null;
+    minutes_spent?: number | null;
+    [key: string]: unknown;
+  };
+}
+
+/**
+ * Calculates current and best streaks for a project challenge.
+ * - Considers only qualifying logs (`what_completed` trimmed length >= 10)
+ *   whose `work_date` falls within the challenge window [startDate, startDate + durationDays - 1].
+ * - Deduplicates multiple logs on the same `work_date` and sorts dates chronologically.
+ * - bestStreak: Longest consecutive daily run of qualifying logs within the challenge window.
+ * - currentStreak: Consecutive daily run ending on `todayDate` (if logged today)
+ *   OR ending on `yesterday` (todayDate - 1, if today is not yet logged and todayDate is
+ *   still within or at the end of the challenge window). If neither todayDate nor yesterday is logged, currentStreak is 0.
+ */
+export function calculateStreaks(
+  logs: { work_date: string; what_completed?: string | null; [key: string]: unknown }[],
+  startDate: string,
+  durationDays: number,
+  todayDate: string
+): StreakResult {
+  if (durationDays <= 0) {
+    return { currentStreak: 0, bestStreak: 0 };
+  }
+
+  const endDate = calculateProjectEndDate(startDate, durationDays);
+  const qualifyingDateSet = new Set<string>();
+
+  for (const log of logs) {
+    if (!log.work_date) continue;
+    if (log.work_date < startDate || log.work_date > endDate) continue;
+    if (log.what_completed !== undefined && log.what_completed !== null) {
+      if (log.what_completed.trim().length < 10) continue;
+    }
+    qualifyingDateSet.add(log.work_date);
+  }
+
+  if (qualifyingDateSet.size === 0) {
+    return { currentStreak: 0, bestStreak: 0 };
+  }
+
+  // Calculate best streak across the entire challenge window
+  const sortedDates = Array.from(qualifyingDateSet).sort();
+  let bestStreak = 1;
+  let currentRun = 1;
+
+  for (let i = 1; i < sortedDates.length; i++) {
+    const diff = getDaysDifference(sortedDates[i - 1], sortedDates[i]);
+    if (diff === 1) {
+      currentRun++;
+      if (currentRun > bestStreak) {
+        bestStreak = currentRun;
+      }
+    } else {
+      currentRun = 1;
+    }
+  }
+
+  // Calculate current streak
+  let currentStreak = 0;
+  if (qualifyingDateSet.has(todayDate)) {
+    // Today is logged: count consecutive days backwards from todayDate
+    let cur = todayDate;
+    while (qualifyingDateSet.has(cur)) {
+      currentStreak++;
+      cur = addDays(cur, -1);
+    }
+  } else {
+    // Today is not logged: check yesterday if todayDate is still within or at the end of the challenge window
+    const dayAfterEnd = addDays(endDate, 1);
+    const withinOrAtEnd = todayDate >= startDate && todayDate <= dayAfterEnd;
+    const yesterday = addDays(todayDate, -1);
+    if (withinOrAtEnd && qualifyingDateSet.has(yesterday)) {
+      let cur = yesterday;
+      while (qualifyingDateSet.has(cur)) {
+        currentStreak++;
+        cur = addDays(cur, -1);
+      }
+    }
+  }
+
+  return { currentStreak, bestStreak };
+}
+
+/**
+ * Builds a visual progress calendar grid for a 15-day or 30-day challenge.
+ * Returns an array of durationDays items with status: 'logged' | 'missed' | 'today_pending' | 'upcoming'.
+ */
+export function buildChallengeCalendarGrid<
+  T extends {
+    id?: string;
+    work_date: string;
+    what_completed?: string | null;
+    blockers?: string | null;
+    next_step?: string | null;
+    minutes_spent?: number | null;
+    [key: string]: unknown;
+  },
+>(
+  logs: T[],
+  startDate: string,
+  durationDays: number,
+  todayDate: string
+): CalendarDayCell[] {
+  const logMap = new Map<string, T>();
+  for (const log of logs) {
+    if (!log.work_date) continue;
+    if (log.what_completed !== undefined && log.what_completed !== null) {
+      if (log.what_completed.trim().length < 10) continue;
+    }
+    logMap.set(log.work_date, log);
+  }
+
+  const cells: CalendarDayCell[] = [];
+  for (let i = 1; i <= durationDays; i++) {
+    const date = addDays(startDate, i - 1);
+    const matchingLog = logMap.get(date);
+
+    let status: CalendarDayStatus;
+    if (matchingLog) {
+      status = 'logged';
+    } else if (date < todayDate) {
+      status = 'missed';
+    } else if (date === todayDate) {
+      status = 'today_pending';
+    } else {
+      status = 'upcoming';
+    }
+
+    cells.push({
+      dayNumber: i,
+      date,
+      status,
+      log: matchingLog,
+    });
+  }
+
+  return cells;
+}

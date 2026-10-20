@@ -24,6 +24,23 @@ const ERROR_MESSAGE_MAP: Record<string, string> = {
   chk_project_description_length: 'Project description must not exceed 500 characters.',
   chk_project_duration: 'Project duration must be either 15 or 30 days.',
   uq_daily_logs_project_date: 'A daily log already exists for this project on this date.',
+
+  // Milestone constraints & RPC errors
+  MILESTONE_LIMIT_EXCEEDED: 'You have reached the maximum limit of 10 milestones for this project.',
+  INVALID_MILESTONE_TITLE: 'Milestone title must be between 1 and 100 characters.',
+  MILESTONE_DESCRIPTION_TOO_LONG: 'Milestone description must not exceed 500 characters.',
+  CANNOT_UPDATE_ABANDONED_PROJECT_MILESTONE: 'Cannot modify milestones on an abandoned project.',
+  CANNOT_COMPLETE_ABANDONED_PROJECT: 'An abandoned project cannot be marked as completed.',
+  CANNOT_CHANGE_TERMINAL_PROJECT_STATUS: 'This project has reached a final status and cannot be reopened.',
+  MILESTONE_NOT_FOUND: 'The requested milestone could not be found.',
+  NOT_MILESTONE_OWNER: 'You do not have permission to modify this milestone.',
+  PROJECT_NOT_FOUND: 'The requested project could not be found.',
+  NOT_PROJECT_OWNER: 'You do not have permission to complete this project.',
+  FORGED_COMPLETED_AT_DENIED: 'Milestone and project completion must be processed through official completion actions.',
+  INVALID_PROJECT_NAME: 'Project name must be between 1 and 80 characters.',
+  DESCRIPTION_TOO_LONG: 'Project description must not exceed 500 characters.',
+  PROJECT_START_DATE_OUT_OF_RANGE: 'Project start date must be between yesterday and one year ahead.',
+  INVALID_TIMEZONE: 'Please select a valid timezone.',
 };
 
 export function getFriendlyErrorMessage(

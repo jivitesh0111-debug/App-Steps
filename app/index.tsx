@@ -20,6 +20,7 @@ import {
   calculateDaysLogged,
   calculateProgressPercentage,
   formatDisplayDate,
+  calculateStreaks,
 } from '../src/lib/date-utils';
 import { getFriendlyErrorMessage } from '../src/lib/rpc-errors';
 import { Button } from '../src/components/ui';
@@ -34,6 +35,8 @@ export interface ProjectWithStats extends Project {
   isLoggedToday: boolean;
   displayCategory: string;
   cleanDescription: string;
+  currentStreak: number;
+  bestStreak: number;
 }
 
 async function fetchDashboardProjects(): Promise<{
@@ -67,6 +70,13 @@ async function fetchDashboardProjects(): Promise<{
       const isLoggedToday = projLogs.some((l) => l.work_date === todayDate);
       const parsed = parseProjectDescription(proj.category, proj.description);
 
+      const streakInfo = calculateStreaks(
+        projLogs,
+        proj.start_date,
+        proj.duration_days,
+        todayDate
+      );
+
       return {
         ...proj,
         daysLogged,
@@ -76,6 +86,8 @@ async function fetchDashboardProjects(): Promise<{
         isLoggedToday,
         displayCategory: parsed.displayCategory,
         cleanDescription: parsed.cleanDescription,
+        currentStreak: streakInfo.currentStreak,
+        bestStreak: streakInfo.bestStreak,
       };
     });
 
@@ -245,10 +257,17 @@ export default function DashboardScreen() {
               >
                 {/* Meta Row */}
                 <View style={styles.cardMetaRow}>
-                  <View style={styles.categoryBadge}>
-                    <Text style={styles.categoryText}>
-                      {project.displayCategory.toUpperCase()}
-                    </Text>
+                  <View style={styles.metaLeftGroup}>
+                    <View style={styles.categoryBadge}>
+                      <Text style={styles.categoryText}>
+                        {project.displayCategory.toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={styles.streakBadge}>
+                      <Text style={styles.streakBadgeText}>
+                        🔥 {project.currentStreak}d streak
+                      </Text>
+                    </View>
                   </View>
                   <Text style={styles.durationBadge}>
                     {project.duration_days}-Day Sprint
@@ -379,10 +398,17 @@ export default function DashboardScreen() {
                 ) : null}
 
                 <View style={styles.otherFooterRow}>
-                  <View style={styles.otherCategoryBadge}>
-                    <Text style={styles.otherCategoryText}>
-                      {project.displayCategory.toUpperCase()}
-                    </Text>
+                  <View style={styles.otherMetaLeft}>
+                    <View style={styles.otherCategoryBadge}>
+                      <Text style={styles.otherCategoryText}>
+                        {project.displayCategory.toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={styles.otherStreakBadge}>
+                      <Text style={styles.otherStreakBadgeText}>
+                        🔥 {project.bestStreak}d best
+                      </Text>
+                    </View>
                   </View>
                   <Text style={styles.otherProgressText}>
                     {project.daysLogged} of {project.duration_days} days logged ({project.progressPct}%)
@@ -542,6 +568,24 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: theme.spacing.xs + 2,
+  },
+  metaLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs + 2,
+  },
+  streakBadge: {
+    backgroundColor: '#fff7ed',
+    borderColor: '#fed7aa',
+    borderWidth: 1,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  streakBadgeText: {
+    fontSize: theme.fontSize.xs,
+    color: '#ea580c',
+    fontWeight: theme.fontWeight.bold,
   },
   categoryBadge: {
     backgroundColor: theme.colors.primarySubtle,
@@ -790,5 +834,21 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.textSecondary,
+  },
+  otherMetaLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
+  },
+  otherStreakBadge: {
+    backgroundColor: theme.colors.surfaceMuted,
+    paddingHorizontal: theme.spacing.xs + 2,
+    paddingVertical: 1,
+    borderRadius: theme.borderRadius.sm,
+  },
+  otherStreakBadgeText: {
+    fontSize: 10,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.bold,
   },
 });

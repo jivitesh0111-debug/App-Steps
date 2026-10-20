@@ -17,7 +17,10 @@ import {
   resumeProject,
   getProjectLogs,
   parseProjectDescription,
+  completeProject,
+  ProjectCompletionSummary,
 } from '../../../src/features/projects';
+import { listMilestones } from '../../../src/features/milestones';
 import {
   getProjectTodayDate,
   calculateProjectEndDate,
@@ -25,14 +28,19 @@ import {
   calculateDaysLogged,
   calculateProgressPercentage,
   formatDisplayDate,
+  calculateStreaks,
 } from '../../../src/lib/date-utils';
 import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
 import { Button } from '../../../src/components/ui';
-import { ProjectOutcomeBanner } from '../../../src/components/ProjectOutcomeBanner';
-import { StrideAiSidePill } from '../../../src/components/StrideAiSidePill';
+import {
+  ProjectOutcomeBanner,
+  StrideAiSidePill,
+  ChallengeCalendarGrid,
+  ProjectMilestonesSection,
+} from '../../../src/components';
 import { getSuggestionsForCategory } from '../../../src/lib/project-suggestions';
 import { theme } from '../../../src/theme';
-import { Project, DailyLog } from '../../../src/types';
+import { Project, DailyLog, Milestone } from '../../../src/types';
 
 export default function ProjectDetailScreen() {
   const router = useRouter();
@@ -40,11 +48,22 @@ export default function ProjectDetailScreen() {
 
   const [project, setProject] = useState<Project | null>(null);
   const [logs, setLogs] = useState<DailyLog[]>([]);
+  const [milestones, setMilestones] = useState<Milestone[]>([]);
+  const [completionSummary, setCompletionSummary] = useState<ProjectCompletionSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [completeLoading, setCompleteLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [suggestionIndex, setSuggestionIndex] = useState(0);
+
+  const refreshMilestones = async () => {
+    if (!id) return;
+    const res = await listMilestones(id);
+    if (!res.error) {
+      setMilestones(res.milestones);
+    }
+  };
 
   useEffect(() => {
     let ignore = false;
@@ -52,9 +71,10 @@ export default function ProjectDetailScreen() {
     async function fetchData() {
       if (!id) return;
 
-      const [projRes, logsRes] = await Promise.all([
+      const [projRes, logsRes, milesRes] = await Promise.all([
         getProjectById(id),
         getProjectLogs(id),
+        listMilestones(id),
       ]);
       if (ignore) return;
 
@@ -73,6 +93,10 @@ export default function ProjectDetailScreen() {
         setLogs(logsRes.logs);
       }
 
+      if (milesRes.milestones) {
+        setMilestones(milesRes.milestones);
+      }
+
       setIsLoading(false);
       setIsRefreshing(false);
     }
@@ -87,9 +111,10 @@ export default function ProjectDetailScreen() {
   const onRefresh = async () => {
     if (!id) return;
     setIsRefreshing(true);
-    const [projRes, logsRes] = await Promise.all([
+    const [projRes, logsRes, milesRes] = await Promise.all([
       getProjectById(id),
       getProjectLogs(id),
+      listMilestones(id),
     ]);
     if (projRes.error || !projRes.project) {
       setErrorMessage(getFriendlyErrorMessage(projRes.error || 'Project not found.'));
@@ -102,6 +127,9 @@ export default function ProjectDetailScreen() {
       }
     } else {
       setLogs(logsRes.logs);
+    }
+    if (milesRes.milestones) {
+      setMilestones(milesRes.milestones);
     }
     setIsRefreshing(false);
   };
@@ -120,6 +148,44 @@ export default function ProjectDetailScreen() {
       setProject(res.project);
     }
     setActionLoading(false);
+  };
+
+  const handleFinishProject = () => {
+    if (!project) return;
+    if (project.status === 'completed' || project.status === 'abandoned') return;
+
+    Alert.alert(
+      'Finish & Complete Project',
+      'Are you ready to mark this challenge as completed? This will lock the project and generate your final completion celebration.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Complete Challenge',
+          style: 'default',
+          onPress: async () => {
+            setCompleteLoading(true);
+            setErrorMessage(null);
+            const { summary, error } = await completeProject(project.id);
+            if (error || !summary) {
+              setErrorMessage(getFriendlyErrorMessage(error));
+            } else {
+              setCompletionSummary(summary);
+              setProject((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      status: 'completed',
+                      completed_at: summary.completed_at,
+                    }
+                  : null
+              );
+              await refreshMilestones();
+            }
+            setCompleteLoading(false);
+          },
+        },
+      ]
+    );
   };
 
   if (isLoading) {
@@ -156,6 +222,27 @@ export default function ProjectDetailScreen() {
   const parsedDesc = parseProjectDescription(project.category, project.description);
   const suggestions = getSuggestionsForCategory(project.category, parsedDesc.customCategory);
   const currentSuggestion = suggestions.length > 0 ? suggestions[suggestionIndex % suggestions.length] : null;
+
+  const streakInfo = calculateStreaks(
+    logs,
+    project.start_date,
+    project.duration_days,
+    todayDate
+  );
+
+  const completedMilestonesCount = milestones.filter((m) => !!m.completed_at).length;
+
+  const outcomeSummary =
+    completionSummary ||
+    (project.status === 'completed'
+      ? {
+          days_logged: daysLogged,
+          duration_days: project.duration_days,
+          milestones_completed: completedMilestonesCount,
+          total_milestones: milestones.length,
+          completed_at: project.completed_at || undefined,
+        }
+      : null);
 
   const handleNextTip = () => {
     if (suggestions.length === 0) return;
@@ -215,14 +302,16 @@ export default function ProjectDetailScreen() {
             <Text style={styles.backButtonText}>← Dashboard</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            onPress={() => router.push(`/projects/${project.id}/edit`)}
-            style={styles.editHeaderButton}
-            accessibilityRole="button"
-            accessibilityLabel="Edit Project"
-          >
-            <Text style={styles.editHeaderText}>Edit</Text>
-          </TouchableOpacity>
+          {project.status !== 'completed' && project.status !== 'abandoned' ? (
+            <TouchableOpacity
+              onPress={() => router.push(`/projects/${project.id}/edit`)}
+              style={styles.editHeaderButton}
+              accessibilityRole="button"
+              accessibilityLabel="Edit Project"
+            >
+              <Text style={styles.editHeaderText}>Edit</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         {/* Error Banner */}
@@ -239,6 +328,7 @@ export default function ProjectDetailScreen() {
           displayCategory={parsedDesc.displayCategory}
           isExpired={dayInfo.isCompleted && project.status !== 'completed'}
           onNewChallengePress={() => router.push('/projects/new')}
+          summary={outcomeSummary}
         />
 
         {/* Prominent Status Callout for Paused and Abandoned */}
@@ -312,6 +402,40 @@ export default function ProjectDetailScreen() {
           </View>
         </View>
 
+        {/* Streak Momentum Card */}
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Streak Momentum</Text>
+          <View style={styles.streaksContainer}>
+            <View style={styles.streakCol}>
+              <View style={styles.streakIconWrap}>
+                <Text style={styles.streakEmoji}>🔥</Text>
+              </View>
+              <View style={styles.streakTextWrap}>
+                <Text style={styles.streakLabel}>Current Streak</Text>
+                <Text style={styles.streakValue}>
+                  {streakInfo.currentStreak}{' '}
+                  {streakInfo.currentStreak === 1 ? 'day' : 'days'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.streakDivider} />
+
+            <View style={styles.streakCol}>
+              <View style={styles.streakIconWrap}>
+                <Text style={styles.streakEmoji}>🏆</Text>
+              </View>
+              <View style={styles.streakTextWrap}>
+                <Text style={styles.streakLabel}>Best Streak</Text>
+                <Text style={styles.streakValue}>
+                  {streakInfo.bestStreak}{' '}
+                  {streakInfo.bestStreak === 1 ? 'day' : 'days'}
+                </Text>
+              </View>
+            </View>
+          </View>
+        </View>
+
         {/* Progress & Challenge Status */}
         <View style={styles.card}>
           <View style={styles.progressHeaderRow}>
@@ -337,6 +461,14 @@ export default function ProjectDetailScreen() {
             <Text style={styles.percentageText}>{progressPct}%</Text>
           </View>
         </View>
+
+        {/* Challenge Calendar Grid */}
+        <ChallengeCalendarGrid
+          logs={logs}
+          startDate={project.start_date}
+          durationDays={project.duration_days}
+          todayDate={todayDate}
+        />
 
         {/* Daily Log Action Card */}
         <View style={styles.card}>
@@ -385,6 +517,14 @@ export default function ProjectDetailScreen() {
           )}
         </View>
 
+        {/* Project Milestones Section */}
+        <ProjectMilestonesSection
+          projectId={project.id}
+          projectStatus={project.status}
+          milestones={milestones}
+          onMilestonesChange={refreshMilestones}
+        />
+
         {/* Project Lifecycle Controls */}
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Project Controls</Text>
@@ -394,38 +534,51 @@ export default function ProjectDetailScreen() {
                 🔒 This project is permanently abandoned and cannot be resumed or reopened.
               </Text>
             </View>
+          ) : project.status === 'completed' ? (
+            <View style={styles.completedNoticeBox}>
+              <Text style={styles.completedNoticeEmoji}>🏆</Text>
+              <Text style={styles.completedNoticeText}>
+                This challenge is completed! Your final progress and achievements are recorded.
+              </Text>
+            </View>
           ) : (
-            <View style={styles.controlsRow}>
-              {project.status === 'active' ? (
-                <Button
-                  title="Pause Project"
-                  variant="secondary"
-                  onPress={() => {
-                    Alert.alert(
-                      'Pause Project',
-                      'Pausing stops active log prompts, but your start and end dates remain fixed. You can resume at any time.',
-                      [
-                        { text: 'Cancel', style: 'cancel' },
-                        { text: 'Pause', onPress: handleTogglePause },
-                      ]
-                    );
-                  }}
-                  isLoading={actionLoading}
-                  style={styles.controlBtn}
-                />
-              ) : project.status === 'paused' ? (
-                <Button
-                  title="Resume Project"
-                  variant="primary"
-                  onPress={handleTogglePause}
-                  isLoading={actionLoading}
-                  style={styles.controlBtn}
-                />
-              ) : (
-                <Text style={styles.completedNoticeText}>
-                  This challenge is {project.status}. No lifecycle actions available.
-                </Text>
-              )}
+            <View style={styles.lifecycleControlsWrapper}>
+              <View style={styles.controlsRow}>
+                {project.status === 'active' ? (
+                  <Button
+                    title="Pause Project"
+                    variant="secondary"
+                    onPress={() => {
+                      Alert.alert(
+                        'Pause Project',
+                        'Pausing stops active log prompts, but your start and end dates remain fixed. You can resume at any time.',
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Pause', onPress: handleTogglePause },
+                        ]
+                      );
+                    }}
+                    isLoading={actionLoading}
+                    style={styles.controlBtn}
+                  />
+                ) : (
+                  <Button
+                    title="Resume Project"
+                    variant="secondary"
+                    onPress={handleTogglePause}
+                    isLoading={actionLoading}
+                    style={styles.controlBtn}
+                  />
+                )}
+              </View>
+
+              <Button
+                title="Finish & Complete Project"
+                variant="primary"
+                onPress={handleFinishProject}
+                isLoading={completeLoading}
+                style={styles.finishProjectBtn}
+              />
             </View>
           )}
         </View>
@@ -941,5 +1094,72 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.sm,
     color: theme.colors.textMuted,
     fontStyle: 'italic',
+  },
+  streaksContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceSecondary,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+  },
+  streakCol: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  streakIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surface,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+  },
+  streakEmoji: {
+    fontSize: 20,
+  },
+  streakTextWrap: {
+    flex: 1,
+  },
+  streakLabel: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.medium,
+  },
+  streakValue: {
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.extraBold,
+    color: theme.colors.text,
+    marginTop: 1,
+  },
+  streakDivider: {
+    width: 1,
+    height: 36,
+    backgroundColor: theme.colors.borderSubtle,
+    marginHorizontal: theme.spacing.sm,
+  },
+  lifecycleControlsWrapper: {
+    gap: theme.spacing.md,
+  },
+  finishProjectBtn: {
+    marginTop: theme.spacing.xs,
+  },
+  completedNoticeBox: {
+    backgroundColor: theme.colors.successBg,
+    borderColor: theme.colors.successBorder,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  completedNoticeEmoji: {
+    fontSize: 22,
   },
 });

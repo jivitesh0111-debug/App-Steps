@@ -38,3 +38,5 @@ export interface LeaderboardEntry {
 
 export type GroupOverview = Database['public']['Functions']['get_group_overview']['Returns'];
 export type GroupListItem = Database['public']['Functions']['list_my_groups']['Returns'][number];
+export type ProjectCompletionSummary = Database['public']['Functions']['complete_project']['Returns'];
+

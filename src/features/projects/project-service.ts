@@ -1,5 +1,7 @@
 import { supabase } from '../../lib/supabase';
-import { Project, ProjectCategory, ProjectStatus } from '../../types';
+import { Project, ProjectCategory, ProjectStatus, ProjectCompletionSummary } from '../../types';
+
+export type { ProjectCompletionSummary };
 
 export interface CreateProjectParams {
   userId: string;
@@ -256,3 +258,29 @@ export async function resumeProject(
 ): Promise<{ project: Project | null; error: string | null }> {
   return updateProject(projectId, { status: 'active' });
 }
+
+/**
+ * Completes a project via RPC complete_project.
+ * Strictly calls supabase.rpc('complete_project', { p_project_id: projectId })
+ * and returns the completion summary:
+ * (days_logged, duration_days, milestones_completed, total_milestones, completed_at).
+ */
+export async function completeProject(
+  projectId: string
+): Promise<{ summary: ProjectCompletionSummary | null; error: string | null }> {
+  try {
+    const { data, error } = await supabase.rpc('complete_project', {
+      p_project_id: projectId,
+    });
+
+    if (error) {
+      return { summary: null, error: error.message };
+    }
+
+    return { summary: data as ProjectCompletionSummary, error: null };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Failed to complete project.';
+    return { summary: null, error: msg };
+  }
+}
+

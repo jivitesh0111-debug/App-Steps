@@ -15,6 +15,12 @@ export interface ProjectOutcomeBannerProps {
   displayCategory: string;
   isExpired: boolean;
   onNewChallengePress?: () => void;
+  summary?: {
+    days_logged?: number;
+    duration_days?: number;
+    milestones_completed?: number;
+    total_milestones?: number;
+  } | null;
 }
 
 interface CelebrationConfig {
@@ -178,6 +184,7 @@ export function ProjectOutcomeBanner({
   displayCategory,
   isExpired,
   onNewChallengePress,
+  summary,
 }: ProjectOutcomeBannerProps) {
   const isCompleted = status === 'completed';
   const isFailedOrExpired = !isCompleted && isExpired;
@@ -211,6 +218,38 @@ export function ProjectOutcomeBanner({
           </View>
 
           <Text style={styles.celebrationSubtitle}>{config.subtitle}</Text>
+
+          {/* Completion Summary Stats */}
+          {summary && summary.duration_days ? (
+            <View style={styles.statsSummaryBox}>
+              <View style={styles.statChip}>
+                <Text style={styles.statChipEmoji}>📅</Text>
+                <View>
+                  <Text style={styles.statChipLabel}>DAYS LOGGED</Text>
+                  <Text style={styles.statChipValue}>
+                    {summary.days_logged ?? 0} of {summary.duration_days} days (
+                    {Math.min(
+                      100,
+                      Math.round(((summary.days_logged ?? 0) / summary.duration_days) * 100)
+                    )}
+                    %)
+                  </Text>
+                </View>
+              </View>
+
+              {summary.total_milestones !== undefined && summary.total_milestones > 0 ? (
+                <View style={styles.statChip}>
+                  <Text style={styles.statChipEmoji}>🎯</Text>
+                  <View>
+                    <Text style={styles.statChipLabel}>MILESTONES</Text>
+                    <Text style={styles.statChipValue}>
+                      {summary.milestones_completed ?? 0} of {summary.total_milestones} completed
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </View>
     );
@@ -313,6 +352,34 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     lineHeight: 20,
     opacity: 0.85,
+  },
+  statsSummaryBox: {
+    marginTop: theme.spacing.md,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.sm + 2,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    gap: theme.spacing.xs + 2,
+  },
+  statChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  statChipEmoji: {
+    fontSize: 18,
+  },
+  statChipLabel: {
+    fontSize: 9,
+    fontWeight: theme.fontWeight.extraBold,
+    color: theme.colors.textMuted,
+    letterSpacing: 0.5,
+  },
+  statChipValue: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
   },
   expiredCard: {
     backgroundColor: theme.colors.surfaceSecondary,
