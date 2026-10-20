@@ -29,6 +29,7 @@ import {
 import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
 import { Button } from '../../../src/components/ui';
 import { ProjectOutcomeBanner } from '../../../src/components/ProjectOutcomeBanner';
+import { getSuggestionsForCategory } from '../../../src/lib/project-suggestions';
 import { theme } from '../../../src/theme';
 import { Project, DailyLog } from '../../../src/types';
 
@@ -42,6 +43,7 @@ export default function ProjectDetailScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [suggestionIndex, setSuggestionIndex] = useState(0);
 
   useEffect(() => {
     let ignore = false;
@@ -151,6 +153,13 @@ export default function ProjectDetailScreen() {
   const progressPct = calculateProgressPercentage(daysLogged, project.duration_days);
   const todayLog = logs.find((l) => l.work_date === todayDate);
   const parsedDesc = parseProjectDescription(project.category, project.description);
+  const suggestions = getSuggestionsForCategory(project.category, parsedDesc.customCategory);
+  const currentSuggestion = suggestions.length > 0 ? suggestions[suggestionIndex % suggestions.length] : null;
+
+  const handleNextTip = () => {
+    if (suggestions.length === 0) return;
+    setSuggestionIndex((prev) => (prev + 1) % suggestions.length);
+  };
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -406,6 +415,70 @@ export default function ProjectDetailScreen() {
               />
             ) : null}
           </View>
+        </View>
+
+        {/* Common Roadblocks & Solutions Card */}
+        {currentSuggestion ? (
+          <View style={styles.card}>
+            <View style={styles.roadblocksHeaderRow}>
+              <View style={styles.roadblocksTitleWrap}>
+                <Text style={styles.roadblocksIcon}>💡</Text>
+                <Text style={styles.sectionTitle}>Common Roadblocks & Solutions</Text>
+              </View>
+              <View style={styles.roadblockBadge}>
+                <Text style={styles.roadblockBadgeText}>
+                  {suggestionIndex + 1} of {suggestions.length}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.roadblockContentBox}>
+              <View style={styles.roadblockProblemSection}>
+                <Text style={styles.roadblockSectionLabel}>COMMON ROADBLOCK</Text>
+                <Text style={styles.roadblockProblemText}>{currentSuggestion.problem}</Text>
+              </View>
+
+              <View style={styles.roadblockSolutionSection}>
+                <Text style={styles.roadblockSectionLabel}>ACTIONABLE SOLUTION</Text>
+                <Text style={styles.roadblockSolutionText}>{currentSuggestion.solution}</Text>
+              </View>
+
+              {currentSuggestion.actionableStep ? (
+                <View style={styles.roadblockActionSection}>
+                  <Text style={styles.roadblockActionLabel}>Actionable 10-Min Step:</Text>
+                  <Text style={styles.roadblockActionText}>
+                    {currentSuggestion.actionableStep}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            <TouchableOpacity
+              style={styles.nextTipBtn}
+              onPress={handleNextTip}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Next Roadblock Tip"
+            >
+              <Text style={styles.nextTipBtnText}>Next Tip →</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {/* Steps AI Teaser Card */}
+        <View style={styles.aiTeaserCard}>
+          <View style={styles.aiTeaserHeader}>
+            <View style={styles.aiBadgeRow}>
+              <Text style={styles.aiSparkle}>✨</Text>
+              <Text style={styles.aiBadgeText}>STEPS AI</Text>
+              <View style={styles.aiComingSoonPill}>
+                <Text style={styles.aiComingSoonText}>COMING SOON</Text>
+              </View>
+            </View>
+          </View>
+          <Text style={styles.aiTeaserBody}>
+            ✨ Steps AI — Coming Soon: Personalized AI unblocking, blocker analysis, and smart next-step suggestions tailored to your daily logs.
+          </Text>
         </View>
 
         {/* Past Logs History */}
@@ -763,5 +836,137 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.xs,
     color: theme.colors.textSecondary,
     marginTop: 2,
+  },
+  roadblocksHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: theme.spacing.sm,
+  },
+  roadblocksTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs + 2,
+    flex: 1,
+  },
+  roadblocksIcon: {
+    fontSize: theme.fontSize.lg,
+  },
+  roadblockBadge: {
+    backgroundColor: theme.colors.surfaceMuted,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  roadblockBadgeText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.semiBold,
+  },
+  roadblockContentBox: {
+    backgroundColor: theme.colors.surfaceSecondary,
+    borderColor: theme.colors.borderSubtle,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.sm,
+  },
+  roadblockProblemSection: {
+    marginBottom: theme.spacing.sm,
+  },
+  roadblockSectionLabel: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.textMuted,
+    letterSpacing: 0.6,
+    marginBottom: 2,
+  },
+  roadblockProblemText: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+    lineHeight: 18,
+  },
+  roadblockSolutionSection: {
+    marginBottom: theme.spacing.xs,
+  },
+  roadblockSolutionText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.textSecondary,
+    lineHeight: 20,
+  },
+  roadblockActionSection: {
+    marginTop: theme.spacing.xs,
+    backgroundColor: theme.colors.primarySubtle,
+    borderColor: theme.colors.primaryLight,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.sm,
+  },
+  roadblockActionLabel: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.primary,
+    marginBottom: 2,
+  },
+  roadblockActionText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.text,
+    lineHeight: 16,
+  },
+  nextTipBtn: {
+    alignSelf: 'flex-end',
+    paddingVertical: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.sm,
+  },
+  nextTipBtnText: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.primary,
+  },
+  aiTeaserCard: {
+    backgroundColor: theme.colors.surfaceSecondary,
+    borderColor: theme.colors.primaryLight,
+    borderWidth: 1,
+    borderLeftWidth: 4,
+    borderLeftColor: theme.colors.primary,
+    borderRadius: theme.borderRadius.xl,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.md,
+  },
+  aiTeaserHeader: {
+    marginBottom: theme.spacing.xs,
+  },
+  aiBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
+  },
+  aiSparkle: {
+    fontSize: theme.fontSize.md,
+  },
+  aiBadgeText: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.extraBold,
+    color: theme.colors.primary,
+    letterSpacing: 0.8,
+  },
+  aiComingSoonPill: {
+    backgroundColor: theme.colors.primaryLight,
+    paddingHorizontal: theme.spacing.xs + 2,
+    paddingVertical: 1,
+    borderRadius: theme.borderRadius.full,
+    marginLeft: theme.spacing.xs,
+  },
+  aiComingSoonText: {
+    fontSize: 9,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.primaryHover,
+    letterSpacing: 0.5,
+  },
+  aiTeaserBody: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    lineHeight: 18,
   },
 });

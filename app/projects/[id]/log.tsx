@@ -16,7 +16,9 @@ import {
   saveDailyLog,
   getTodayLog,
   getProjectLogs,
+  parseProjectDescription,
 } from '../../../src/features/projects';
+import { getSuggestionsForCategory } from '../../../src/lib/project-suggestions';
 import { getProjectTodayDate, formatDisplayDate } from '../../../src/lib/date-utils';
 import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
 import { Button, Input } from '../../../src/components/ui';
@@ -35,6 +37,7 @@ export default function DailyLogScreen() {
   const [blockers, setBlockers] = useState('');
   const [nextStep, setNextStep] = useState('');
   const [minutesSpent, setMinutesSpent] = useState('');
+  const [tipIndex, setTipIndex] = useState(0);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -192,6 +195,14 @@ export default function DailyLogScreen() {
 
   const todayDate = getProjectTodayDate(project.timezone_name);
   const trimmedLength = whatCompleted.trim().length;
+  const parsedDesc = parseProjectDescription(project.category, project.description);
+  const suggestions = getSuggestionsForCategory(project.category, parsedDesc.customCategory);
+  const quickTip = suggestions.length > 0 ? suggestions[tipIndex % suggestions.length] : null;
+
+  const handleCycleTip = () => {
+    if (suggestions.length === 0) return;
+    setTipIndex((prev) => (prev + 1) % suggestions.length);
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -274,6 +285,35 @@ export default function DailyLogScreen() {
             numberOfLines={2}
             style={styles.textAreaSmall}
           />
+
+          {/* Quick Unblocking Tip */}
+          {quickTip ? (
+            <View style={styles.blockerTipBox}>
+              <View style={styles.blockerTipHeader}>
+                <View style={styles.blockerTipTitleRow}>
+                  <Text style={styles.blockerTipIcon}>💡</Text>
+                  <Text style={styles.blockerTipCategory}>
+                    {parsedDesc.displayCategory} Quick Unblocking Tip:
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={handleCycleTip}
+                  style={styles.cycleTipBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Next unblocking tip"
+                >
+                  <Text style={styles.cycleTipText}>Next ↻</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.blockerTipText}>{quickTip.solution}</Text>
+              {quickTip.actionableStep ? (
+                <Text style={styles.blockerTipActionText}>
+                  Action: {quickTip.actionableStep}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
 
           {/* Next Step (Optional) */}
           <Input
@@ -533,5 +573,55 @@ const styles = StyleSheet.create({
   backBtn: {
     minWidth: 160,
     marginTop: theme.spacing.md,
+  },
+  blockerTipBox: {
+    backgroundColor: theme.colors.surfaceSecondary,
+    borderColor: theme.colors.borderSubtle,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.sm + 2,
+    marginTop: -theme.spacing.xs,
+    marginBottom: theme.spacing.md,
+  },
+  blockerTipHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  blockerTipTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flex: 1,
+  },
+  blockerTipIcon: {
+    fontSize: theme.fontSize.sm,
+  },
+  blockerTipCategory: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.primary,
+  },
+  cycleTipBtn: {
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+  },
+  cycleTipText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.medium,
+  },
+  blockerTipText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    lineHeight: 18,
+  },
+  blockerTipActionText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.medium,
+    marginTop: 4,
+    lineHeight: 16,
   },
 });
