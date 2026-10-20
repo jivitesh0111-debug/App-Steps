@@ -37,14 +37,24 @@ export default function CreateProjectScreen() {
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<ProjectCategory>('software');
   const [customCategory, setCustomCategory] = useState('');
+  const [customCategoryError, setCustomCategoryError] = useState<string | null>(null);
   const [durationDays, setDurationDays] = useState<15 | 30>(15);
   const [startDate, setStartDate] = useState(todayDate);
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const handleCustomCategoryChange = (text: string) => {
+    setCustomCategory(text);
+    const trimmed = text.trim();
+    if (customCategoryError && trimmed.length >= 2 && trimmed.length <= 40) {
+      setCustomCategoryError(null);
+    }
+  };
+
   const handleCreate = async () => {
     setErrorMessage(null);
+    setCustomCategoryError(null);
 
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -59,7 +69,7 @@ export default function CreateProjectScreen() {
     if (category === 'other') {
       const trimmedCustom = customCategory.trim();
       if (trimmedCustom.length < 2 || trimmedCustom.length > 40) {
-        setErrorMessage('Please specify your category (2 to 40 characters).');
+        setCustomCategoryError('Please specify your category (2 to 40 characters).');
         return;
       }
     }
@@ -176,6 +186,11 @@ export default function CreateProjectScreen() {
             numberOfLines={3}
             style={styles.textArea}
           />
+          <View style={styles.specificityTipBox}>
+            <Text style={styles.specificityTipText}>
+              💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
+            </Text>
+          </View>
 
           {/* Category Picker */}
           <View style={styles.fieldSection}>
@@ -187,7 +202,12 @@ export default function CreateProjectScreen() {
                   <TouchableOpacity
                     key={cat.value}
                     style={[styles.pill, isSelected && styles.pillSelected]}
-                    onPress={() => setCategory(cat.value)}
+                    onPress={() => {
+                      setCategory(cat.value);
+                      if (cat.value !== 'other') {
+                        setCustomCategoryError(null);
+                      }
+                    }}
                     activeOpacity={0.7}
                   >
                     <Text style={[styles.pillText, isSelected && styles.pillTextSelected]}>
@@ -204,11 +224,17 @@ export default function CreateProjectScreen() {
                   label="Specify your category *"
                   placeholder="e.g. Marathon Training, 3D Art, Book Writing"
                   value={customCategory}
-                  onChangeText={setCustomCategory}
+                  onChangeText={handleCustomCategoryChange}
                   maxLength={40}
-                  helperText="2 to 40 characters"
+                  helperText={customCategoryError ? undefined : '2 to 40 characters'}
+                  error={customCategoryError}
                   autoFocus
                 />
+                <View style={styles.specificityTipBox}>
+                  <Text style={styles.specificityTipText}>
+                    💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
+                  </Text>
+                </View>
               </View>
             ) : null}
           </View>
@@ -420,5 +446,19 @@ const styles = StyleSheet.create({
   },
   actionContainer: {
     marginTop: theme.spacing.xl,
+  },
+  specificityTipBox: {
+    backgroundColor: theme.colors.surfaceSecondary,
+    borderColor: theme.colors.borderSubtle,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.sm,
+    marginTop: 2,
+    marginBottom: theme.spacing.sm,
+  },
+  specificityTipText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    lineHeight: 17,
   },
 });

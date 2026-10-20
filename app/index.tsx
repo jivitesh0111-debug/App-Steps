@@ -13,7 +13,7 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../src/features/auth';
 import { listUserProjects, parseProjectDescription } from '../src/features/projects';
 import { supabase } from '../src/lib/supabase';
-import { getRandomQuote, Quote } from '../src/lib/quotes';
+import { getRandomQuote, getAdaptiveQuote, Quote } from '../src/lib/quotes';
 import {
   getProjectTodayDate,
   getChallengeDayInfo,
@@ -91,7 +91,7 @@ export default function DashboardScreen() {
   const { user, profile, signOut } = useAuth();
 
   const [projectsWithStats, setProjectsWithStats] = useState<ProjectWithStats[]>([]);
-  const [dailyQuote] = useState<Quote>(() => getRandomQuote());
+  const [dailyQuote, setDailyQuote] = useState<Quote>(() => getRandomQuote());
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -109,6 +109,7 @@ export default function DashboardScreen() {
         setErrorMessage(null);
       }
       setProjectsWithStats(projects);
+      setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
       setIsLoading(false);
     }
 
@@ -128,6 +129,7 @@ export default function DashboardScreen() {
       setErrorMessage(null);
     }
     setProjectsWithStats(projects);
+    setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
     setIsRefreshing(false);
   };
 
@@ -187,7 +189,11 @@ export default function DashboardScreen() {
         {/* Fresh Motivational Quote Card */}
         <View style={styles.quoteCard}>
           <View style={styles.quoteTopRow}>
-            <Text style={styles.quoteBadge}>DAILY INSPIRATION</Text>
+            <Text style={styles.quoteBadge}>
+              {dailyQuote.category === 'universal'
+                ? 'DAILY INSPIRATION'
+                : `${dailyQuote.category.replace('_', ' ').toUpperCase()} INSPIRATION`}
+            </Text>
           </View>
           <Text style={styles.quoteText}>&ldquo;{dailyQuote.text}&rdquo;</Text>
           <Text style={styles.quoteAuthor}>— {dailyQuote.author}</Text>

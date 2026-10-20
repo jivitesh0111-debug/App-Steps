@@ -48,11 +48,20 @@ export default function EditProjectScreen() {
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<ProjectCategory>('software');
   const [customCategory, setCustomCategory] = useState('');
+  const [customCategoryError, setCustomCategoryError] = useState<string | null>(null);
   const [status, setStatus] = useState<ProjectStatus>('active');
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleCustomCategoryChange = (text: string) => {
+    setCustomCategory(text);
+    const trimmed = text.trim();
+    if (customCategoryError && trimmed.length >= 2 && trimmed.length <= 40) {
+      setCustomCategoryError(null);
+    }
+  };
 
   useEffect(() => {
     let ignore = false;
@@ -86,6 +95,7 @@ export default function EditProjectScreen() {
   const handleSave = async () => {
     if (!project) return;
     setErrorMessage(null);
+    setCustomCategoryError(null);
 
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -100,7 +110,7 @@ export default function EditProjectScreen() {
     if (category === 'other') {
       const trimmedCustom = customCategory.trim();
       if (trimmedCustom.length < 2 || trimmedCustom.length > 40) {
-        setErrorMessage('Please specify your category (2 to 40 characters).');
+        setCustomCategoryError('Please specify your category (2 to 40 characters).');
         return;
       }
     }
@@ -138,8 +148,8 @@ export default function EditProjectScreen() {
 
     if (status === 'abandoned' && project.status !== 'abandoned') {
       Alert.alert(
-        'Abandon Project?',
-        'Are you sure you want to mark this project as abandoned? Historical logs will be preserved.',
+        'Abandon Project Permanently?',
+        'Once you abandon this project, you cannot reopen or reuse it. Are you sure?',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Abandon', style: 'destructive', onPress: performUpdate },
@@ -240,6 +250,11 @@ export default function EditProjectScreen() {
             style={styles.textArea}
             placeholder="Description"
           />
+          <View style={styles.specificityTipBox}>
+            <Text style={styles.specificityTipText}>
+              💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
+            </Text>
+          </View>
 
           {/* Category */}
           <View style={styles.fieldSection}>
@@ -251,7 +266,12 @@ export default function EditProjectScreen() {
                   <TouchableOpacity
                     key={cat.value}
                     style={[styles.pill, isSelected && styles.pillSelected]}
-                    onPress={() => setCategory(cat.value)}
+                    onPress={() => {
+                      setCategory(cat.value);
+                      if (cat.value !== 'other') {
+                        setCustomCategoryError(null);
+                      }
+                    }}
                     activeOpacity={0.7}
                   >
                     <Text style={[styles.pillText, isSelected && styles.pillTextSelected]}>
@@ -268,11 +288,17 @@ export default function EditProjectScreen() {
                   label="Specify your category *"
                   placeholder="e.g. Marathon Training, 3D Art, Book Writing"
                   value={customCategory}
-                  onChangeText={setCustomCategory}
+                  onChangeText={handleCustomCategoryChange}
                   maxLength={40}
-                  helperText="2 to 40 characters"
+                  helperText={customCategoryError ? undefined : '2 to 40 characters'}
+                  error={customCategoryError}
                   autoFocus
                 />
+                <View style={styles.specificityTipBox}>
+                  <Text style={styles.specificityTipText}>
+                    💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
+                  </Text>
+                </View>
               </View>
             ) : null}
           </View>
@@ -280,15 +306,36 @@ export default function EditProjectScreen() {
           {/* Status */}
           <View style={styles.fieldSection}>
             <Text style={styles.fieldLabel}>Project Status</Text>
+            {project.status === 'abandoned' ? (
+              <View style={styles.lockedAbandonNotice}>
+                <Text style={styles.lockedAbandonText}>
+                  🔒 This project is permanently abandoned. The status is locked and cannot be reopened, resumed, or reused.
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.statusList}>
               {STATUSES.map((st) => {
                 const isSelected = status === st.value;
+                const isLocked = project.status === 'abandoned';
                 return (
                   <TouchableOpacity
                     key={st.value}
-                    style={[styles.statusOption, isSelected && styles.statusOptionSelected]}
-                    onPress={() => setStatus(st.value)}
-                    activeOpacity={0.7}
+                    style={[
+                      styles.statusOption,
+                      isSelected && styles.statusOptionSelected,
+                      isLocked && st.value !== 'abandoned' && styles.statusOptionDisabled,
+                    ]}
+                    onPress={() => {
+                      if (isLocked) {
+                        Alert.alert(
+                          'Project Abandoned',
+                          'This project was permanently abandoned and cannot be reopened.'
+                        );
+                        return;
+                      }
+                      setStatus(st.value);
+                    }}
+                    activeOpacity={isLocked ? 1 : 0.7}
                   >
                     <View style={styles.statusOptionHeader}>
                       <View style={[styles.radioCircle, isSelected && styles.radioCircleSelected]}>
@@ -308,6 +355,15 @@ export default function EditProjectScreen() {
                 );
               })}
             </View>
+
+            {/* Permanent Abandonment Warning Note when abandoned is selected */}
+            {status === 'abandoned' && project.status !== 'abandoned' ? (
+              <View style={styles.abandonWarningBox}>
+                <Text style={styles.abandonWarningText}>
+                  ⚠️ Warning: Abandoning a project is permanent. Once abandoned, this challenge is locked and cannot be reopened, resumed, or reused.
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           {/* Save Button */}
@@ -508,5 +564,50 @@ const styles = StyleSheet.create({
   backBtn: {
     minWidth: 160,
     marginTop: theme.spacing.md,
+  },
+  specificityTipBox: {
+    backgroundColor: theme.colors.surfaceSecondary,
+    borderColor: theme.colors.borderSubtle,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.sm,
+    marginTop: 2,
+    marginBottom: theme.spacing.sm,
+  },
+  specificityTipText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    lineHeight: 17,
+  },
+  abandonWarningBox: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#F87171',
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginTop: theme.spacing.sm,
+  },
+  abandonWarningText: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.semiBold,
+    color: '#991B1B',
+    lineHeight: 18,
+  },
+  lockedAbandonNotice: {
+    backgroundColor: theme.colors.surfaceMuted,
+    borderColor: theme.colors.border,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.sm + 2,
+    marginBottom: theme.spacing.sm,
+  },
+  lockedAbandonText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.medium,
+    lineHeight: 18,
+  },
+  statusOptionDisabled: {
+    opacity: 0.4,
   },
 });

@@ -29,6 +29,7 @@ import {
 import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
 import { Button } from '../../../src/components/ui';
 import { ProjectOutcomeBanner } from '../../../src/components/ProjectOutcomeBanner';
+import { StrideAiSidePill } from '../../../src/components/StrideAiSidePill';
 import { getSuggestionsForCategory } from '../../../src/lib/project-suggestions';
 import { theme } from '../../../src/theme';
 import { Project, DailyLog } from '../../../src/types';
@@ -387,34 +388,46 @@ export default function ProjectDetailScreen() {
         {/* Project Lifecycle Controls */}
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Project Controls</Text>
-          <View style={styles.controlsRow}>
-            {project.status === 'active' ? (
-              <Button
-                title="Pause Project"
-                variant="secondary"
-                onPress={() => {
-                  Alert.alert(
-                    'Pause Project',
-                    'Pausing stops active log prompts, but your start and end dates remain fixed. You can resume at any time.',
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      { text: 'Pause', onPress: handleTogglePause },
-                    ]
-                  );
-                }}
-                isLoading={actionLoading}
-                style={styles.controlBtn}
-              />
-            ) : project.status === 'paused' ? (
-              <Button
-                title="Resume Project"
-                variant="primary"
-                onPress={handleTogglePause}
-                isLoading={actionLoading}
-                style={styles.controlBtn}
-              />
-            ) : null}
-          </View>
+          {project.status === 'abandoned' ? (
+            <View style={styles.lockedControlBox}>
+              <Text style={styles.lockedControlText}>
+                🔒 This project is permanently abandoned and cannot be resumed or reopened.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.controlsRow}>
+              {project.status === 'active' ? (
+                <Button
+                  title="Pause Project"
+                  variant="secondary"
+                  onPress={() => {
+                    Alert.alert(
+                      'Pause Project',
+                      'Pausing stops active log prompts, but your start and end dates remain fixed. You can resume at any time.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Pause', onPress: handleTogglePause },
+                      ]
+                    );
+                  }}
+                  isLoading={actionLoading}
+                  style={styles.controlBtn}
+                />
+              ) : project.status === 'paused' ? (
+                <Button
+                  title="Resume Project"
+                  variant="primary"
+                  onPress={handleTogglePause}
+                  isLoading={actionLoading}
+                  style={styles.controlBtn}
+                />
+              ) : (
+                <Text style={styles.completedNoticeText}>
+                  This challenge is {project.status}. No lifecycle actions available.
+                </Text>
+              )}
+            </View>
+          )}
         </View>
 
         {/* Common Roadblocks & Solutions Card */}
@@ -465,22 +478,6 @@ export default function ProjectDetailScreen() {
           </View>
         ) : null}
 
-        {/* Steps AI Teaser Card */}
-        <View style={styles.aiTeaserCard}>
-          <View style={styles.aiTeaserHeader}>
-            <View style={styles.aiBadgeRow}>
-              <Text style={styles.aiSparkle}>✨</Text>
-              <Text style={styles.aiBadgeText}>STEPS AI</Text>
-              <View style={styles.aiComingSoonPill}>
-                <Text style={styles.aiComingSoonText}>COMING SOON</Text>
-              </View>
-            </View>
-          </View>
-          <Text style={styles.aiTeaserBody}>
-            ✨ Steps AI — Coming Soon: Personalized AI unblocking, blocker analysis, and smart next-step suggestions tailored to your daily logs.
-          </Text>
-        </View>
-
         {/* Past Logs History */}
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Log History ({logs.length})</Text>
@@ -517,6 +514,9 @@ export default function ProjectDetailScreen() {
           )}
         </View>
       </ScrollView>
+
+      {/* Floating Side-Docked Stride AI Pill */}
+      <StrideAiSidePill category={parsedDesc.displayCategory} projectName={project.name} />
     </SafeAreaView>
   );
 }
@@ -924,49 +924,22 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.primary,
   },
-  aiTeaserCard: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.primaryLight,
+  lockedControlBox: {
+    backgroundColor: theme.colors.surfaceMuted,
+    borderColor: theme.colors.border,
     borderWidth: 1,
-    borderLeftWidth: 4,
-    borderLeftColor: theme.colors.primary,
-    borderRadius: theme.borderRadius.xl,
+    borderRadius: theme.borderRadius.md,
     padding: theme.spacing.md,
-    marginBottom: theme.spacing.md,
   },
-  aiTeaserHeader: {
-    marginBottom: theme.spacing.xs,
-  },
-  aiBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.xs,
-  },
-  aiSparkle: {
-    fontSize: theme.fontSize.md,
-  },
-  aiBadgeText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.primary,
-    letterSpacing: 0.8,
-  },
-  aiComingSoonPill: {
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 1,
-    borderRadius: theme.borderRadius.full,
-    marginLeft: theme.spacing.xs,
-  },
-  aiComingSoonText: {
-    fontSize: 9,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primaryHover,
-    letterSpacing: 0.5,
-  },
-  aiTeaserBody: {
-    fontSize: theme.fontSize.xs,
+  lockedControlText: {
+    fontSize: theme.fontSize.sm,
     color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.medium,
     lineHeight: 18,
+  },
+  completedNoticeText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.textMuted,
+    fontStyle: 'italic',
   },
 });
