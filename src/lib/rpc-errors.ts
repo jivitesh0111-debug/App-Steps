@@ -10,6 +10,10 @@ const ERROR_MESSAGE_MAP: Record<string, string> = {
   PROJECT_NOT_OWNED: 'You do not have permission to log progress for this project.',
   PROJECT_NOT_ACTIVE: 'This project is not currently active. Resume the project to record daily logs.',
   LOG_DATE_INVALID: "Logs can only be submitted for today's date in the project's time zone.",
+  LOG_BEFORE_PROJECT_START:
+    'This challenge hasn’t started yet. Your first log opens on its start date.',
+  LOG_AFTER_CHALLENGE_END:
+    'This challenge has ended. Finish your project to see your summary.',
   INVALID_COMPLETION_SUMMARY: 'Please describe what you completed (at least 10 characters).',
   INVALID_BLOCKERS_LENGTH: 'Blockers must not exceed 1,000 characters.',
   INVALID_NEXT_STEP_LENGTH: 'Next step must not exceed 1,000 characters.',

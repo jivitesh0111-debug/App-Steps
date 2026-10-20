@@ -184,8 +184,8 @@ BEGIN
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
-  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status)
-  VALUES (v_a, 'Alice React Native App', 'Building mobile client', 15, 'America/New_York', 'active')
+  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
+  VALUES (v_a, 'Alice React Native App', 'Building mobile client', 15, 'America/New_York', 'active', v_today)
   RETURNING id INTO v_proj_a;
 
   v_res := public.save_daily_log(v_proj_a, v_today, 'Setup auth flows and navigation scaffolding', 'None', 'Build UI', 120);
@@ -209,8 +209,8 @@ BEGIN
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
-  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status)
-  VALUES (v_b, 'Bob Rust Backend', 'High performance API', 15, 'America/New_York', 'active')
+  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
+  VALUES (v_b, 'Bob Rust Backend', 'High performance API', 15, 'America/New_York', 'active', v_today)
   RETURNING id INTO v_proj_b;
 
   SELECT COUNT(*) INTO v_n FROM public.projects WHERE id = v_proj_a;

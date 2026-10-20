@@ -73,8 +73,8 @@ BEGIN
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
-  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status)
-  VALUES (v_owner, 'Owner 15 Day Project', 'Owner project for testing', 15, 'UTC', 'active')
+  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
+  VALUES (v_owner, 'Owner 15 Day Project', 'Owner project for testing', 15, 'UTC', 'active', v_today)
   RETURNING id INTO v_owner_proj;
 
   v_group_res := public.create_challenge_group(
@@ -381,8 +381,8 @@ BEGIN
   SET LOCAL ROLE authenticated;
 
   -- 6a: Create project succeeds
-  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status)
-  VALUES (v_github_user, 'Consented User Project', 'Active project for logging', 15, 'UTC', 'active')
+  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
+  VALUES (v_github_user, 'Consented User Project', 'Active project for logging', 15, 'UTC', 'active', v_today)
   RETURNING id INTO v_user_proj;
 
   IF v_user_proj IS NULL THEN
@@ -398,8 +398,8 @@ BEGIN
   PERFORM public.join_challenge_group(v_invite_token, v_user_proj);
 
   -- 6d: create_challenge_group succeeds with second project
-  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status)
-  VALUES (v_github_user, 'Second Project for New Group', 'Project to lead', 15, 'UTC', 'active')
+  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
+  VALUES (v_github_user, 'Second Project for New Group', 'Project to lead', 15, 'UTC', 'active', v_today)
   RETURNING id INTO v_user_proj_2;
 
   PERFORM public.create_challenge_group(
