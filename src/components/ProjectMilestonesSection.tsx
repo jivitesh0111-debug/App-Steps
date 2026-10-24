@@ -47,11 +47,19 @@ export function ProjectMilestonesSection({
   const isTerminal = projectStatus === 'abandoned' || projectStatus === 'completed';
   const completedCount = milestones.filter((m) => !!m.completed_at).length;
   const totalCount = milestones.length;
+  const remainingCount = totalCount - completedCount;
   const isAtLimit = totalCount >= 10;
   const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   const handleOpenAdd = () => {
-    if (isTerminal || isAtLimit) return;
+    if (isTerminal) return;
+    if (isAtLimit) {
+      Alert.alert(
+        'Milestone Limit',
+        'You have reached the maximum limit of 10 milestones for this project.'
+      );
+      return;
+    }
     setEditingMilestone(null);
     setTitle('');
     setDescription('');
@@ -186,7 +194,7 @@ export function ProjectMilestonesSection({
           <Text style={styles.sectionTitle}>Project Milestones</Text>
           <Text style={styles.progressSubtitle}>
             {totalCount > 0
-              ? `${completedCount} of ${totalCount} completed (${progressPct}%)`
+              ? `${completedCount} completed • ${remainingCount} remaining (${totalCount} total)`
               : 'Break challenge goals into 10 checkpoints'}
           </Text>
         </View>
@@ -195,7 +203,6 @@ export function ProjectMilestonesSection({
           <TouchableOpacity
             style={[styles.addBtn, isAtLimit && styles.addBtnDisabled]}
             onPress={handleOpenAdd}
-            disabled={isAtLimit}
             accessibilityRole="button"
             accessibilityLabel={
               isAtLimit ? 'Milestone limit reached (10 max)' : 'Add Milestone'
@@ -221,7 +228,7 @@ export function ProjectMilestonesSection({
       {isAtLimit && !isTerminal && (
         <View style={styles.limitNoticeBox}>
           <Text style={styles.limitNoticeText}>
-            Maximum 10 milestones limit reached for this project.
+            You have reached the maximum limit of 10 milestones for this project.
           </Text>
         </View>
       )}

@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {
   calculateStreaks,
   buildChallengeCalendarGrid,
+  buildChallengeMonthGrid,
+  getChallengeMonths,
+  calculateDaysLogged,
+  getProjectTodayDate,
 } from '../date-utils.ts';
 
 describe('Date Utils - Streak Calculation', () => {
@@ -256,3 +260,154 @@ describe('Date Utils - Calendar Grid Construction', () => {
     assert.strictEqual(grid[29].status, 'upcoming');
   });
 });
+
+describe('Date Utils - Month Grid Calendar Construction', () => {
+  it('builds a 7-column month grid with states: logged, missed, today, upcoming, outside', () => {
+    // Challenge runs Oct 10 to Oct 24 (15 days)
+    const startDate = '2026-10-10';
+    const durationDays = 15;
+    const todayDate = '2026-10-14';
+
+    const logs = [
+      { work_date: '2026-10-10', what_completed: 'Qualifying log Day 1 description' },
+      { work_date: '2026-10-11', what_completed: 'Qualifying log Day 2 description' },
+      // Oct 12 missed
+      { work_date: '2026-10-13', what_completed: 'Qualifying log Day 4 description' },
+      // Oct 14 is today (not logged yet)
+      // Oct 15..24 upcoming
+    ];
+
+    const monthView = buildChallengeMonthGrid(logs, startDate, durationDays, todayDate, 2026, 10);
+
+    assert.strictEqual(monthView.year, 2026);
+    assert.strictEqual(monthView.month, 10);
+    assert.strictEqual(monthView.monthLabel, 'October 2026');
+    assert.strictEqual(monthView.daysOfWeek.length, 7);
+
+    // Flatten cells
+    const allCells = monthView.weeks.flat();
+    assert.strictEqual(allCells.length % 7, 0, 'Grid must have complete 7-day rows');
+
+    // Oct 1..9 are in October but outside the challenge window [Oct 10, Oct 24]
+    const oct5 = allCells.find((c) => c.date === '2026-10-05');
+    assert.ok(oct5);
+    assert.strictEqual(oct5.status, 'outside');
+    assert.strictEqual(oct5.isInChallengeWindow, false);
+
+    // Padding day from Sep (e.g. Sep 30)
+    const sep30 = allCells.find((c) => c.date === '2026-09-30');
+    assert.ok(sep30);
+    assert.strictEqual(sep30.status, 'outside');
+    assert.strictEqual(sep30.isCurrentMonth, false);
+
+    // Oct 10 (Day 1): logged
+    const oct10 = allCells.find((c) => c.date === '2026-10-10');
+    assert.ok(oct10);
+    assert.strictEqual(oct10.status, 'logged');
+    assert.strictEqual(oct10.dayNumber, 1);
+    assert.ok(oct10.log);
+
+    // Oct 12 (Day 3): missed (neutral)
+    const oct12 = allCells.find((c) => c.date === '2026-10-12');
+    assert.ok(oct12);
+    assert.strictEqual(oct12.status, 'missed');
+    assert.strictEqual(oct12.dayNumber, 3);
+    assert.strictEqual(oct12.log, undefined);
+
+    // Oct 14 (Day 5, today): today
+    const oct14 = allCells.find((c) => c.date === '2026-10-14');
+    assert.ok(oct14);
+    assert.strictEqual(oct14.status, 'today');
+    assert.strictEqual(oct14.isToday, true);
+
+    // Oct 15 (Day 6): upcoming
+    const oct15 = allCells.find((c) => c.date === '2026-10-15');
+    assert.ok(oct15);
+    assert.strictEqual(oct15.status, 'upcoming');
+    assert.strictEqual(oct15.dayNumber, 6);
+
+    // Oct 25: in October but outside the 15-day window
+    const oct25 = allCells.find((c) => c.date === '2026-10-25');
+    assert.ok(oct25);
+    assert.strictEqual(oct25.status, 'outside');
+  });
+
+  it('correctly reports distinct challenge months across month boundaries', () => {
+    // 30-day challenge starting Oct 20 ends Nov 18
+    const months = getChallengeMonths('2026-10-20', 30);
+    assert.strictEqual(months.length, 2);
+    assert.strictEqual(months[0].label, 'October 2026');
+    assert.strictEqual(months[1].label, 'November 2026');
+
+    // 15-day challenge within single month
+    const singleMonth = getChallengeMonths('2026-10-01', 15);
+    assert.strictEqual(singleMonth.length, 1);
+    assert.strictEqual(singleMonth[0].label, 'October 2026');
+  });
+});
+
+describe('Date Utils - Timezones and Daylight Saving Time (DST)', () => {
+  it('correctly handles New York DST fall-back transition (Nov 1, 2026)', () => {
+    // In America/New_York on Nov 1, 2026 at 02:00 EDT clocks fall back to 01:00 EST
+    // 05:59:00 UTC is 01:59 EDT -> 2026-11-01
+    const t1 = new Date('2026-11-01T05:59:00.000Z');
+    assert.strictEqual(getProjectTodayDate('America/New_York', t1), '2026-11-01');
+
+    // 06:00:00 UTC is 01:00 EST -> 2026-11-01
+    const t2 = new Date('2026-11-01T06:00:00.000Z');
+    assert.strictEqual(getProjectTodayDate('America/New_York', t2), '2026-11-01');
+  });
+
+  it('correctly handles New York DST spring-forward transition (Mar 8, 2026)', () => {
+    // In America/New_York on Mar 8, 2026 at 02:00 EST clocks jump to 03:00 EDT
+    // 06:59:00 UTC is 01:59 EST -> 2026-03-08
+    const t1 = new Date('2026-03-08T06:59:00.000Z');
+    assert.strictEqual(getProjectTodayDate('America/New_York', t1), '2026-03-08');
+
+    // 07:00:00 UTC is 03:00 EDT -> 2026-03-08
+    const t2 = new Date('2026-03-08T07:00:00.000Z');
+    assert.strictEqual(getProjectTodayDate('America/New_York', t2), '2026-03-08');
+  });
+
+  it('evaluates project-local work dates consistently in Tokyo, New York, and Honolulu', () => {
+    // At instant 2026-10-24T14:30:00Z:
+    // Tokyo (UTC+9) is 23:30 on Oct 24
+    // New York (EDT, UTC-4) is 10:30 on Oct 24
+    // Honolulu (HST, UTC-10) is 04:30 on Oct 24
+    const instant = new Date('2026-10-24T14:30:00.000Z');
+    const tokyoToday = getProjectTodayDate('Asia/Tokyo', instant);
+    const nyToday = getProjectTodayDate('America/New_York', instant);
+    const honoluluToday = getProjectTodayDate('Pacific/Honolulu', instant);
+
+    assert.strictEqual(tokyoToday, '2026-10-24');
+    assert.strictEqual(nyToday, '2026-10-24');
+    assert.strictEqual(honoluluToday, '2026-10-24');
+
+    // 1 hour later (15:30 UTC):
+    // Tokyo becomes 00:30 on Oct 25 (next day!)
+    // New York is 11:30 on Oct 24
+    // Honolulu is 05:30 on Oct 24
+    const laterInstant = new Date('2026-10-24T15:30:00.000Z');
+    assert.strictEqual(getProjectTodayDate('Asia/Tokyo', laterInstant), '2026-10-25');
+    assert.strictEqual(getProjectTodayDate('America/New_York', laterInstant), '2026-10-24');
+    assert.strictEqual(getProjectTodayDate('Pacific/Honolulu', laterInstant), '2026-10-24');
+  });
+
+  it('ensures missing a day never reduces total days logged', () => {
+    const logs = [
+      { work_date: '2026-10-01', what_completed: 'Day 1 qualifying description' },
+      { work_date: '2026-10-02', what_completed: 'Day 2 qualifying description' },
+      // Oct 3 missed
+      { work_date: '2026-10-04', what_completed: 'Day 4 qualifying description' },
+    ];
+
+    const totalDays = calculateDaysLogged(logs, '2026-10-01', 15);
+    assert.strictEqual(totalDays, 3, 'Total days logged must remain 3 despite missed Oct 3');
+
+    // Missing day resets current streak to 0 (if neither today nor yesterday logged), but bestStreak remains 2
+    const streaks = calculateStreaks(logs, '2026-10-01', 15, '2026-10-06');
+    assert.strictEqual(streaks.currentStreak, 0);
+    assert.strictEqual(streaks.bestStreak, 2);
+  });
+});
+

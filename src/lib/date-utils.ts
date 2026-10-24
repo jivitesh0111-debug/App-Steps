@@ -228,6 +228,231 @@ export interface CalendarDayCell {
   };
 }
 
+export type MonthGridCellStatus = 'logged' | 'missed' | 'today' | 'upcoming' | 'outside';
+
+export interface MonthGridCell<T = unknown> {
+  date: string;
+  dayOfMonth: number;
+  dayNumber?: number;
+  isCurrentMonth: boolean;
+  isInChallengeWindow: boolean;
+  isToday: boolean;
+  status: MonthGridCellStatus;
+  log?: T;
+  accessibleLabel: string;
+}
+
+export interface ChallengeMonthView<T = unknown> {
+  year: number;
+  month: number;
+  monthLabel: string;
+  daysOfWeek: string[];
+  weeks: MonthGridCell<T>[][];
+}
+
+/**
+ * Returns the number of days in a given calendar month (1-indexed month: 1=Jan, 12=Dec).
+ */
+export function getDaysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/**
+ * Returns formatted month label e.g. "October 2026".
+ */
+export function getMonthLabel(year: number, month: number): string {
+  const d = new Date(Date.UTC(year, month - 1, 1));
+  return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+/**
+ * Returns distinct calendar months covered by the challenge window.
+ */
+export function getChallengeMonths(
+  startDate: string,
+  durationDays: number
+): { year: number; month: number; label: string }[] {
+  const endDate = calculateProjectEndDate(startDate, durationDays);
+  const startParts = parseDateParts(startDate);
+  const endParts = parseDateParts(endDate);
+
+  const months: { year: number; month: number; label: string }[] = [];
+  let y = startParts.year;
+  let m = startParts.month;
+
+  while (y < endParts.year || (y === endParts.year && m <= endParts.month)) {
+    months.push({
+      year: y,
+      month: m,
+      label: getMonthLabel(y, m),
+    });
+    m++;
+    if (m > 12) {
+      m = 1;
+      y++;
+    }
+  }
+
+  return months;
+}
+
+/**
+ * Builds a 7-column month grid calendar for the challenge window.
+ * Cell states: 'logged', 'missed' (neutral), 'today', 'upcoming', and 'outside' (outside the window).
+ */
+export function buildChallengeMonthGrid<
+  T extends {
+    id?: string;
+    work_date: string;
+    what_completed?: string | null;
+    blockers?: string | null;
+    next_step?: string | null;
+    minutes_spent?: number | null;
+    [key: string]: unknown;
+  },
+>(
+  logs: T[],
+  startDate: string,
+  durationDays: number,
+  todayDate: string,
+  targetYear?: number,
+  targetMonth?: number
+): ChallengeMonthView<T> {
+  const endDate = calculateProjectEndDate(startDate, durationDays);
+
+  let year: number;
+  let month: number;
+
+  if (targetYear !== undefined && targetMonth !== undefined) {
+    year = targetYear;
+    month = targetMonth;
+  } else {
+    // Default to the month containing todayDate if inside challenge window, else startDate or endDate
+    if (todayDate >= startDate && todayDate <= endDate) {
+      const p = parseDateParts(todayDate);
+      year = p.year;
+      month = p.month;
+    } else if (todayDate > endDate) {
+      const p = parseDateParts(endDate);
+      year = p.year;
+      month = p.month;
+    } else {
+      const p = parseDateParts(startDate);
+      year = p.year;
+      month = p.month;
+    }
+  }
+
+  const logMap = new Map<string, T>();
+  for (const log of logs) {
+    if (!log.work_date) continue;
+    if (log.what_completed !== undefined && log.what_completed !== null) {
+      if (log.what_completed.trim().length < 10) continue;
+    }
+    logMap.set(log.work_date, log);
+  }
+
+  const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const daysInCurrentMonth = getDaysInMonth(year, month);
+  const firstDayOfWeek = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+
+  const allCells: MonthGridCell<T>[] = [];
+
+  // Helper to format YYYY-MM-DD
+  const formatIso = (yNum: number, mNum: number, dNum: number) => {
+    const mm = String(mNum).padStart(2, '0');
+    const dd = String(dNum).padStart(2, '0');
+    return `${yNum}-${mm}-${dd}`;
+  };
+
+  // Helper to build a single cell
+  const createCell = (
+    cellYear: number,
+    cellMonth: number,
+    dayNum: number,
+    isCurMonth: boolean
+  ): MonthGridCell<T> => {
+    const dateStr = formatIso(cellYear, cellMonth, dayNum);
+    const inWindow = dateStr >= startDate && dateStr <= endDate;
+    const isToday = dateStr === todayDate;
+    const matchingLog = inWindow ? logMap.get(dateStr) : undefined;
+    const dayNumber = inWindow ? getDaysDifference(startDate, dateStr) + 1 : undefined;
+
+    let status: MonthGridCellStatus;
+    let accessibleLabel = '';
+
+    if (!inWindow) {
+      status = 'outside';
+      accessibleLabel = `${formatDisplayDate(dateStr)}, Outside challenge window`;
+    } else if (matchingLog) {
+      status = 'logged';
+      accessibleLabel = `${formatDisplayDate(dateStr)}, Day ${dayNumber}: Logged`;
+    } else if (isToday) {
+      status = 'today';
+      accessibleLabel = `${formatDisplayDate(dateStr)}, Day ${dayNumber}: Today (Not logged yet)`;
+    } else if (dateStr < todayDate) {
+      status = 'missed';
+      accessibleLabel = `${formatDisplayDate(dateStr)}, Day ${dayNumber}: Not logged`;
+    } else {
+      status = 'upcoming';
+      accessibleLabel = `${formatDisplayDate(dateStr)}, Day ${dayNumber}: Upcoming`;
+    }
+
+    return {
+      date: dateStr,
+      dayOfMonth: dayNum,
+      dayNumber,
+      isCurrentMonth: isCurMonth,
+      isInChallengeWindow: inWindow,
+      isToday,
+      status,
+      log: matchingLog,
+      accessibleLabel,
+    };
+  };
+
+  // 1. Padding days before first day of month
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const prevYear = month === 1 ? year - 1 : year;
+  const daysInPrevMonth = getDaysInMonth(prevYear, prevMonth);
+
+  for (let i = firstDayOfWeek - 1; i >= 0; i--) {
+    const prevDay = daysInPrevMonth - i;
+    allCells.push(createCell(prevYear, prevMonth, prevDay, false));
+  }
+
+  // 2. Days of current month
+  for (let d = 1; d <= daysInCurrentMonth; d++) {
+    allCells.push(createCell(year, month, d, true));
+  }
+
+  // 3. Trailing days to round out to complete 7-day weeks
+  const remainder = allCells.length % 7;
+  if (remainder !== 0) {
+    const trailingCount = 7 - remainder;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    const nextYear = month === 12 ? year + 1 : year;
+
+    for (let d = 1; d <= trailingCount; d++) {
+      allCells.push(createCell(nextYear, nextMonth, d, false));
+    }
+  }
+
+  // Chunk into 7-cell weeks
+  const weeks: MonthGridCell<T>[][] = [];
+  for (let i = 0; i < allCells.length; i += 7) {
+    weeks.push(allCells.slice(i, i + 7));
+  }
+
+  return {
+    year,
+    month,
+    monthLabel: getMonthLabel(year, month),
+    daysOfWeek,
+    weeks,
+  };
+}
+
 /**
  * Calculates current and best streaks for a project challenge.
  * - Considers only qualifying logs (`what_completed` trimmed length >= 10)

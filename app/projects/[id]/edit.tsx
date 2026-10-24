@@ -19,7 +19,11 @@ import {
   parseProjectDescription,
 } from '../../../src/features/projects';
 import { calculateProjectEndDate, formatDisplayDate } from '../../../src/lib/date-utils';
-import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
+import {
+  getFriendlyErrorMessage,
+  isOfflineOrNetworkError,
+  OFFLINE_ERROR_MESSAGE,
+} from '../../../src/lib/rpc-errors';
 import { Button, Input } from '../../../src/components/ui';
 import { theme } from '../../../src/theme';
 import { Project, ProjectCategory, ProjectStatus } from '../../../src/types';
@@ -63,13 +67,11 @@ export default function EditProjectScreen() {
     }
   };
 
-  useEffect(() => {
-    let ignore = false;
-
-    async function fetchProject() {
-      if (!id) return;
+  const fetchProject = async () => {
+    if (!id) return;
+    setIsLoading(true);
+    try {
       const { project: data, error } = await getProjectById(id);
-      if (ignore) return;
 
       if (error || !data) {
         setErrorMessage(getFriendlyErrorMessage(error || 'Project not found.'));
@@ -82,10 +84,45 @@ export default function EditProjectScreen() {
         setCustomCategory(parsed.customCategory || '');
         setStatus(data.status);
       }
+    } catch (err) {
+      setErrorMessage(getFriendlyErrorMessage(err));
+    } finally {
       setIsLoading(false);
     }
+  };
 
-    fetchProject();
+  useEffect(() => {
+    let ignore = false;
+
+    async function load() {
+      if (!id) return;
+      try {
+        const { project: data, error } = await getProjectById(id);
+        if (ignore) return;
+
+        if (error || !data) {
+          setErrorMessage(getFriendlyErrorMessage(error || 'Project not found.'));
+        } else {
+          const parsed = parseProjectDescription(data.category, data.description);
+          setProject(data);
+          setName(data.name);
+          setDescription(parsed.cleanDescription);
+          setCategory(data.category);
+          setCustomCategory(parsed.customCategory || '');
+          setStatus(data.status);
+        }
+      } catch (err) {
+        if (!ignore) {
+          setErrorMessage(getFriendlyErrorMessage(err));
+        }
+      } finally {
+        if (!ignore) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    load();
 
     return () => {
       ignore = true;
@@ -171,14 +208,68 @@ export default function EditProjectScreen() {
   }
 
   if (!project) {
+    const isOffline = isOfflineOrNetworkError(errorMessage);
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
-          <Text style={styles.errorBannerText}>{errorMessage || 'Project could not be found.'}</Text>
+          <Text style={styles.errorBannerText}>
+            {isOffline ? OFFLINE_ERROR_MESSAGE : errorMessage || 'Project could not be found.'}
+          </Text>
+          <Button
+            title="Retry"
+            onPress={fetchProject}
+            style={styles.retryBtn}
+          />
+          <TouchableOpacity
+            style={styles.backLink}
+            onPress={() => router.replace('/')}
+          >
+            <Text style={styles.backLinkText}>← Back to Dashboard</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (project.status === 'completed') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <Text style={styles.statusEmoji}>🏆</Text>
+          <Text style={styles.statusScreenTitle}>Challenge Completed</Text>
+          <Text style={styles.statusScreenDesc}>
+            This project has been completed and locked. Completed challenges cannot be edited.
+          </Text>
+          <Button
+            title="View Summary"
+            variant="primary"
+            onPress={() => router.replace(`/projects/${project.id}/summary`)}
+            style={styles.statusActionBtn}
+          />
+          <TouchableOpacity
+            style={styles.backLink}
+            onPress={() => router.replace(`/projects/${project.id}`)}
+          >
+            <Text style={styles.backLinkText}>← Back to Project Details</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (project.status === 'abandoned') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <Text style={styles.statusEmoji}>🛑</Text>
+          <Text style={styles.statusScreenTitle}>Challenge Abandoned</Text>
+          <Text style={styles.statusScreenDesc}>
+            This project was abandoned and is permanently locked. It cannot be edited.
+          </Text>
           <Button
             title="Back to Dashboard"
             onPress={() => router.replace('/')}
-            style={styles.backBtn}
+            style={styles.statusActionBtn}
           />
         </View>
       </SafeAreaView>
@@ -306,36 +397,18 @@ export default function EditProjectScreen() {
           {/* Status */}
           <View style={styles.fieldSection}>
             <Text style={styles.fieldLabel}>Project Status</Text>
-            {project.status === 'abandoned' ? (
-              <View style={styles.lockedAbandonNotice}>
-                <Text style={styles.lockedAbandonText}>
-                  🔒 This project is permanently abandoned. The status is locked and cannot be reopened, resumed, or reused.
-                </Text>
-              </View>
-            ) : null}
             <View style={styles.statusList}>
               {STATUSES.map((st) => {
                 const isSelected = status === st.value;
-                const isLocked = project.status === 'abandoned';
                 return (
                   <TouchableOpacity
                     key={st.value}
                     style={[
                       styles.statusOption,
                       isSelected && styles.statusOptionSelected,
-                      isLocked && st.value !== 'abandoned' && styles.statusOptionDisabled,
                     ]}
-                    onPress={() => {
-                      if (isLocked) {
-                        Alert.alert(
-                          'Project Abandoned',
-                          'This project was permanently abandoned and cannot be reopened.'
-                        );
-                        return;
-                      }
-                      setStatus(st.value);
-                    }}
-                    activeOpacity={isLocked ? 1 : 0.7}
+                    onPress={() => setStatus(st.value)}
+                    activeOpacity={0.7}
                   >
                     <View style={styles.statusOptionHeader}>
                       <View style={[styles.radioCircle, isSelected && styles.radioCircleSelected]}>
@@ -357,7 +430,7 @@ export default function EditProjectScreen() {
             </View>
 
             {/* Permanent Abandonment Warning Note when abandoned is selected */}
-            {status === 'abandoned' && project.status !== 'abandoned' ? (
+            {status === 'abandoned' ? (
               <View style={styles.abandonWarningBox}>
                 <Text style={styles.abandonWarningText}>
                   ⚠️ Warning: Abandoning a project is permanent. Once abandoned, this challenge is locked and cannot be reopened, resumed, or reused.
@@ -609,5 +682,40 @@ const styles = StyleSheet.create({
   },
   statusOptionDisabled: {
     opacity: 0.4,
+  },
+  statusEmoji: {
+    fontSize: 40,
+    marginBottom: theme.spacing.md,
+  },
+  statusScreenTitle: {
+    fontSize: theme.fontSize.xl,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+    textAlign: 'center',
+    marginBottom: theme.spacing.xs,
+  },
+  statusScreenDesc: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: theme.spacing.xl,
+    lineHeight: 20,
+    maxWidth: 320,
+  },
+  statusActionBtn: {
+    minWidth: 200,
+  },
+  retryBtn: {
+    minWidth: 160,
+    marginTop: theme.spacing.md,
+  },
+  backLink: {
+    marginTop: theme.spacing.lg,
+    paddingVertical: theme.spacing.xs,
+  },
+  backLinkText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semiBold,
   },
 });

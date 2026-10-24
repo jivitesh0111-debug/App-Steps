@@ -19,8 +19,16 @@ import {
   parseProjectDescription,
 } from '../../../src/features/projects';
 import { getSuggestionsForCategory } from '../../../src/lib/project-suggestions';
-import { getProjectTodayDate, formatDisplayDate } from '../../../src/lib/date-utils';
-import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
+import {
+  getProjectTodayDate,
+  formatDisplayDate,
+  calculateProjectEndDate,
+} from '../../../src/lib/date-utils';
+import {
+  getFriendlyErrorMessage,
+  isOfflineOrNetworkError,
+  OFFLINE_ERROR_MESSAGE,
+} from '../../../src/lib/rpc-errors';
 import { Button, Input } from '../../../src/components/ui';
 import { theme } from '../../../src/theme';
 import { Project, DailyLog } from '../../../src/types';
@@ -44,14 +52,12 @@ export default function DailyLogScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    let ignore = false;
+  const fetchData = async () => {
+    if (!id) return;
+    setIsLoading(true);
 
-    async function fetchData() {
-      if (!id) return;
-
+    try {
       const { project: proj, error: projErr } = await getProjectById(id);
-      if (ignore) return;
 
       if (projErr || !proj) {
         setErrorMessage(getFriendlyErrorMessage(projErr || 'Project not found.'));
@@ -66,7 +72,6 @@ export default function DailyLogScreen() {
         getTodayLog(proj.id, today),
         getProjectLogs(proj.id),
       ]);
-      if (ignore) return;
 
       setErrorMessage(null);
       if (todayRes.log) {
@@ -84,11 +89,65 @@ export default function DailyLogScreen() {
       if (historyRes.logs) {
         setHistoryLogs(historyRes.logs);
       }
-
+    } catch (err) {
+      setErrorMessage(getFriendlyErrorMessage(err));
+    } finally {
       setIsLoading(false);
     }
+  };
 
-    fetchData();
+  useEffect(() => {
+    let ignore = false;
+
+    async function load() {
+      if (!id) return;
+      try {
+        const { project: proj, error: projErr } = await getProjectById(id);
+        if (ignore) return;
+
+        if (projErr || !proj) {
+          setErrorMessage(getFriendlyErrorMessage(projErr || 'Project not found.'));
+          setIsLoading(false);
+          return;
+        }
+
+        setProject(proj);
+        const today = getProjectTodayDate(proj.timezone_name);
+
+        const [todayRes, historyRes] = await Promise.all([
+          getTodayLog(proj.id, today),
+          getProjectLogs(proj.id),
+        ]);
+        if (ignore) return;
+
+        setErrorMessage(null);
+        if (todayRes.log) {
+          setExistingLog(todayRes.log);
+          setWhatCompleted(todayRes.log.what_completed);
+          setBlockers(todayRes.log.blockers || '');
+          setNextStep(todayRes.log.next_step || '');
+          setMinutesSpent(
+            todayRes.log.minutes_spent !== null && todayRes.log.minutes_spent !== undefined
+              ? String(todayRes.log.minutes_spent)
+              : ''
+          );
+        }
+
+        if (historyRes.logs) {
+          setHistoryLogs(historyRes.logs);
+        }
+      } catch (err) {
+        if (!ignore) {
+          setErrorMessage(getFriendlyErrorMessage(err));
+        }
+      } finally {
+        if (!ignore) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    load();
 
     return () => {
       ignore = true;
@@ -179,21 +238,137 @@ export default function DailyLogScreen() {
   }
 
   if (!project) {
+    const isOffline = isOfflineOrNetworkError(errorMessage);
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
-          <Text style={styles.errorBannerText}>{errorMessage || 'Project could not be found.'}</Text>
+          <Text style={styles.errorBannerText}>
+            {isOffline ? OFFLINE_ERROR_MESSAGE : errorMessage || 'Project could not be found.'}
+          </Text>
           <Button
-            title="Back to Dashboard"
-            onPress={() => router.replace('/')}
-            style={styles.backBtn}
+            title="Retry"
+            onPress={fetchData}
+            style={styles.retryBtn}
           />
+          <TouchableOpacity
+            style={styles.backLink}
+            onPress={() => router.replace('/')}
+          >
+            <Text style={styles.backLinkText}>← Back to Dashboard</Text>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
   }
 
   const todayDate = getProjectTodayDate(project.timezone_name);
+  const endDate = calculateProjectEndDate(project.start_date, project.duration_days);
+
+  if (project.status === 'completed') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <Text style={styles.statusEmoji}>🏆</Text>
+          <Text style={styles.statusScreenTitle}>Challenge Completed</Text>
+          <Text style={styles.statusScreenDesc}>
+            This project has been completed! Daily logs can no longer be recorded or edited.
+          </Text>
+          <Button
+            title="View Challenge Summary"
+            variant="primary"
+            onPress={() => router.replace(`/projects/${project.id}/summary`)}
+            style={styles.statusActionBtn}
+          />
+          <TouchableOpacity
+            style={styles.backLink}
+            onPress={() => router.replace(`/projects/${project.id}`)}
+          >
+            <Text style={styles.backLinkText}>← Back to Project Details</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (project.status === 'abandoned') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <Text style={styles.statusEmoji}>🛑</Text>
+          <Text style={styles.statusScreenTitle}>Challenge Abandoned</Text>
+          <Text style={styles.statusScreenDesc}>
+            This project has been abandoned. Daily logs are no longer accepted.
+          </Text>
+          <Button
+            title="Back to Dashboard"
+            onPress={() => router.replace('/')}
+            style={styles.statusActionBtn}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (todayDate < project.start_date) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <Text style={styles.statusEmoji}>📅</Text>
+          <Text style={styles.statusScreenTitle}>
+            Starts on {formatDisplayDate(project.start_date)}
+          </Text>
+          <Text style={styles.statusScreenDesc}>
+            This challenge hasn&apos;t started yet. Daily logging will open on the project start date.
+          </Text>
+          <Button
+            title="Back to Project Details"
+            onPress={() => router.replace(`/projects/${project.id}`)}
+            style={styles.statusActionBtn}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (todayDate > endDate && project.status === 'active') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <Text style={styles.statusEmoji}>🏁</Text>
+          <Text style={styles.statusScreenTitle}>Challenge Window Ended</Text>
+          <Text style={styles.statusScreenDesc}>
+            Challenge ended. Finish your project to see your summary.
+          </Text>
+          <Button
+            title="Finish Project"
+            variant="primary"
+            onPress={() => router.replace(`/projects/${project.id}`)}
+            style={styles.statusActionBtn}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (project.status === 'paused') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <Text style={styles.statusEmoji}>⏸️</Text>
+          <Text style={styles.statusScreenTitle}>Project Paused</Text>
+          <Text style={styles.statusScreenDesc}>
+            Project is paused. Resume the project from the project details screen to record your daily log.
+          </Text>
+          <Button
+            title="Back to Project Details"
+            onPress={() => router.replace(`/projects/${project.id}`)}
+            style={styles.statusActionBtn}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   const trimmedLength = whatCompleted.trim().length;
   const parsedDesc = parseProjectDescription(project.category, project.description);
   const suggestions = getSuggestionsForCategory(project.category, parsedDesc.customCategory);
@@ -623,5 +798,40 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.medium,
     marginTop: 4,
     lineHeight: 16,
+  },
+  statusEmoji: {
+    fontSize: 40,
+    marginBottom: theme.spacing.md,
+  },
+  statusScreenTitle: {
+    fontSize: theme.fontSize.xl,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+    textAlign: 'center',
+    marginBottom: theme.spacing.xs,
+  },
+  statusScreenDesc: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: theme.spacing.xl,
+    lineHeight: 20,
+    maxWidth: 320,
+  },
+  statusActionBtn: {
+    minWidth: 200,
+  },
+  retryBtn: {
+    minWidth: 160,
+    marginTop: theme.spacing.md,
+  },
+  backLink: {
+    marginTop: theme.spacing.lg,
+    paddingVertical: theme.spacing.xs,
+  },
+  backLinkText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semiBold,
   },
 });

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
@@ -18,7 +18,6 @@ import {
   getProjectLogs,
   parseProjectDescription,
   completeProject,
-  ProjectCompletionSummary,
 } from '../../../src/features/projects';
 import { listMilestones } from '../../../src/features/milestones';
 import {
@@ -30,7 +29,7 @@ import {
   formatDisplayDate,
   calculateStreaks,
 } from '../../../src/lib/date-utils';
-import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
+import { getFriendlyErrorMessage, isOfflineOrNetworkError, OFFLINE_ERROR_MESSAGE } from '../../../src/lib/rpc-errors';
 import { Button } from '../../../src/components/ui';
 import {
   ProjectOutcomeBanner,
@@ -49,7 +48,6 @@ export default function ProjectDetailScreen() {
   const [project, setProject] = useState<Project | null>(null);
   const [logs, setLogs] = useState<DailyLog[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
-  const [completionSummary, setCompletionSummary] = useState<ProjectCompletionSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -57,26 +55,23 @@ export default function ProjectDetailScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [suggestionIndex, setSuggestionIndex] = useState(0);
 
-  const refreshMilestones = async () => {
+  const refreshMilestones = useCallback(async () => {
     if (!id) return;
     const res = await listMilestones(id);
     if (!res.error) {
       setMilestones(res.milestones);
     }
-  };
+  }, [id]);
 
-  useEffect(() => {
-    let ignore = false;
+  const fetchData = async () => {
+    if (!id) return;
 
-    async function fetchData() {
-      if (!id) return;
-
+    try {
       const [projRes, logsRes, milesRes] = await Promise.all([
         getProjectById(id),
         getProjectLogs(id),
         listMilestones(id),
       ]);
-      if (ignore) return;
 
       setErrorMessage(null);
       if (projRes.error || !projRes.project) {
@@ -96,12 +91,58 @@ export default function ProjectDetailScreen() {
       if (milesRes.milestones) {
         setMilestones(milesRes.milestones);
       }
-
+    } catch (err) {
+      setErrorMessage(getFriendlyErrorMessage(err));
+    } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
+  };
 
-    fetchData();
+  useEffect(() => {
+    let ignore = false;
+
+    async function load() {
+      if (!id) return;
+      try {
+        const [projRes, logsRes, milesRes] = await Promise.all([
+          getProjectById(id),
+          getProjectLogs(id),
+          listMilestones(id),
+        ]);
+        if (ignore) return;
+
+        setErrorMessage(null);
+        if (projRes.error || !projRes.project) {
+          setErrorMessage(getFriendlyErrorMessage(projRes.error || 'Project not found.'));
+        } else {
+          setProject(projRes.project);
+        }
+
+        if (logsRes.error) {
+          if (!projRes.error) {
+            setErrorMessage(getFriendlyErrorMessage(logsRes.error));
+          }
+        } else {
+          setLogs(logsRes.logs);
+        }
+
+        if (milesRes.milestones) {
+          setMilestones(milesRes.milestones);
+        }
+      } catch (err) {
+        if (!ignore) {
+          setErrorMessage(getFriendlyErrorMessage(err));
+        }
+      } finally {
+        if (!ignore) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    }
+
+    load();
 
     return () => {
       ignore = true;
@@ -109,29 +150,8 @@ export default function ProjectDetailScreen() {
   }, [id]);
 
   const onRefresh = async () => {
-    if (!id) return;
     setIsRefreshing(true);
-    const [projRes, logsRes, milesRes] = await Promise.all([
-      getProjectById(id),
-      getProjectLogs(id),
-      listMilestones(id),
-    ]);
-    if (projRes.error || !projRes.project) {
-      setErrorMessage(getFriendlyErrorMessage(projRes.error || 'Project not found.'));
-    } else {
-      setProject(projRes.project);
-    }
-    if (logsRes.error) {
-      if (!projRes.error) {
-        setErrorMessage(getFriendlyErrorMessage(logsRes.error));
-      }
-    } else {
-      setLogs(logsRes.logs);
-    }
-    if (milesRes.milestones) {
-      setMilestones(milesRes.milestones);
-    }
-    setIsRefreshing(false);
+    await fetchData();
   };
 
   const handleTogglePause = async () => {
@@ -155,12 +175,12 @@ export default function ProjectDetailScreen() {
     if (project.status === 'completed' || project.status === 'abandoned') return;
 
     Alert.alert(
-      'Finish & Complete Project',
-      'Are you ready to mark this challenge as completed? This will lock the project and generate your final completion celebration.',
+      'Finish Project',
+      'Are you sure you want to finish this project? Once completed, this challenge becomes read-only and your completion summary will be generated.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Complete Challenge',
+          text: 'Finish Project',
           style: 'default',
           onPress: async () => {
             setCompleteLoading(true);
@@ -168,20 +188,11 @@ export default function ProjectDetailScreen() {
             const { summary, error } = await completeProject(project.id);
             if (error || !summary) {
               setErrorMessage(getFriendlyErrorMessage(error));
+              setCompleteLoading(false);
             } else {
-              setCompletionSummary(summary);
-              setProject((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      status: 'completed',
-                      completed_at: summary.completed_at,
-                    }
-                  : null
-              );
-              await refreshMilestones();
+              setCompleteLoading(false);
+              router.push(`/projects/${project.id}/summary`);
             }
-            setCompleteLoading(false);
           },
         },
       ]
@@ -199,15 +210,27 @@ export default function ProjectDetailScreen() {
   }
 
   if (!project) {
+    const isOffline = isOfflineOrNetworkError(errorMessage);
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
-          <Text style={styles.errorText}>{errorMessage || 'Project could not be found.'}</Text>
+          {isOffline ? <Text style={styles.offlineIcon}>📡</Text> : null}
+          <Text style={styles.errorText}>
+            {isOffline ? OFFLINE_ERROR_MESSAGE : errorMessage || 'Project could not be found.'}
+          </Text>
           <Button
-            title="Back to Dashboard"
-            onPress={() => router.replace('/')}
+            title="Retry"
+            onPress={fetchData}
             style={styles.retryButton}
           />
+          <TouchableOpacity
+            onPress={() => router.replace('/')}
+            style={styles.backLink}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Dashboard"
+          >
+            <Text style={styles.backLinkText}>← Back to Dashboard</Text>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
@@ -233,8 +256,7 @@ export default function ProjectDetailScreen() {
   const completedMilestonesCount = milestones.filter((m) => !!m.completed_at).length;
 
   const outcomeSummary =
-    completionSummary ||
-    (project.status === 'completed'
+    project.status === 'completed'
       ? {
           days_logged: daysLogged,
           duration_days: project.duration_days,
@@ -242,7 +264,7 @@ export default function ProjectDetailScreen() {
           total_milestones: milestones.length,
           completed_at: project.completed_at || undefined,
         }
-      : null);
+      : null;
 
   const handleNextTip = () => {
     if (suggestions.length === 0) return;
@@ -408,6 +430,20 @@ export default function ProjectDetailScreen() {
           <View style={styles.streaksContainer}>
             <View style={styles.streakCol}>
               <View style={styles.streakIconWrap}>
+                <Text style={styles.streakEmoji}>📅</Text>
+              </View>
+              <View style={styles.streakTextWrap}>
+                <Text style={styles.streakLabel}>Total Days</Text>
+                <Text style={styles.streakValue}>
+                  {daysLogged}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.streakDivider} />
+
+            <View style={styles.streakCol}>
+              <View style={styles.streakIconWrap}>
                 <Text style={styles.streakEmoji}>🔥</Text>
               </View>
               <View style={styles.streakTextWrap}>
@@ -474,7 +510,45 @@ export default function ProjectDetailScreen() {
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Today&apos;s Log ({todayDate})</Text>
 
-          {todayLog ? (
+          {project.status === 'completed' ? (
+            <View style={styles.completedNoticeBox}>
+              <Text style={styles.completedNoticeEmoji}>🏆</Text>
+              <View style={styles.completedNoticeTextWrap}>
+                <Text style={styles.completedNoticeTitle}>Challenge Completed</Text>
+                <Text style={styles.completedNoticeText}>
+                  This challenge is completed. View your final summary and achievements below.
+                </Text>
+              </View>
+              <Button
+                title="View Summary"
+                variant="primary"
+                onPress={() => router.push(`/projects/${project.id}/summary`)}
+                style={styles.summaryBtnSmall}
+              />
+            </View>
+          ) : todayDate < project.start_date ? (
+            <View style={styles.upcomingNoticeBox}>
+              <Text style={styles.upcomingNoticeText}>
+                Starts on {formatDisplayDate(project.start_date)}
+              </Text>
+              <Text style={styles.upcomingNoticeSubtext}>
+                Daily logging will open on the project start date.
+              </Text>
+            </View>
+          ) : todayDate > endDate && project.status === 'active' ? (
+            <View style={styles.endedNoticeBox}>
+              <Text style={styles.endedNoticeText}>
+                Challenge ended. Finish your project to see your summary.
+              </Text>
+              <Button
+                title="Finish Project"
+                variant="primary"
+                onPress={handleFinishProject}
+                isLoading={completeLoading}
+                style={styles.logButton}
+              />
+            </View>
+          ) : todayLog ? (
             <View style={styles.todayLoggedBox}>
               <View style={styles.todayLoggedHeader}>
                 <Text style={styles.todayCheckIcon}>✓</Text>
@@ -535,11 +609,19 @@ export default function ProjectDetailScreen() {
               </Text>
             </View>
           ) : project.status === 'completed' ? (
-            <View style={styles.completedNoticeBox}>
-              <Text style={styles.completedNoticeEmoji}>🏆</Text>
-              <Text style={styles.completedNoticeText}>
-                This challenge is completed! Your final progress and achievements are recorded.
-              </Text>
+            <View style={styles.completedControlBox}>
+              <View style={styles.completedNoticeRow}>
+                <Text style={styles.completedNoticeEmoji}>🏆</Text>
+                <Text style={styles.completedControlText}>
+                  This challenge is completed! Your final progress and achievements are recorded.
+                </Text>
+              </View>
+              <Button
+                title="View Summary"
+                variant="primary"
+                onPress={() => router.push(`/projects/${project.id}/summary`)}
+                style={styles.viewSummaryBtn}
+              />
             </View>
           ) : (
             <View style={styles.lifecycleControlsWrapper}>
@@ -573,7 +655,7 @@ export default function ProjectDetailScreen() {
               </View>
 
               <Button
-                title="Finish & Complete Project"
+                title="Finish Project"
                 variant="primary"
                 onPress={handleFinishProject}
                 isLoading={completeLoading}
@@ -1161,5 +1243,82 @@ const styles = StyleSheet.create({
   },
   completedNoticeEmoji: {
     fontSize: 22,
+  },
+  completedNoticeTextWrap: {
+    flex: 1,
+  },
+  completedNoticeTitle: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.successText,
+    marginBottom: 2,
+  },
+  summaryBtnSmall: {
+    marginTop: 0,
+    minWidth: 120,
+  },
+  upcomingNoticeBox: {
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+  },
+  upcomingNoticeText: {
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+  },
+  upcomingNoticeSubtext: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.textSecondary,
+    marginTop: 4,
+  },
+  endedNoticeBox: {
+    backgroundColor: theme.colors.primarySubtle,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.primaryLight,
+  },
+  endedNoticeText: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.semiBold,
+    color: theme.colors.primaryHover,
+    marginBottom: theme.spacing.sm,
+  },
+  completedControlBox: {
+    backgroundColor: theme.colors.surfaceSecondary,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+  },
+  completedNoticeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    marginBottom: theme.spacing.md,
+  },
+  completedControlText: {
+    flex: 1,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.textSecondary,
+  },
+  viewSummaryBtn: {
+    marginTop: theme.spacing.xs,
+  },
+  offlineIcon: {
+    fontSize: 36,
+    marginBottom: theme.spacing.md,
+  },
+  backLink: {
+    marginTop: theme.spacing.md,
+    paddingVertical: theme.spacing.xs,
+  },
+  backLinkText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semiBold,
   },
 });

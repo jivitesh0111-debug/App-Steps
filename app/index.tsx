@@ -22,7 +22,11 @@ import {
   formatDisplayDate,
   calculateStreaks,
 } from '../src/lib/date-utils';
-import { getFriendlyErrorMessage } from '../src/lib/rpc-errors';
+import {
+  getFriendlyErrorMessage,
+  isOfflineOrNetworkError,
+  OFFLINE_ERROR_MESSAGE,
+} from '../src/lib/rpc-errors';
 import { Button } from '../src/components/ui';
 import { theme } from '../src/theme';
 import { Project, DailyLog } from '../src/types';
@@ -150,13 +154,38 @@ export default function DashboardScreen() {
   const profileTimezone = profile?.timezone_name || 'UTC';
 
   const activeProjects = projectsWithStats.filter((p) => p.status === 'active');
-  const otherProjects = projectsWithStats.filter((p) => p.status !== 'active');
+  const completedProjects = projectsWithStats.filter((p) => p.status === 'completed');
+  const otherProjects = projectsWithStats.filter(
+    (p) => p.status === 'paused' || p.status === 'abandoned'
+  );
 
   if (isLoading) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={theme.colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (projectsWithStats.length === 0 && errorMessage) {
+    const isOffline = isOfflineOrNetworkError(errorMessage);
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.centerContainer}>
+          <Text style={styles.offlineEmoji}>📡</Text>
+          <Text style={styles.offlineTitle}>
+            {isOffline ? 'Connection Issue' : 'Unable to Load Challenges'}
+          </Text>
+          <Text style={styles.offlineText}>
+            {isOffline ? OFFLINE_ERROR_MESSAGE : errorMessage}
+          </Text>
+          <Button
+            title="Retry"
+            onPress={onRefresh}
+            style={styles.retryBtnLarge}
+          />
         </View>
       </SafeAreaView>
     );
@@ -214,7 +243,9 @@ export default function DashboardScreen() {
         {/* Error Banner */}
         {errorMessage ? (
           <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerText}>{errorMessage}</Text>
+            <Text style={styles.errorBannerText}>
+              {isOfflineOrNetworkError(errorMessage) ? OFFLINE_ERROR_MESSAGE : errorMessage}
+            </Text>
             <TouchableOpacity onPress={onRefresh} style={styles.retryLink}>
               <Text style={styles.retryLinkText}>Retry</Text>
             </TouchableOpacity>
@@ -255,7 +286,7 @@ export default function DashboardScreen() {
                 onPress={() => router.push(`/projects/${project.id}`)}
                 activeOpacity={0.8}
               >
-                {/* Meta Row */}
+                {/* Meta Row: Category, Current Streak, Best Streak */}
                 <View style={styles.cardMetaRow}>
                   <View style={styles.metaLeftGroup}>
                     <View style={styles.categoryBadge}>
@@ -266,6 +297,11 @@ export default function DashboardScreen() {
                     <View style={styles.streakBadge}>
                       <Text style={styles.streakBadgeText}>
                         🔥 {project.currentStreak}d streak
+                      </Text>
+                    </View>
+                    <View style={styles.bestStreakBadge}>
+                      <Text style={styles.bestStreakBadgeText}>
+                        🏆 {project.bestStreak}d best
                       </Text>
                     </View>
                   </View>
@@ -320,9 +356,27 @@ export default function DashboardScreen() {
                 ) : null}
               </TouchableOpacity>
 
-              {/* Quick Log Action */}
+              {/* Quick Log Action or Challenge Window Status */}
               <View style={styles.cardActionsRow}>
-                {project.isLoggedToday ? (
+                {project.dayInfo.isUpcoming ? (
+                  <View style={styles.cardWindowNotice}>
+                    <Text style={styles.cardWindowNoticeText}>
+                      Starts on {formatDisplayDate(project.start_date)}
+                    </Text>
+                  </View>
+                ) : project.dayInfo.isCompleted ? (
+                  <View style={styles.cardWindowNoticeEnded}>
+                    <Text style={styles.cardWindowNoticeEndedText}>
+                      Challenge ended. Finish your project to see your summary.
+                    </Text>
+                    <Button
+                      title="Finish Project"
+                      variant="primary"
+                      onPress={() => router.push(`/projects/${project.id}`)}
+                      style={styles.cardActionBtn}
+                    />
+                  </View>
+                ) : project.isLoggedToday ? (
                   <View style={styles.loggedTodayContainer}>
                     <Text style={styles.loggedTodayBadge}>✓ Logged today</Text>
                     <Button
@@ -345,7 +399,80 @@ export default function DashboardScreen() {
           ))
         )}
 
-        {/* Other Projects Section (Paused, Completed, Abandoned) */}
+        {/* Dedicated Completed Challenges Section */}
+        {completedProjects.length > 0 ? (
+          <View style={styles.completedSection}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionHeading}>
+                Completed ({completedProjects.length})
+              </Text>
+            </View>
+            {completedProjects.map((project) => (
+              <View key={project.id} style={styles.completedProjectCard}>
+                <TouchableOpacity
+                  onPress={() => router.push(`/projects/${project.id}/summary`)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.cardMetaRow}>
+                    <View style={styles.metaLeftGroup}>
+                      <View style={styles.completedBadgePill}>
+                        <Text style={styles.completedBadgePillText}>🏆 COMPLETED</Text>
+                      </View>
+                      <View style={styles.categoryBadge}>
+                        <Text style={styles.categoryText}>
+                          {project.displayCategory.toUpperCase()}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.durationBadge}>
+                      {project.duration_days}-Day Sprint
+                    </Text>
+                  </View>
+
+                  <Text style={styles.cardTitle}>{project.name}</Text>
+                  {project.cleanDescription ? (
+                    <Text style={styles.cardDesc} numberOfLines={2}>
+                      {project.cleanDescription}
+                    </Text>
+                  ) : null}
+
+                  {/* All 3 Streak Metrics */}
+                  <View style={styles.completedStatsRow}>
+                    <View style={styles.completedStatItem}>
+                      <Text style={styles.completedStatLabel}>TOTAL DAYS</Text>
+                      <Text style={styles.completedStatValue}>
+                        {project.daysLogged} of {project.duration_days}
+                      </Text>
+                    </View>
+                    <View style={styles.completedStatItem}>
+                      <Text style={styles.completedStatLabel}>CURRENT STREAK</Text>
+                      <Text style={styles.completedStatValue}>
+                        🔥 {project.currentStreak}d
+                      </Text>
+                    </View>
+                    <View style={styles.completedStatItem}>
+                      <Text style={styles.completedStatLabel}>BEST STREAK</Text>
+                      <Text style={styles.completedStatValue}>
+                        🏆 {project.bestStreak}d
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+
+                <View style={styles.completedActionsRow}>
+                  <Button
+                    title="View Summary"
+                    variant="outline"
+                    onPress={() => router.push(`/projects/${project.id}/summary`)}
+                    style={styles.cardActionBtnFull}
+                  />
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {/* Other Projects Section (Paused, Abandoned) */}
         {otherProjects.length > 0 ? (
           <View style={styles.otherProjectsSection}>
             <Text style={styles.subHeading}>Other Projects ({otherProjects.length})</Text>
@@ -363,8 +490,6 @@ export default function DashboardScreen() {
                       styles.otherStatusBadge,
                       project.status === 'paused'
                         ? styles.pausedBadge
-                        : project.status === 'completed'
-                        ? styles.completedBadge
                         : styles.abandonedBadge,
                     ]}
                   >
@@ -850,5 +975,115 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: theme.colors.textSecondary,
     fontWeight: theme.fontWeight.bold,
+  },
+  bestStreakBadge: {
+    backgroundColor: '#fef3c7',
+    borderColor: '#fde68a',
+    borderWidth: 1,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  bestStreakBadgeText: {
+    fontSize: theme.fontSize.xs,
+    color: '#d97706',
+    fontWeight: theme.fontWeight.bold,
+  },
+  cardWindowNotice: {
+    backgroundColor: theme.colors.surfaceMuted,
+    paddingVertical: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.md,
+    borderRadius: theme.borderRadius.md,
+    alignItems: 'center',
+  },
+  cardWindowNoticeText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.semiBold,
+  },
+  cardWindowNoticeEnded: {
+    backgroundColor: theme.colors.primarySubtle,
+    padding: theme.spacing.sm,
+    borderRadius: theme.borderRadius.md,
+    gap: theme.spacing.xs,
+  },
+  cardWindowNoticeEndedText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.primaryHover,
+    fontWeight: theme.fontWeight.semiBold,
+    marginBottom: 4,
+  },
+  completedSection: {
+    marginTop: theme.spacing.xl,
+  },
+  completedProjectCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.borderRadius.xl,
+    padding: theme.spacing.lg,
+    marginBottom: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  completedBadgePill: {
+    backgroundColor: theme.colors.primarySubtle,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  completedBadgePillText: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.primary,
+  },
+  completedStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: theme.colors.surfaceSecondary,
+    padding: theme.spacing.sm,
+    borderRadius: theme.borderRadius.md,
+    marginVertical: theme.spacing.sm,
+  },
+  completedStatItem: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  completedStatLabel: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.textMuted,
+    marginBottom: 2,
+  },
+  completedStatValue: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+  },
+  completedActionsRow: {
+    marginTop: theme.spacing.xs,
+  },
+  offlineEmoji: {
+    fontSize: 36,
+    marginBottom: theme.spacing.sm,
+  },
+  offlineTitle: {
+    fontSize: theme.fontSize.lg,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+    marginBottom: theme.spacing.xs,
+  },
+  offlineText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: theme.spacing.lg,
+    lineHeight: 20,
+  },
+  retryBtnLarge: {
+    minWidth: 160,
   },
 });

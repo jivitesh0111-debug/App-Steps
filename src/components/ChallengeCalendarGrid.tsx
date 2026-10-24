@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -11,9 +11,11 @@ import {
 import { theme } from '../theme';
 import { DailyLog } from '../types';
 import {
-  buildChallengeCalendarGrid,
-  CalendarDayCell,
+  buildChallengeMonthGrid,
+  getChallengeMonths,
+  MonthGridCell,
   formatDisplayDate,
+  calculateProjectEndDate,
 } from '../lib/date-utils';
 
 export interface ChallengeCalendarGridProps {
@@ -30,13 +32,61 @@ export function ChallengeCalendarGrid({
   durationDays,
   todayDate,
 }: ChallengeCalendarGridProps) {
-  const [selectedCell, setSelectedCell] = useState<CalendarDayCell | null>(null);
+  const [selectedCell, setSelectedCell] = useState<MonthGridCell<DailyLog> | null>(null);
 
-  const cells = buildChallengeCalendarGrid(logs, startDate, durationDays, todayDate);
+  const availableMonths = useMemo(
+    () => getChallengeMonths(startDate, durationDays),
+    [startDate, durationDays]
+  );
 
-  const loggedCount = cells.filter((c) => c.status === 'logged').length;
+  // Default to the month containing todayDate if in window, else default to first month
+  const initialMonthIndex = useMemo(() => {
+    const endDate = calculateProjectEndDate(startDate, durationDays);
+    const targetDate =
+      todayDate >= startDate && todayDate <= endDate
+        ? todayDate
+        : todayDate > endDate
+        ? endDate
+        : startDate;
+    const [yStr, mStr] = targetDate.split('-');
+    const y = parseInt(yStr, 10);
+    const m = parseInt(mStr, 10);
+    const idx = availableMonths.findIndex((item) => item.year === y && item.month === m);
+    return idx >= 0 ? idx : 0;
+  }, [availableMonths, startDate, durationDays, todayDate]);
 
-  const handleCellPress = (cell: CalendarDayCell) => {
+  const [currentMonthIndex, setCurrentMonthIndex] = useState(initialMonthIndex);
+
+  const activeMonthInfo = availableMonths[currentMonthIndex] || availableMonths[0];
+
+  const monthView = useMemo(
+    () =>
+      buildChallengeMonthGrid<DailyLog>(
+        logs,
+        startDate,
+        durationDays,
+        todayDate,
+        activeMonthInfo?.year,
+        activeMonthInfo?.month
+      ),
+    [logs, startDate, durationDays, todayDate, activeMonthInfo]
+  );
+
+  const loggedCount = useMemo(() => {
+    const qualifyingDates = new Set<string>();
+    const endDate = calculateProjectEndDate(startDate, durationDays);
+    for (const log of logs) {
+      if (!log.work_date) continue;
+      if (log.work_date >= startDate && log.work_date <= endDate) {
+        if ((log.what_completed?.trim().length ?? 0) >= 10) {
+          qualifyingDates.add(log.work_date);
+        }
+      }
+    }
+    return qualifyingDates.size;
+  }, [logs, startDate, durationDays]);
+
+  const handleCellPress = (cell: MonthGridCell<DailyLog>) => {
     if (cell.status === 'logged' && cell.log) {
       setSelectedCell(cell);
     }
@@ -46,84 +96,161 @@ export function ChallengeCalendarGrid({
     setSelectedCell(null);
   };
 
+  const handlePrevMonth = () => {
+    if (currentMonthIndex > 0) {
+      setCurrentMonthIndex((prev) => prev - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (currentMonthIndex < availableMonths.length - 1) {
+      setCurrentMonthIndex((prev) => prev + 1);
+    }
+  };
+
   return (
     <View style={styles.container}>
-      {/* Grid Header & Summary */}
+      {/* Grid Header & Progress */}
       <View style={styles.headerRow}>
         <View>
           <Text style={styles.headerTitle}>Challenge Calendar</Text>
           <Text style={styles.headerSubtitle}>
-            {loggedCount} of {durationDays} days completed
+            {loggedCount} of {durationDays} days logged
           </Text>
         </View>
 
-        {/* Legend */}
-        <View style={styles.legendRow}>
-          <View style={styles.legendItem}>
-            <View style={[styles.legendDot, styles.legendLogged]} />
-            <Text style={styles.legendText}>Logged</Text>
+        {/* Month Switcher if challenge spans multiple calendar months */}
+        {availableMonths.length > 1 ? (
+          <View style={styles.monthNavRow}>
+            <TouchableOpacity
+              onPress={handlePrevMonth}
+              disabled={currentMonthIndex === 0}
+              style={[
+                styles.monthNavBtn,
+                currentMonthIndex === 0 && styles.monthNavBtnDisabled,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Previous month"
+            >
+              <Text style={styles.monthNavArrow}>‹</Text>
+            </TouchableOpacity>
+
+            <Text style={styles.monthLabelText}>{monthView.monthLabel}</Text>
+
+            <TouchableOpacity
+              onPress={handleNextMonth}
+              disabled={currentMonthIndex === availableMonths.length - 1}
+              style={[
+                styles.monthNavBtn,
+                currentMonthIndex === availableMonths.length - 1 &&
+                  styles.monthNavBtnDisabled,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Next month"
+            >
+              <Text style={styles.monthNavArrow}>›</Text>
+            </TouchableOpacity>
           </View>
-          <View style={styles.legendItem}>
-            <View style={[styles.legendDot, styles.legendToday]} />
-            <Text style={styles.legendText}>Today</Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View style={[styles.legendDot, styles.legendMissed]} />
-            <Text style={styles.legendText}>Missed</Text>
-          </View>
+        ) : (
+          <Text style={styles.singleMonthLabelText}>{monthView.monthLabel}</Text>
+        )}
+      </View>
+
+      {/* Neutral Legend (No punishing/red colors) */}
+      <View style={styles.legendContainer}>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, styles.legendLogged]} />
+          <Text style={styles.legendText}>Logged</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, styles.legendToday]} />
+          <Text style={styles.legendText}>Today</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, styles.legendMissed]} />
+          <Text style={styles.legendText}>Missed</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, styles.legendUpcoming]} />
+          <Text style={styles.legendText}>Upcoming</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, styles.legendOutside]} />
+          <Text style={styles.legendText}>Outside</Text>
         </View>
       </View>
 
-      {/* 5-Columns Grid */}
-      <View style={styles.gridContainer}>
-        {cells.map((cell) => {
-          const isLogged = cell.status === 'logged';
-          const isTodayPending = cell.status === 'today_pending';
-          const isMissed = cell.status === 'missed';
+      {/* 7-Column Days of Week Header */}
+      <View style={styles.daysOfWeekRow}>
+        {monthView.daysOfWeek.map((dayName, idx) => (
+          <View key={idx} style={styles.dayOfWeekCol}>
+            <Text style={styles.dayOfWeekText}>{dayName.slice(0, 1)}</Text>
+          </View>
+        ))}
+      </View>
 
-          return (
-            <TouchableOpacity
-              key={cell.dayNumber}
-              onPress={() => handleCellPress(cell)}
-              disabled={!isLogged}
-              activeOpacity={isLogged ? 0.7 : 1}
-              style={[
-                styles.dayCell,
-                isLogged && styles.cellLogged,
-                isTodayPending && styles.cellTodayPending,
-                isMissed && styles.cellMissed,
-                cell.status === 'upcoming' && styles.cellUpcoming,
-              ]}
-              accessibilityRole={isLogged ? 'button' : 'text'}
-              accessibilityLabel={`Day ${cell.dayNumber}, ${formatDisplayDate(cell.date)}, status: ${cell.status}`}
-              accessibilityHint={isLogged ? 'Double tap to view log details' : undefined}
-            >
-              <Text
-                style={[
-                  styles.dayNumberText,
-                  isLogged && styles.textLogged,
-                  isTodayPending && styles.textTodayPending,
-                  isMissed && styles.textMissed,
-                  cell.status === 'upcoming' && styles.textUpcoming,
-                ]}
-              >
-                {cell.dayNumber}
-              </Text>
+      {/* Month Weeks Grid */}
+      <View style={styles.weeksContainer}>
+        {monthView.weeks.map((week, weekIdx) => (
+          <View key={weekIdx} style={styles.weekRow}>
+            {week.map((cell) => {
+              const isLogged = cell.status === 'logged';
+              const isToday = cell.status === 'today' || cell.isToday;
+              const isMissed = cell.status === 'missed';
+              const isUpcoming = cell.status === 'upcoming';
+              const isOutside = cell.status === 'outside';
 
-              <View style={styles.indicatorContainer}>
-                {isLogged ? (
-                  <Text style={styles.checkmarkIcon}>✓</Text>
-                ) : isTodayPending ? (
-                  <View style={styles.todayIndicatorDot} />
-                ) : isMissed ? (
-                  <Text style={styles.missedIcon}>✕</Text>
-                ) : (
-                  <Text style={styles.upcomingDot}>·</Text>
-                )}
-              </View>
-            </TouchableOpacity>
-          );
-        })}
+              return (
+                <TouchableOpacity
+                  key={cell.date}
+                  onPress={() => handleCellPress(cell)}
+                  disabled={!isLogged}
+                  activeOpacity={isLogged ? 0.7 : 1}
+                  style={[
+                    styles.dayCell,
+                    isLogged && styles.cellLogged,
+                    isToday && styles.cellToday,
+                    isMissed && styles.cellMissed,
+                    isUpcoming && styles.cellUpcoming,
+                    isOutside && styles.cellOutside,
+                  ]}
+                  accessibilityRole={isLogged ? 'button' : 'text'}
+                  accessibilityLabel={cell.accessibleLabel}
+                  accessibilityHint={
+                    isLogged ? 'Double tap to view log details' : undefined
+                  }
+                >
+                  <Text
+                    style={[
+                      styles.dayNumberText,
+                      isLogged && styles.textLogged,
+                      isToday && styles.textToday,
+                      isMissed && styles.textMissed,
+                      isUpcoming && styles.textUpcoming,
+                      isOutside && styles.textOutside,
+                    ]}
+                  >
+                    {cell.dayOfMonth}
+                  </Text>
+
+                  {/* Indicator Icon / Subscript */}
+                  <View style={styles.cellSubscriptWrap}>
+                    {isLogged ? (
+                      <Text style={styles.checkmarkIcon}>✓</Text>
+                    ) : isToday ? (
+                      <View style={styles.todayIndicatorDot} />
+                    ) : isMissed ? (
+                      // Neutral subtle dot for missed days (never red or punishing)
+                      <View style={styles.missedNeutralDot} />
+                    ) : isUpcoming ? (
+                      <Text style={styles.upcomingDot}>·</Text>
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        ))}
       </View>
 
       {/* Day Log Detail Modal */}
@@ -237,8 +364,8 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: theme.spacing.md,
+    alignItems: 'center',
+    marginBottom: theme.spacing.sm,
   },
   headerTitle: {
     fontSize: theme.fontSize.lg,
@@ -250,10 +377,46 @@ const styles = StyleSheet.create({
     color: theme.colors.textSecondary,
     marginTop: 2,
   },
-  legendRow: {
+  monthNavRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.sm,
+    gap: 6,
+  },
+  monthNavBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surfaceMuted,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  monthNavBtnDisabled: {
+    opacity: 0.35,
+  },
+  monthNavArrow: {
+    fontSize: 16,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+    lineHeight: 18,
+  },
+  monthLabelText: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+  },
+  singleMonthLabelText: {
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.semiBold,
+    color: theme.colors.textSecondary,
+  },
+  legendContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: theme.spacing.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSubtle,
+    marginBottom: theme.spacing.sm,
   },
   legendItem: {
     flexDirection: 'row',
@@ -261,8 +424,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   legendDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: theme.borderRadius.full,
   },
   legendLogged: {
@@ -272,88 +435,122 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.primary,
   },
   legendMissed: {
-    backgroundColor: theme.colors.error,
+    backgroundColor: theme.colors.textMuted,
+  },
+  legendUpcoming: {
+    backgroundColor: theme.colors.border,
+  },
+  legendOutside: {
+    backgroundColor: theme.colors.surfaceMuted,
   },
   legendText: {
+    fontSize: 10,
+    color: theme.colors.textMuted,
+    fontWeight: theme.fontWeight.medium,
+  },
+  daysOfWeekRow: {
+    flexDirection: 'row',
+    marginBottom: 6,
+  },
+  dayOfWeekCol: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  dayOfWeekText: {
     fontSize: 11,
+    fontWeight: theme.fontWeight.bold,
     color: theme.colors.textMuted,
   },
-  gridContainer: {
+  weeksContainer: {
+    gap: 6,
+  },
+  weekRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    justifyContent: 'flex-start',
+    gap: 6,
   },
   dayCell: {
-    width: '18%', // 5 columns with gap
+    flex: 1,
     aspectRatio: 1,
     borderRadius: theme.borderRadius.md,
-    borderWidth: 1.5,
+    borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 2,
+    backgroundColor: theme.colors.surface,
   },
   cellLogged: {
     backgroundColor: theme.colors.successBg,
     borderColor: theme.colors.successBorder,
   },
-  cellTodayPending: {
+  cellToday: {
     backgroundColor: theme.colors.primarySubtle,
     borderColor: theme.colors.primary,
     borderWidth: 2,
   },
+  // Neutral missed styling (no red, non-punishing)
   cellMissed: {
     backgroundColor: theme.colors.surfaceMuted,
     borderColor: theme.colors.borderSubtle,
-    opacity: 0.7,
   },
   cellUpcoming: {
     backgroundColor: theme.colors.surfaceSecondary,
     borderColor: theme.colors.borderSubtle,
-    opacity: 0.5,
+  },
+  cellOutside: {
+    backgroundColor: 'transparent',
+    borderColor: 'transparent',
+    opacity: 0.25,
   },
   dayNumberText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
+    fontSize: 12,
+    fontWeight: theme.fontWeight.semiBold,
+    color: theme.colors.text,
   },
   textLogged: {
     color: theme.colors.successText,
+    fontWeight: theme.fontWeight.bold,
   },
-  textTodayPending: {
+  textToday: {
     color: theme.colors.primary,
+    fontWeight: theme.fontWeight.bold,
   },
   textMissed: {
-    color: theme.colors.textMuted,
+    color: theme.colors.textSecondary,
   },
   textUpcoming: {
     color: theme.colors.textMuted,
   },
-  indicatorContainer: {
-    height: 14,
+  textOutside: {
+    color: theme.colors.textMuted,
+  },
+  cellSubscriptWrap: {
+    height: 10,
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 1,
   },
   checkmarkIcon: {
-    fontSize: 11,
+    fontSize: 9,
     fontWeight: theme.fontWeight.extraBold,
     color: theme.colors.successText,
   },
   todayIndicatorDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
     backgroundColor: theme.colors.primary,
   },
-  missedIcon: {
-    fontSize: 9,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.errorText,
+  // Neutral subtle dot for missed days (slate/neutral)
+  missedNeutralDot: {
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: theme.colors.textMuted,
   },
   upcomingDot: {
-    fontSize: 14,
+    fontSize: 10,
     color: theme.colors.textMuted,
-    lineHeight: 14,
+    lineHeight: 10,
   },
   modalOverlay: {
     flex: 1,
@@ -457,15 +654,15 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   blockersTextBox: {
-    backgroundColor: theme.colors.errorBg,
-    borderColor: theme.colors.errorBorder,
+    backgroundColor: theme.colors.surfaceMuted,
+    borderColor: theme.colors.borderSubtle,
     borderWidth: 1,
     borderRadius: theme.borderRadius.md,
     padding: theme.spacing.md,
   },
   blockersText: {
     fontSize: theme.fontSize.sm,
-    color: theme.colors.errorText,
+    color: theme.colors.textSecondary,
     lineHeight: 18,
   },
   nextStepTextBox: {

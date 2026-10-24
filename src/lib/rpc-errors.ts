@@ -32,6 +32,7 @@ const ERROR_MESSAGE_MAP: Record<string, string> = {
   CANNOT_UPDATE_ABANDONED_PROJECT_MILESTONE: 'Cannot modify milestones on an abandoned project.',
   CANNOT_COMPLETE_ABANDONED_PROJECT: 'An abandoned project cannot be marked as completed.',
   CANNOT_CHANGE_TERMINAL_PROJECT_STATUS: 'This project has reached a final status and cannot be reopened.',
+  INVALID_PROJECT_STATUS_TRANSITION: 'This project status transition is not permitted.',
   MILESTONE_NOT_FOUND: 'The requested milestone could not be found.',
   NOT_MILESTONE_OWNER: 'You do not have permission to modify this milestone.',
   PROJECT_NOT_FOUND: 'The requested project could not be found.',
@@ -43,11 +44,39 @@ const ERROR_MESSAGE_MAP: Record<string, string> = {
   INVALID_TIMEZONE: 'Please select a valid timezone.',
 };
 
+export const OFFLINE_ERROR_MESSAGE = 'You appear to be offline. Check your connection and try again.';
+
+export function isOfflineOrNetworkError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && 'onLine' in navigator && navigator.onLine === false) {
+    return true;
+  }
+  if (!error) return false;
+  const msg =
+    typeof error === 'string'
+      ? error.toLowerCase()
+      : typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message: unknown }).message).toLowerCase()
+      : '';
+  return (
+    msg.includes('failed to fetch') ||
+    msg.includes('network request failed') ||
+    msg.includes('network connection') ||
+    msg.includes('network error') ||
+    msg.includes('you appear to be offline') ||
+    msg.includes('aborterror')
+  );
+}
+
 export function getFriendlyErrorMessage(
   error: unknown,
   fallback: string = 'An unexpected error occurred. Please try again.'
 ): string {
   if (!error) return fallback;
+
+  // Check offline / network status first
+  if (isOfflineOrNetworkError(error)) {
+    return OFFLINE_ERROR_MESSAGE;
+  }
 
   let message = '';
   let code = '';
@@ -75,14 +104,6 @@ export function getFriendlyErrorMessage(
       return ERROR_MESSAGE_MAP.TERMS_NOT_ACCEPTED;
     }
     return 'Permission denied. You cannot modify restricted project attributes or another user’s data.';
-  }
-
-  // Network / fetch errors
-  if (
-    message.toLowerCase().includes('failed to fetch') ||
-    message.toLowerCase().includes('network request failed')
-  ) {
-    return 'Network connection issue. Please check your internet connection and try again.';
   }
 
   // Clean raw database error prefix if present
