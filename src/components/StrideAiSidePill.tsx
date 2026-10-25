@@ -384,7 +384,7 @@ const styles = StyleSheet.create({
   floatingPill: {
     position: 'absolute',
     right: 16,
-    zIndex: 99,
+    zIndex: 999,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: theme.colors.primary,
@@ -395,7 +395,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.22,
     shadowRadius: 6,
-    elevation: 6,
+    elevation: 10,
   },
   floatingPillText: {
     fontSize: theme.fontSize.sm,

@@ -15,6 +15,7 @@ import { theme } from '../theme';
 import { Milestone, ProjectStatus } from '../types';
 import { formatDisplayDate } from '../lib/date-utils';
 import { getFriendlyErrorMessage } from '../lib/rpc-errors';
+import { DatePickerField } from './DatePickerField';
 import {
   createMilestone,
   updateMilestone,
@@ -28,6 +29,7 @@ export interface ProjectMilestonesSectionProps {
   milestones: Milestone[];
   startDate?: string;
   endDate?: string;
+  timezone?: string;
   onMilestonesChange: () => void | Promise<void>;
 }
 
@@ -37,6 +39,7 @@ export function ProjectMilestonesSection({
   milestones,
   startDate,
   endDate,
+  timezone,
   onMilestonesChange,
 }: ProjectMilestonesSectionProps) {
   const [modalVisible, setModalVisible] = useState(false);
@@ -44,6 +47,7 @@ export function ProjectMilestonesSection({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [dueDateError, setDueDateError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -68,6 +72,7 @@ export function ProjectMilestonesSection({
     setTitle('');
     setDescription('');
     setDueDate('');
+    setDueDateError(null);
     setModalError(null);
     setModalVisible(true);
   };
@@ -78,6 +83,7 @@ export function ProjectMilestonesSection({
     setTitle(m.title);
     setDescription(m.description || '');
     setDueDate(m.due_date || '');
+    setDueDateError(null);
     setModalError(null);
     setModalVisible(true);
   };
@@ -86,10 +92,14 @@ export function ProjectMilestonesSection({
     if (isSubmitting) return;
     setModalVisible(false);
     setEditingMilestone(null);
+    setDueDateError(null);
     setModalError(null);
   };
 
   const handleSave = async () => {
+    setDueDateError(null);
+    setModalError(null);
+
     const trimmedTitle = title.trim();
     if (!trimmedTitle || trimmedTitle.length > 100) {
       setModalError('Milestone title must be between 1 and 100 characters.');
@@ -104,23 +114,24 @@ export function ProjectMilestonesSection({
 
     const trimmedDueDate = dueDate.trim();
     if (!trimmedDueDate) {
-      setModalError('Target due date is required (YYYY-MM-DD).');
+      setDueDateError('Target due date is required.');
       return;
     }
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmedDueDate)) {
-      setModalError('Due date must be in YYYY-MM-DD format (e.g. 2026-10-25).');
+      setDueDateError('Due date must be in YYYY-MM-DD format (e.g. 2026-10-25).');
       return;
     }
 
     if (startDate && endDate && (trimmedDueDate < startDate || trimmedDueDate > endDate)) {
-      setModalError(
-        `Due date must be within the project challenge window (${startDate} to ${endDate}).`
+      setDueDateError(
+        `Due date must be within project challenge window (${startDate} to ${endDate}).`
       );
       return;
     }
 
     setIsSubmitting(true);
+    setDueDateError(null);
     setModalError(null);
 
     try {
@@ -450,18 +461,26 @@ export function ProjectMilestonesSection({
               </View>
 
               {/* Due Date Field */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Target Due Date *</Text>
-                <TextInput
-                  style={styles.textInput}
-                  value={dueDate}
-                  onChangeText={setDueDate}
-                  placeholder="YYYY-MM-DD (e.g. 2026-10-25)"
-                  placeholderTextColor={theme.colors.textMuted}
-                  maxLength={10}
-                  editable={!isSubmitting}
-                />
-              </View>
+              <DatePickerField
+                label="Target Due Date"
+                required
+                value={dueDate}
+                onChange={(date) => {
+                  setDueDate(date);
+                  setDueDateError(null);
+                  setModalError(null);
+                }}
+                minDate={startDate}
+                maxDate={endDate}
+                timezone={timezone}
+                error={dueDateError}
+                disabled={isSubmitting}
+                helperText={
+                  startDate && endDate
+                    ? `Within challenge window (${formatDisplayDate(startDate)} – ${formatDisplayDate(endDate)})`
+                    : undefined
+                }
+              />
 
               {/* Modal Buttons */}
               <View style={styles.modalButtonsRow}>

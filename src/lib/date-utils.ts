@@ -587,3 +587,182 @@ export function buildChallengeCalendarGrid<
 
   return cells;
 }
+
+// ============================================================================
+// DatePicker pure helpers & types
+// ============================================================================
+
+export interface DatePickerDayCell {
+  date: string; // YYYY-MM-DD
+  dayOfMonth: number;
+  year: number;
+  month: number;
+  isCurrentMonth: boolean;
+  isToday: boolean;
+  isSelected: boolean;
+  isAvailable: boolean;
+  isDisabled: boolean;
+  accessibleLabel: string;
+}
+
+export interface DatePickerMonthView {
+  year: number;
+  month: number;
+  monthLabel: string;
+  daysOfWeek: string[];
+  weeks: DatePickerDayCell[][];
+}
+
+/**
+ * Formats 'YYYY-MM-DD' into an accessible string, e.g. 'November 4, 2026'.
+ */
+export function formatAccessibleDate(dateStr: string): string {
+  try {
+    const { year, month, day } = parseDateParts(dateStr);
+    const d = new Date(Date.UTC(year, month - 1, day));
+    return d.toLocaleDateString('en-US', {
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  } catch {
+    return dateStr;
+  }
+}
+
+/**
+ * Checks whether a 'YYYY-MM-DD' date string falls within [minDate, maxDate] inclusive.
+ */
+export function isDateInRange(date: string, minDate?: string, maxDate?: string): boolean {
+  if (minDate && date < minDate) return false;
+  if (maxDate && date > maxDate) return false;
+  return true;
+}
+
+/**
+ * Determines whether month navigation can proceed in the given direction
+ * without moving entirely outside [minDate, maxDate].
+ */
+export function canNavigateMonth(
+  year: number,
+  month: number,
+  direction: 'prev' | 'next',
+  minDate?: string,
+  maxDate?: string
+): boolean {
+  if (direction === 'prev') {
+    if (!minDate) return true;
+    const prevYear = month === 1 ? year - 1 : year;
+    const prevMonth = month === 1 ? 12 : month - 1;
+    const daysInPrev = getDaysInMonth(prevYear, prevMonth);
+    const lastDay = `${prevYear}-${String(prevMonth).padStart(2, '0')}-${String(daysInPrev).padStart(2, '0')}`;
+    return lastDay >= minDate;
+  } else {
+    if (!maxDate) return true;
+    const nextYear = month === 12 ? year + 1 : year;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    const firstDay = `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`;
+    return firstDay <= maxDate;
+  }
+}
+
+/**
+ * Builds a 7-column month grid tailored for DatePickerField modal calendar.
+ * - Computes complete 7-day rows with padding days for leading/trailing slots.
+ * - Evaluates isAvailable, isSelected, isToday, isDisabled, and accessibleLabel for each cell.
+ */
+export function buildDatePickerMonthGrid(
+  year: number,
+  month: number,
+  selectedDate?: string,
+  minDate?: string,
+  maxDate?: string,
+  todayDate?: string
+): DatePickerMonthView {
+  const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const daysInCurrentMonth = getDaysInMonth(year, month);
+  const firstDayOfWeek = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+
+  const allCells: DatePickerDayCell[] = [];
+
+  const formatIso = (y: number, m: number, d: number) => {
+    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  };
+
+  const createCell = (
+    cYear: number,
+    cMonth: number,
+    cDay: number,
+    isCurMonth: boolean
+  ): DatePickerDayCell => {
+    const dateStr = formatIso(cYear, cMonth, cDay);
+    const inRange = isDateInRange(dateStr, minDate, maxDate);
+    const isAvailable = isCurMonth && inRange;
+    const isToday = dateStr === todayDate;
+    const isSelected = dateStr === selectedDate;
+    const isDisabled = !isAvailable;
+
+    const readableDate = formatAccessibleDate(dateStr);
+    let accessibleLabel: string;
+    if (isSelected) {
+      accessibleLabel = `${readableDate}, selected, ${isAvailable ? 'available' : 'unavailable'}`;
+    } else {
+      accessibleLabel = `${readableDate}, ${isAvailable ? 'available' : 'unavailable'}`;
+    }
+
+    return {
+      date: dateStr,
+      dayOfMonth: cDay,
+      year: cYear,
+      month: cMonth,
+      isCurrentMonth: isCurMonth,
+      isToday,
+      isSelected,
+      isAvailable,
+      isDisabled,
+      accessibleLabel,
+    };
+  };
+
+  // 1. Padding days before first day of month
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const prevYear = month === 1 ? year - 1 : year;
+  const daysInPrevMonth = getDaysInMonth(prevYear, prevMonth);
+
+  for (let i = firstDayOfWeek - 1; i >= 0; i--) {
+    const prevDay = daysInPrevMonth - i;
+    allCells.push(createCell(prevYear, prevMonth, prevDay, false));
+  }
+
+  // 2. Days of current month
+  for (let d = 1; d <= daysInCurrentMonth; d++) {
+    allCells.push(createCell(year, month, d, true));
+  }
+
+  // 3. Trailing days to complete 7-day rows
+  const remainder = allCells.length % 7;
+  if (remainder !== 0) {
+    const trailingCount = 7 - remainder;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    const nextYear = month === 12 ? year + 1 : year;
+
+    for (let d = 1; d <= trailingCount; d++) {
+      allCells.push(createCell(nextYear, nextMonth, d, false));
+    }
+  }
+
+  // Chunk into 7-cell weeks
+  const weeks: DatePickerDayCell[][] = [];
+  for (let i = 0; i < allCells.length; i += 7) {
+    weeks.push(allCells.slice(i, i + 7));
+  }
+
+  return {
+    year,
+    month,
+    monthLabel: getMonthLabel(year, month),
+    daysOfWeek,
+    weeks,
+  };
+}

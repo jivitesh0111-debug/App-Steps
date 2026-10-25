@@ -608,6 +608,7 @@ export default function ProjectDetailScreen() {
           milestones={milestones}
           startDate={project.start_date}
           endDate={endDate}
+          timezone={project.timezone_name}
           onMilestonesChange={refreshMilestones}
         />
 
@@ -762,8 +763,10 @@ export default function ProjectDetailScreen() {
         </View>
       </ScrollView>
 
-      {/* Floating Side-Docked Stride AI Pill */}
-      <StrideAiSidePill category={parsedDesc.displayCategory} projectName={project.name} />
+      {/* Floating Stride AI Pill for active and paused projects */}
+      {project.status === 'active' || project.status === 'paused' ? (
+        <StrideAiSidePill category={parsedDesc.displayCategory} projectName={project.name} />
+      ) : null}
     </SafeAreaView>
   );
 }

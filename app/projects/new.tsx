@@ -12,9 +12,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/features/auth';
 import { createProject, formatProjectDescription } from '../../src/features/projects';
-import { getProjectTodayDate } from '../../src/lib/date-utils';
+import { getProjectTodayDate, addDays, formatDisplayDate } from '../../src/lib/date-utils';
 import { getFriendlyErrorMessage } from '../../src/lib/rpc-errors';
 import { Button, Input } from '../../src/components/ui';
+import { DatePickerField } from '../../src/components';
 import { theme } from '../../src/theme';
 import { ProjectCategory } from '../../src/types';
 
@@ -34,6 +35,7 @@ export default function CreateProjectScreen() {
 
   const timezoneName = profile?.timezone_name || 'UTC';
   const todayDate = getProjectTodayDate(timezoneName);
+  const maxStartDate = addDays(todayDate, 365);
 
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -78,7 +80,7 @@ export default function CreateProjectScreen() {
   const handleStartDateChange = (text: string) => {
     setStartDate(text);
     if (startDateError) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(text) && text >= todayDate) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text) && text >= todayDate && text <= maxStartDate) {
         setStartDateError(null);
       }
     }
@@ -142,6 +144,14 @@ export default function CreateProjectScreen() {
     // Start date cannot be in the past
     if (startDate < todayDate) {
       const err = 'Project start date cannot be in the past.';
+      setStartDateError(err);
+      scrollToField('startDate');
+      return;
+    }
+
+    // Start date cannot exceed 365 days in the future
+    if (startDate > maxStartDate) {
+      const err = 'Project start date cannot be more than 365 days in the future.';
       setStartDateError(err);
       scrollToField('startDate');
       return;
@@ -367,13 +377,20 @@ export default function CreateProjectScreen() {
               fieldPositions.current['startDate'] = e.nativeEvent.layout.y;
             }}
           >
-            <Input
-              label="Start Date (YYYY-MM-DD)"
+            <DatePickerField
+              label="Start Date"
+              required
               value={startDate}
-              onChangeText={handleStartDateChange}
-              placeholder="YYYY-MM-DD"
-              helperText={startDateError ? undefined : `Today is ${todayDate} in ${timezoneName}`}
+              onChange={handleStartDateChange}
+              minDate={todayDate}
+              maxDate={maxStartDate}
+              timezone={timezoneName}
               error={startDateError}
+              helperText={
+                startDateError
+                  ? undefined
+                  : `Starts between today (${formatDisplayDate(todayDate)}) and ${formatDisplayDate(maxStartDate)}`
+              }
             />
           </View>
 

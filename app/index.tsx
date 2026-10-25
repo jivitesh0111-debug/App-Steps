@@ -28,6 +28,7 @@ import {
   OFFLINE_ERROR_MESSAGE,
 } from '../src/lib/rpc-errors';
 import { Button } from '../src/components/ui';
+import { StrideAiSidePill } from '../src/components';
 import { theme } from '../src/theme';
 import { Project, DailyLog } from '../src/types';
 
@@ -596,6 +597,12 @@ export default function DashboardScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      {/* Floating Stride AI Preview Pill */}
+      <StrideAiSidePill
+        category={activeProjects[0]?.displayCategory}
+        projectName={activeProjects[0]?.name}
+      />
     </SafeAreaView>
   );
 }
@@ -613,7 +620,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.xxxl + 24,
+    paddingBottom: 110,
   },
   headerRow: {
     flexDirection: 'row',

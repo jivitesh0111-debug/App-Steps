@@ -7,6 +7,10 @@ import {
   getChallengeMonths,
   calculateDaysLogged,
   getProjectTodayDate,
+  buildDatePickerMonthGrid,
+  isDateInRange,
+  canNavigateMonth,
+  formatAccessibleDate,
 } from '../date-utils.ts';
 
 describe('Date Utils - Streak Calculation', () => {
@@ -408,6 +412,132 @@ describe('Date Utils - Timezones and Daylight Saving Time (DST)', () => {
     const streaks = calculateStreaks(logs, '2026-10-01', 15, '2026-10-06');
     assert.strictEqual(streaks.currentStreak, 0);
     assert.strictEqual(streaks.bestStreak, 2);
+  });
+});
+
+describe('Date Utils - DatePicker Month Grid & Range Logic', () => {
+  it('constructs a 7-column month grid with correct dimensions and padding', () => {
+    // November 2026: Nov 1 is Sunday (index 0). 30 days total.
+    // 30 days starting on Sunday fills 4 full weeks + 2 days = 5 weeks (35 cells).
+    const view = buildDatePickerMonthGrid(2026, 11, '2026-11-04', '2026-11-01', '2026-11-30');
+    assert.strictEqual(view.year, 2026);
+    assert.strictEqual(view.month, 11);
+    assert.strictEqual(view.monthLabel, 'November 2026');
+    assert.strictEqual(view.daysOfWeek.length, 7);
+    assert.ok(view.weeks.length >= 4 && view.weeks.length <= 6);
+
+    for (const week of view.weeks) {
+      assert.strictEqual(week.length, 7, 'Every week row must have exactly 7 cells');
+    }
+
+    // Flatten cells
+    const allCells = view.weeks.flat();
+    const currentMonthCells = allCells.filter((c) => c.isCurrentMonth);
+    assert.strictEqual(currentMonthCells.length, 30, 'November must have exactly 30 current month cells');
+
+    // Nov 4 should be marked selected
+    const nov4 = currentMonthCells.find((c) => c.date === '2026-11-04');
+    assert.ok(nov4);
+    assert.strictEqual(nov4.isSelected, true);
+    assert.strictEqual(nov4.isAvailable, true);
+    assert.strictEqual(nov4.isDisabled, false);
+    assert.strictEqual(nov4.accessibleLabel, 'November 4, 2026, selected, available');
+  });
+
+  it('greys out and disables days outside minDate and maxDate', () => {
+    // Challenge window: 2026-10-10 to 2026-10-24
+    const minDate = '2026-10-10';
+    const maxDate = '2026-10-24';
+    const view = buildDatePickerMonthGrid(2026, 10, '2026-10-15', minDate, maxDate);
+
+    const octDays = view.weeks.flat().filter((c) => c.isCurrentMonth);
+
+    // Day 1 to 9 must be disabled (< minDate)
+    for (let d = 1; d <= 9; d++) {
+      const cell = octDays.find((c) => c.dayOfMonth === d);
+      assert.ok(cell, `Cell for day ${d} must exist`);
+      assert.strictEqual(cell.isAvailable, false, `Day ${d} must be unavailable`);
+      assert.strictEqual(cell.isDisabled, true, `Day ${d} must be disabled`);
+      assert.ok(
+        cell.accessibleLabel.endsWith('unavailable'),
+        `Accessible label for day ${d} must indicate unavailable: ${cell.accessibleLabel}`
+      );
+    }
+
+    // Day 10 to 24 must be available
+    for (let d = 10; d <= 24; d++) {
+      const cell = octDays.find((c) => c.dayOfMonth === d);
+      assert.ok(cell, `Cell for day ${d} must exist`);
+      assert.strictEqual(cell.isAvailable, true, `Day ${d} must be available`);
+      assert.strictEqual(cell.isDisabled, false, `Day ${d} must not be disabled`);
+      assert.ok(
+        cell.accessibleLabel.endsWith('available'),
+        `Accessible label for day ${d} must indicate available`
+      );
+    }
+
+    // Day 25 to 31 must be disabled (> maxDate)
+    for (let d = 25; d <= 31; d++) {
+      const cell = octDays.find((c) => c.dayOfMonth === d);
+      assert.ok(cell, `Cell for day ${d} must exist`);
+      assert.strictEqual(cell.isAvailable, false, `Day ${d} must be unavailable`);
+      assert.strictEqual(cell.isDisabled, true, `Day ${d} must be disabled`);
+      assert.ok(
+        cell.accessibleLabel.endsWith('unavailable'),
+        `Accessible label for day ${d} must indicate unavailable`
+      );
+    }
+  });
+
+  it('correctly handles leap year February (29 days) and non-leap February (28 days)', () => {
+    const leapView = buildDatePickerMonthGrid(2024, 2);
+    const leapCurrentDays = leapView.weeks.flat().filter((c) => c.isCurrentMonth);
+    assert.strictEqual(leapCurrentDays.length, 29, 'Feb 2024 (leap year) must have 29 days');
+
+    const nonLeapView = buildDatePickerMonthGrid(2025, 2);
+    const nonLeapCurrentDays = nonLeapView.weeks.flat().filter((c) => c.isCurrentMonth);
+    assert.strictEqual(nonLeapCurrentDays.length, 28, 'Feb 2025 (non-leap year) must have 28 days');
+  });
+
+  it('evaluates isDateInRange pure helper correctly', () => {
+    assert.strictEqual(isDateInRange('2026-10-15', '2026-10-10', '2026-10-20'), true);
+    assert.strictEqual(isDateInRange('2026-10-10', '2026-10-10', '2026-10-20'), true);
+    assert.strictEqual(isDateInRange('2026-10-20', '2026-10-10', '2026-10-20'), true);
+    assert.strictEqual(isDateInRange('2026-10-09', '2026-10-10', '2026-10-20'), false);
+    assert.strictEqual(isDateInRange('2026-10-21', '2026-10-10', '2026-10-20'), false);
+    assert.strictEqual(isDateInRange('2026-10-15', '2026-10-10', undefined), true);
+    assert.strictEqual(isDateInRange('2026-10-09', '2026-10-10', undefined), false);
+    assert.strictEqual(isDateInRange('2026-10-15', undefined, '2026-10-20'), true);
+    assert.strictEqual(isDateInRange('2026-10-25', undefined, '2026-10-20'), false);
+  });
+
+  it('determines month navigation boundaries via canNavigateMonth', () => {
+    // If minDate is 2026-10-15, navigating back from October (to Sept) should be blocked because Sept 30 < 2026-10-15
+    assert.strictEqual(canNavigateMonth(2026, 10, 'prev', '2026-10-15'), false);
+    // If minDate is 2026-09-15, navigating back to Sept is allowed because Sept 30 >= 2026-09-15
+    assert.strictEqual(canNavigateMonth(2026, 10, 'prev', '2026-09-15'), true);
+
+    // If maxDate is 2026-10-25, navigating forward from October (to Nov) should be blocked because Nov 1 > 2026-10-25
+    assert.strictEqual(canNavigateMonth(2026, 10, 'next', undefined, '2026-10-25'), false);
+    // If maxDate is 2026-11-15, navigating forward to Nov is allowed because Nov 1 <= 2026-11-15
+    assert.strictEqual(canNavigateMonth(2026, 10, 'next', undefined, '2026-11-15'), true);
+  });
+
+  it('formats accessible date labels correctly', () => {
+    assert.strictEqual(formatAccessibleDate('2026-11-04'), 'November 4, 2026');
+    assert.strictEqual(formatAccessibleDate('2026-01-01'), 'January 1, 2026');
+  });
+
+  it('marks isToday accurately based on provided todayDate', () => {
+    const today = '2026-10-25';
+    const view = buildDatePickerMonthGrid(2026, 10, undefined, undefined, undefined, today);
+    const oct25 = view.weeks.flat().find((c) => c.date === '2026-10-25');
+    assert.ok(oct25);
+    assert.strictEqual(oct25.isToday, true);
+
+    const oct24 = view.weeks.flat().find((c) => c.date === '2026-10-24');
+    assert.ok(oct24);
+    assert.strictEqual(oct24.isToday, false);
   });
 });
 
