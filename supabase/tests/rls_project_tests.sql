@@ -6,7 +6,7 @@
 --
 -- Tests:
 -- 0. Static checks: table privileges, column-level update grants, function security.
--- 1. Forged completed_at denied on milestones (insert & update); valid set_milestone_completed works.
+-- 1. Forged completed_at denied on milestones (insert & update); valid set_milestone_completed works; milestone due date validation.
 -- 2. Project integrity: forged completed_at on insert/update denied; bad timezone/dates/description denied.
 -- 3. Illegal status transitions denied; terminal status locked; allowed transitions succeed.
 -- 4. Challenge window bounds in save_daily_log and complete_project (LOG_BEFORE_PROJECT_START, LOG_AFTER_CHALLENGE_END, boundary days, summary counting).
@@ -14,6 +14,7 @@
 -- 6. Cross-user isolation with admin state verification: Bob cannot alter, complete, or delete Alice's records.
 -- 7. Milestones limit (max 10) enforced; achievements awarded idempotently.
 -- 8. Mandatory consent gate applies to all project and milestone operations.
+-- 9. Achievement award rules: empty project finishes with no badge; direct status update awards nothing; qualifying log awards first_project_completed once and idempotently.
 -- =====================================================================
 
 BEGIN;
@@ -23,14 +24,19 @@ DECLARE
   v_alice UUID := gen_random_uuid();
   v_bob UUID := gen_random_uuid();
   v_eve UUID := gen_random_uuid();
+  v_carol UUID := gen_random_uuid();
   v_today DATE := (now() AT TIME ZONE 'UTC')::DATE;
   v_proj_alice UUID;
   v_proj_bob UUID;
   v_proj_temp UUID;
   v_proj_limit UUID;
   v_proj_win UUID;
+  v_proj_empty UUID;
+  v_proj_direct UUID;
+  v_proj_qualifying UUID;
   v_ms_alice UUID;
   v_ms_id UUID;
+  v_ms_due DATE;
   v_log_alice UUID;
   v_res JSONB;
   v_summary JSONB;
@@ -46,7 +52,7 @@ BEGIN
   RAISE NOTICE '=====================================================';
 
   ---------------------------------------------------------------------
-  -- SETUP: Create Alice (consented), Bob (consented), and Eve (unconsented)
+  -- SETUP: Create Alice (consented), Bob (consented), Eve (unconsented), and Carol (consented)
   ---------------------------------------------------------------------
   RESET ROLE;
 
@@ -69,6 +75,11 @@ BEGIN
      'eve@test.local', '', now(),
      '{"provider":"email","providers":["email"]}'::jsonb,
      '{"display_name":"Eve Unconsented","timezone_name":"UTC","consent_confirmed":false}'::jsonb,
+     now(), now()),
+    (v_carol, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+     'carol@test.local', '', now(),
+     '{"provider":"email","providers":["email"]}'::jsonb,
+     '{"display_name":"Carol Consented","timezone_name":"UTC","consent_confirmed":true}'::jsonb,
      now(), now())
   ON CONFLICT (id) DO NOTHING;
 
@@ -83,7 +94,12 @@ BEGIN
     RAISE EXCEPTION 'SETUP FAIL: Eve profile must be unconsented';
   END IF;
 
-  RAISE NOTICE '[SETUP] Alice (consented), Bob (consented), and Eve (unconsented) created.';
+  SELECT * INTO v_profile FROM public.profiles WHERE id = v_carol;
+  IF v_profile IS NULL OR v_profile.adult_attested_at IS NULL THEN
+    RAISE EXCEPTION 'SETUP FAIL: Carol profile not consented';
+  END IF;
+
+  RAISE NOTICE '[SETUP] Alice (consented), Bob (consented), Eve (unconsented), and Carol (consented) created.';
 
   ---------------------------------------------------------------------
   -- TEST 0: Static table privileges, column-level grants & function checks
@@ -235,6 +251,41 @@ BEGIN
     RAISE EXCEPTION 'FAIL: completed_at was modified by direct UPDATE';
   END IF;
 
+  -- 1c-ii. Milestone-guard trigger test: temporarily grant UPDATE (completed_at) to authenticated
+  -- to verify that the guard_milestone_integrity trigger itself enforces FORGED_COMPLETED_AT_DENIED
+  RESET ROLE;
+  GRANT UPDATE (completed_at) ON public.milestones TO authenticated;
+
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_alice::text, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_alice::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
+  v_ok := FALSE;
+  BEGIN
+    UPDATE public.milestones
+    SET completed_at = now()
+    WHERE id = v_ms_alice;
+  EXCEPTION
+    WHEN SQLSTATE '42501' THEN
+      IF SQLERRM LIKE '%FORGED_COMPLETED_AT_DENIED%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Trigger blocked direct completed_at update despite column grant: %', SQLERRM;
+      END IF;
+    WHEN OTHERS THEN
+      IF SQLERRM LIKE '%FORGED_COMPLETED_AT_DENIED%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Trigger blocked direct completed_at update despite column grant: %', SQLERRM;
+      END IF;
+  END;
+
+  RESET ROLE;
+  REVOKE UPDATE (completed_at) ON public.milestones FROM authenticated;
+
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'FAIL: guard_milestone_integrity trigger failed to block direct completed_at update';
+  END IF;
+
   -- 1d. Complete milestone via set_milestone_completed RPC (must succeed)
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_alice::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_alice::text, true);
@@ -285,7 +336,112 @@ BEGIN
     RAISE EXCEPTION 'FAIL: first_milestone achievement was improperly removed';
   END IF;
 
-  RAISE NOTICE 'PASS [TEST 1]: Milestone completed_at forgery blocked; RPC completion succeeded.';
+  -- 1f. Insert milestone with NULL due_date (must fail with MILESTONE_DUE_DATE_REQUIRED or NOT NULL constraint)
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_alice::text, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_alice::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
+  v_ok := FALSE;
+  BEGIN
+    INSERT INTO public.milestones (project_id, title, due_date)
+    VALUES (v_proj_alice, 'Null Due Date Milestone', NULL);
+  EXCEPTION
+    WHEN SQLSTATE '22000' THEN
+      IF SQLERRM LIKE '%MILESTONE_DUE_DATE_REQUIRED%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Blocked milestone with NULL due_date: %', SQLERRM;
+      END IF;
+    WHEN SQLSTATE '23502' THEN
+      v_ok := TRUE;
+      RAISE NOTICE '   Blocked milestone with NULL due_date (NOT NULL constraint): %', SQLERRM;
+    WHEN OTHERS THEN
+      IF SQLERRM LIKE '%MILESTONE_DUE_DATE_REQUIRED%' OR SQLERRM LIKE '%null value in column "due_date"%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Blocked milestone with NULL due_date: %', SQLERRM;
+      END IF;
+  END;
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'FAIL: Milestone insert with NULL due_date was not rejected';
+  END IF;
+
+  -- 1g. Insert milestone with due_date before project start (must fail with MILESTONE_DUE_DATE_OUT_OF_RANGE)
+  v_ok := FALSE;
+  BEGIN
+    INSERT INTO public.milestones (project_id, title, due_date)
+    VALUES (v_proj_alice, 'Before Start Due Date', v_today - 1);
+  EXCEPTION
+    WHEN SQLSTATE '22000' THEN
+      IF SQLERRM LIKE '%MILESTONE_DUE_DATE_OUT_OF_RANGE%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Blocked milestone before project start: %', SQLERRM;
+      END IF;
+    WHEN OTHERS THEN
+      IF SQLERRM LIKE '%MILESTONE_DUE_DATE_OUT_OF_RANGE%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Blocked milestone before project start: %', SQLERRM;
+      END IF;
+  END;
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'FAIL: Milestone insert with due_date before start_date was not rejected';
+  END IF;
+
+  -- 1h. Insert milestone with due_date after project end (must fail with MILESTONE_DUE_DATE_OUT_OF_RANGE)
+  -- v_proj_alice: start_date = v_today, duration_days = 15 -> valid window is [v_today, v_today + 14]
+  v_ok := FALSE;
+  BEGIN
+    INSERT INTO public.milestones (project_id, title, due_date)
+    VALUES (v_proj_alice, 'After End Due Date', v_today + 15);
+  EXCEPTION
+    WHEN SQLSTATE '22000' THEN
+      IF SQLERRM LIKE '%MILESTONE_DUE_DATE_OUT_OF_RANGE%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Blocked milestone after project end: %', SQLERRM;
+      END IF;
+    WHEN OTHERS THEN
+      IF SQLERRM LIKE '%MILESTONE_DUE_DATE_OUT_OF_RANGE%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Blocked milestone after project end: %', SQLERRM;
+      END IF;
+  END;
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'FAIL: Milestone insert with due_date after end_date was not rejected';
+  END IF;
+
+  -- 1i. Update milestone due_date out of range (must fail with MILESTONE_DUE_DATE_OUT_OF_RANGE)
+  v_ok := FALSE;
+  BEGIN
+    UPDATE public.milestones
+    SET due_date = v_today + 20
+    WHERE id = v_ms_alice;
+  EXCEPTION
+    WHEN SQLSTATE '22000' THEN
+      IF SQLERRM LIKE '%MILESTONE_DUE_DATE_OUT_OF_RANGE%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Blocked milestone update to out-of-range due_date: %', SQLERRM;
+      END IF;
+    WHEN OTHERS THEN
+      IF SQLERRM LIKE '%MILESTONE_DUE_DATE_OUT_OF_RANGE%' THEN
+        v_ok := TRUE;
+        RAISE NOTICE '   Blocked milestone update to out-of-range due_date: %', SQLERRM;
+      END IF;
+  END;
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'FAIL: Milestone update to out-of-range due_date was not rejected';
+  END IF;
+
+  -- 1j. Update milestone due_date to valid in-window date (must succeed)
+  UPDATE public.milestones
+  SET due_date = v_today + 10
+  WHERE id = v_ms_alice;
+
+  RESET ROLE;
+  SELECT due_date INTO v_ms_due FROM public.milestones WHERE id = v_ms_alice;
+  IF v_ms_due <> v_today + 10 THEN
+    RAISE EXCEPTION 'FAIL: Milestone due_date was not updated, expected %, got %', v_today + 10, v_ms_due;
+  END IF;
+
+  RAISE NOTICE 'PASS [TEST 1]: Milestone completed_at forgery blocked; RPC completion and due date rules succeeded.';
 
   ---------------------------------------------------------------------
   -- TEST 2: Project integrity, forged completed_at, invalid timezone, dates & description
@@ -1140,6 +1296,117 @@ BEGIN
   END IF;
 
   RAISE NOTICE 'PASS [TEST 8]: Mandatory consent gate strictly enforced before and after acceptance.';
+
+  ---------------------------------------------------------------------
+  -- TEST 9: Achievement rules (empty projects, direct updates, qualifying log requirement)
+  ---------------------------------------------------------------------
+  RAISE NOTICE '--- [TEST 9] Achievement rules: empty projects, direct updates, qualifying logs ---';
+
+  -- Act as Carol (consented user, clean achievement slate)
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_carol::text, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_carol::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
+  -- 9a. Empty project completed via complete_project: succeeds, but awards 0 badges
+  INSERT INTO public.projects (user_id, name, duration_days, timezone_name, status, start_date)
+  VALUES (v_carol, 'Carol Empty Project', 15, 'UTC', 'active', v_today)
+  RETURNING id INTO v_proj_empty;
+
+  v_summary := public.complete_project(v_proj_empty);
+  IF v_summary->>'status' <> 'completed' OR (v_summary->>'days_logged')::int <> 0 THEN
+    RAISE EXCEPTION 'FAIL: complete_project on empty project returned unexpected summary: %', v_summary;
+  END IF;
+
+  -- Admin check: Carol has 0 first_project_completed achievements
+  RESET ROLE;
+  SELECT count(*) INTO v_count
+  FROM public.user_achievements
+  WHERE user_id = v_carol AND achievement_key = 'first_project_completed';
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'FAIL: first_project_completed awarded for empty project (count = %)', v_count;
+  END IF;
+
+  -- 9b. Direct status update on project: allowed to transition to completed, but awards 0 badges
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_carol::text, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_carol::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
+  INSERT INTO public.projects (user_id, name, duration_days, timezone_name, status, start_date)
+  VALUES (v_carol, 'Carol Direct Complete Project', 15, 'UTC', 'active', v_today)
+  RETURNING id INTO v_proj_direct;
+
+  -- Carol logs a qualifying log on this project
+  PERFORM public.save_daily_log(
+    v_proj_direct,
+    v_today,
+    'Carol qualifying log with more than 10 characters',
+    NULL, NULL, 30
+  );
+
+  -- Carol directly updates status to completed
+  UPDATE public.projects
+  SET status = 'completed'
+  WHERE id = v_proj_direct;
+
+  -- Admin check: guard_project_integrity trigger did NOT award first_project_completed
+  RESET ROLE;
+  SELECT count(*) INTO v_count
+  FROM public.user_achievements
+  WHERE user_id = v_carol AND achievement_key = 'first_project_completed';
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'FAIL: first_project_completed was awarded on direct UPDATE status = completed (count = %)', v_count;
+  END IF;
+
+  -- 9c. Complete project with qualifying log via complete_project: awards first_project_completed once
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_carol::text, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_carol::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
+  INSERT INTO public.projects (user_id, name, duration_days, timezone_name, status, start_date)
+  VALUES (v_carol, 'Carol Qualifying Project', 15, 'UTC', 'active', v_today)
+  RETURNING id INTO v_proj_qualifying;
+
+  PERFORM public.save_daily_log(
+    v_proj_qualifying,
+    v_today,
+    'Substantial task completed successfully today',
+    NULL, NULL, 45
+  );
+
+  v_summary := public.complete_project(v_proj_qualifying);
+  IF v_summary->>'status' <> 'completed' OR (v_summary->>'days_logged')::int <> 1 THEN
+    RAISE EXCEPTION 'FAIL: complete_project with qualifying log returned unexpected summary: %', v_summary;
+  END IF;
+
+  -- Admin check: Carol earned exactly 1 first_project_completed achievement
+  RESET ROLE;
+  SELECT count(*) INTO v_count
+  FROM public.user_achievements
+  WHERE user_id = v_carol AND achievement_key = 'first_project_completed';
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'FAIL: first_project_completed was not awarded (count = %)', v_count;
+  END IF;
+
+  -- Re-calling complete_project is idempotent: still exactly 1 achievement
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_carol::text, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_carol::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
+  v_summary := public.complete_project(v_proj_qualifying);
+
+  RESET ROLE;
+  SELECT count(*) INTO v_count
+  FROM public.user_achievements
+  WHERE user_id = v_carol AND achievement_key = 'first_project_completed';
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'FAIL: first_project_completed count changed on idempotent complete_project call (count = %)', v_count;
+  END IF;
+
+  RAISE NOTICE 'PASS [TEST 9]: Achievement rules verified: empty project awards 0, direct update awards 0, qualifying log awards 1 idempotently.';
 
   RAISE NOTICE '=====================================================';
   RAISE NOTICE 'ALL SPRINT 2B DATABASE & INTEGRITY TESTS PASSED';
