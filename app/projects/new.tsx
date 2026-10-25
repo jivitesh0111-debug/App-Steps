@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -29,20 +29,60 @@ const CATEGORIES: { label: string; value: ProjectCategory }[] = [
 export default function CreateProjectScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
+  const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const fieldPositions = useRef<Record<string, number>>({});
 
   const timezoneName = profile?.timezone_name || 'UTC';
   const todayDate = getProjectTodayDate(timezoneName);
 
   const [name, setName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [description, setDescription] = useState('');
+  const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [category, setCategory] = useState<ProjectCategory>('software');
   const [customCategory, setCustomCategory] = useState('');
   const [customCategoryError, setCustomCategoryError] = useState<string | null>(null);
   const [durationDays, setDurationDays] = useState<15 | 30>(15);
   const [startDate, setStartDate] = useState(todayDate);
+  const [startDateError, setStartDateError] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const scrollToField = (key: string) => {
+    const y = fieldPositions.current[key];
+    if (typeof y === 'number' && scrollViewRef.current) {
+      scrollViewRef.current.scrollTo({ y: Math.max(0, y - 16), animated: true });
+    }
+  };
+
+  const handleNameChange = (text: string) => {
+    setName(text);
+    if (nameError) {
+      if (text.trim().length > 0 && text.trim().length <= 80) {
+        setNameError(null);
+      }
+    }
+  };
+
+  const handleDescriptionChange = (text: string) => {
+    setDescription(text);
+    if (descriptionError) {
+      const encoded = formatProjectDescription(category, customCategory, text);
+      if (!encoded || encoded.length <= 500) {
+        setDescriptionError(null);
+      }
+    }
+  };
+
+  const handleStartDateChange = (text: string) => {
+    setStartDate(text);
+    if (startDateError) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text) && text >= todayDate) {
+        setStartDateError(null);
+      }
+    }
+  };
 
   const handleCustomCategoryChange = (text: string) => {
     setCustomCategory(text);
@@ -54,43 +94,56 @@ export default function CreateProjectScreen() {
 
   const handleCreate = async () => {
     setErrorMessage(null);
+    setNameError(null);
     setCustomCategoryError(null);
+    setDescriptionError(null);
+    setStartDateError(null);
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setErrorMessage('Project name is required.');
+      const err = 'Project name is required.';
+      setNameError(err);
+      scrollToField('name');
       return;
     }
     if (trimmedName.length > 80) {
-      setErrorMessage('Project name must not exceed 80 characters.');
+      const err = 'Project name must not exceed 80 characters.';
+      setNameError(err);
+      scrollToField('name');
       return;
     }
 
     if (category === 'other') {
       const trimmedCustom = customCategory.trim();
       if (trimmedCustom.length < 2 || trimmedCustom.length > 40) {
-        setCustomCategoryError('Please specify your category (2 to 40 characters).');
+        const err = 'Please specify your category (2 to 40 characters).';
+        setCustomCategoryError(err);
+        scrollToField('customCategory');
         return;
       }
     }
 
     const encodedDescription = formatProjectDescription(category, customCategory, description);
     if (encodedDescription && encodedDescription.length > 500) {
-      setErrorMessage(
-        'Total description (including category specification) must not exceed 500 characters.'
-      );
+      const err = 'Total description (including category specification) must not exceed 500 characters.';
+      setDescriptionError(err);
+      scrollToField('description');
       return;
     }
 
     // Validate start date format
     if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
-      setErrorMessage('Start date must be in YYYY-MM-DD format.');
+      const err = 'Start date must be in YYYY-MM-DD format.';
+      setStartDateError(err);
+      scrollToField('startDate');
       return;
     }
 
     // Start date cannot be in the past
     if (startDate < todayDate) {
-      setErrorMessage('Project start date cannot be in the past.');
+      const err = 'Project start date cannot be in the past.';
+      setStartDateError(err);
+      scrollToField('startDate');
       return;
     }
 
@@ -131,6 +184,7 @@ export default function CreateProjectScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
+          ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
@@ -142,16 +196,16 @@ export default function CreateProjectScreen() {
               accessibilityRole="button"
               accessibilityLabel="Go back"
             >
-              <Text style={styles.backButtonText}>← Back</Text>
+              <Text style={styles.backButtonText} maxFontSizeMultiplier={1.3}>← Back</Text>
             </TouchableOpacity>
-            <Text style={styles.screenTitle}>New Project</Text>
+            <Text style={styles.screenTitle} maxFontSizeMultiplier={1.3}>New Project</Text>
             <View style={styles.headerSpacer} />
           </View>
 
           {/* Timezone Context Card */}
           <View style={styles.infoBanner}>
-            <Text style={styles.infoBannerTitle}>Challenge Rules</Text>
-            <Text style={styles.infoBannerText}>
+            <Text style={styles.infoBannerTitle} maxFontSizeMultiplier={1.3}>Challenge Rules</Text>
+            <Text style={styles.infoBannerText} maxFontSizeMultiplier={1.3}>
               Project dates and daily logs are evaluated in your profile timezone:{' '}
               <Text style={styles.boldText}>{timezoneName}</Text>. Duration is locked to 15 or 30
               days once created.
@@ -161,40 +215,59 @@ export default function CreateProjectScreen() {
           {/* Error Banner */}
           {errorMessage ? (
             <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{errorMessage}</Text>
+              <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>{errorMessage}</Text>
             </View>
           ) : null}
 
           {/* Project Name */}
-          <Input
-            label="Project Name *"
-            placeholder="e.g. Build Mobile MVP"
-            value={name}
-            onChangeText={setName}
-            maxLength={80}
-            autoFocus
-          />
+          <View
+            onLayout={(e) => {
+              fieldPositions.current['name'] = e.nativeEvent.layout.y;
+            }}
+          >
+            <Input
+              label="Project Name *"
+              placeholder="e.g. Build Mobile MVP"
+              value={name}
+              onChangeText={handleNameChange}
+              maxLength={80}
+              error={nameError}
+              autoFocus
+            />
+          </View>
 
           {/* Description */}
-          <Input
-            label="Description (optional)"
-            placeholder="What are you building or learning?"
-            value={description}
-            onChangeText={setDescription}
-            maxLength={500}
-            multiline
-            numberOfLines={3}
-            style={styles.textArea}
-          />
-          <View style={styles.specificityTipBox}>
-            <Text style={styles.specificityTipText}>
-              💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
-            </Text>
+          <View
+            onLayout={(e) => {
+              fieldPositions.current['description'] = e.nativeEvent.layout.y;
+            }}
+          >
+            <Input
+              label="Description (optional)"
+              placeholder="What are you building or learning?"
+              value={description}
+              onChangeText={handleDescriptionChange}
+              maxLength={500}
+              multiline
+              numberOfLines={3}
+              style={styles.textArea}
+              error={descriptionError}
+            />
+            <View style={styles.specificityTipBox}>
+              <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
+                💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
+              </Text>
+            </View>
           </View>
 
           {/* Category Picker */}
-          <View style={styles.fieldSection}>
-            <Text style={styles.fieldLabel}>Category</Text>
+          <View
+            style={styles.fieldSection}
+            onLayout={(e) => {
+              fieldPositions.current['category'] = e.nativeEvent.layout.y;
+            }}
+          >
+            <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>Category</Text>
             <View style={styles.pillContainer}>
               {CATEGORIES.map((cat) => {
                 const isSelected = category === cat.value;
@@ -210,7 +283,10 @@ export default function CreateProjectScreen() {
                     }}
                     activeOpacity={0.7}
                   >
-                    <Text style={[styles.pillText, isSelected && styles.pillTextSelected]}>
+                    <Text
+                      style={[styles.pillText, isSelected && styles.pillTextSelected]}
+                      maxFontSizeMultiplier={1.3}
+                    >
                       {cat.label}
                     </Text>
                   </TouchableOpacity>
@@ -219,10 +295,16 @@ export default function CreateProjectScreen() {
             </View>
 
             {category === 'other' ? (
-              <View style={styles.customCategoryWrapper}>
+              <View
+                style={styles.customCategoryWrapper}
+                onLayout={(e) => {
+                  fieldPositions.current['customCategory'] =
+                    (fieldPositions.current['category'] || 0) + e.nativeEvent.layout.y;
+                }}
+              >
                 <Input
                   label="Specify your category *"
-                  placeholder="e.g. Marathon Training, 3D Art, Book Writing"
+                  placeholder="e.g. Marathon Training"
                   value={customCategory}
                   onChangeText={handleCustomCategoryChange}
                   maxLength={40}
@@ -231,7 +313,7 @@ export default function CreateProjectScreen() {
                   autoFocus
                 />
                 <View style={styles.specificityTipBox}>
-                  <Text style={styles.specificityTipText}>
+                  <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
                     💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
                   </Text>
                 </View>
@@ -241,7 +323,7 @@ export default function CreateProjectScreen() {
 
           {/* Duration Selector (15 or 30 days) */}
           <View style={styles.fieldSection}>
-            <Text style={styles.fieldLabel}>Duration *</Text>
+            <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>Duration *</Text>
             <View style={styles.durationRow}>
               <TouchableOpacity
                 style={[styles.durationCard, durationDays === 15 && styles.durationCardSelected]}
@@ -253,10 +335,11 @@ export default function CreateProjectScreen() {
                     styles.durationTitle,
                     durationDays === 15 && styles.durationTitleSelected,
                   ]}
+                  maxFontSizeMultiplier={1.3}
                 >
                   15 Days
                 </Text>
-                <Text style={styles.durationSubtitle}>Short sprint challenge</Text>
+                <Text style={styles.durationSubtitle} maxFontSizeMultiplier={1.3}>Short sprint challenge</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -269,22 +352,30 @@ export default function CreateProjectScreen() {
                     styles.durationTitle,
                     durationDays === 30 && styles.durationTitleSelected,
                   ]}
+                  maxFontSizeMultiplier={1.3}
                 >
                   30 Days
                 </Text>
-                <Text style={styles.durationSubtitle}>Full month challenge</Text>
+                <Text style={styles.durationSubtitle} maxFontSizeMultiplier={1.3}>Full month challenge</Text>
               </TouchableOpacity>
             </View>
           </View>
 
           {/* Start Date */}
-          <Input
-            label="Start Date (YYYY-MM-DD)"
-            value={startDate}
-            onChangeText={setStartDate}
-            placeholder="YYYY-MM-DD"
-            helperText={`Today is ${todayDate} in ${timezoneName}`}
-          />
+          <View
+            onLayout={(e) => {
+              fieldPositions.current['startDate'] = e.nativeEvent.layout.y;
+            }}
+          >
+            <Input
+              label="Start Date (YYYY-MM-DD)"
+              value={startDate}
+              onChangeText={handleStartDateChange}
+              placeholder="YYYY-MM-DD"
+              helperText={startDateError ? undefined : `Today is ${todayDate} in ${timezoneName}`}
+              error={startDateError}
+            />
+          </View>
 
           {/* Action Button */}
           <View style={styles.actionContainer}>
@@ -312,7 +403,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: theme.spacing.xl,
     paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.xxxl,
+    paddingBottom: theme.spacing.xxxl + 20,
   },
   headerRow: {
     flexDirection: 'row',

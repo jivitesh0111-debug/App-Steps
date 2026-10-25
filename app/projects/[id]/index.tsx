@@ -409,17 +409,23 @@ export default function ProjectDetailScreen() {
             <Text style={styles.projectDesc}>{parsedDesc.cleanDescription}</Text>
           ) : null}
 
-          {/* Dates & Timezone Info */}
+          {/* Dates & Timezone Info - Stacked vertically, text wrapped */}
           <View style={styles.dateInfoBox}>
-            <View style={styles.dateCol}>
-              <Text style={styles.dateMetaLabel}>Dates</Text>
-              <Text style={styles.dateMetaValue}>
+            <View style={styles.dateMetaSection}>
+              <Text style={styles.dateMetaLabel} maxFontSizeMultiplier={1.3}>
+                Dates
+              </Text>
+              <Text style={styles.dateMetaValue} maxFontSizeMultiplier={1.3}>
                 {formatDisplayDate(project.start_date)} – {formatDisplayDate(endDate)}
               </Text>
             </View>
-            <View style={styles.dateCol}>
-              <Text style={styles.dateMetaLabel}>Timezone</Text>
-              <Text style={styles.dateMetaValue}>{project.timezone_name}</Text>
+            <View style={styles.dateMetaSection}>
+              <Text style={styles.dateMetaLabel} maxFontSizeMultiplier={1.3}>
+                Timezone
+              </Text>
+              <Text style={styles.dateMetaValue} maxFontSizeMultiplier={1.3}>
+                {project.timezone_name}
+              </Text>
             </View>
           </View>
         </View>
@@ -770,7 +776,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.sm,
-    paddingBottom: theme.spacing.xxxl,
+    paddingBottom: 110,
   },
   headerRow: {
     flexDirection: 'row',
@@ -859,24 +865,30 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing.md,
   },
   dateInfoBox: {
-    flexDirection: 'row',
+    flexDirection: 'column',
     borderTopWidth: 1,
     borderTopColor: theme.colors.borderSubtle,
-    paddingTop: theme.spacing.sm,
+    paddingTop: theme.spacing.sm + 2,
     marginTop: theme.spacing.xs,
+    gap: theme.spacing.sm,
   },
-  dateCol: {
-    flex: 1,
+  dateMetaSection: {
+    width: '100%',
   },
   dateMetaLabel: {
     fontSize: theme.fontSize.xs,
     color: theme.colors.textMuted,
     marginBottom: 2,
+    fontWeight: theme.fontWeight.semiBold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   dateMetaValue: {
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.medium,
     color: theme.colors.text,
+    flexWrap: 'wrap',
+    lineHeight: 20,
   },
   sectionTitle: {
     fontSize: theme.fontSize.lg,

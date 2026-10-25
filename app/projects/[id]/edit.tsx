@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -46,10 +46,14 @@ const STATUSES: { label: string; value: ProjectStatus; description: string }[] =
 export default function EditProjectScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const fieldPositions = useRef<Record<string, number>>({});
 
   const [project, setProject] = useState<Project | null>(null);
   const [name, setName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [description, setDescription] = useState('');
+  const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [category, setCategory] = useState<ProjectCategory>('software');
   const [customCategory, setCustomCategory] = useState('');
   const [customCategoryError, setCustomCategoryError] = useState<string | null>(null);
@@ -58,6 +62,30 @@ export default function EditProjectScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const scrollToField = (key: string) => {
+    const y = fieldPositions.current[key];
+    if (typeof y === 'number' && scrollViewRef.current) {
+      scrollViewRef.current.scrollTo({ y: Math.max(0, y - 16), animated: true });
+    }
+  };
+
+  const handleNameChange = (text: string) => {
+    setName(text);
+    if (nameError && text.trim().length > 0 && text.trim().length <= 80) {
+      setNameError(null);
+    }
+  };
+
+  const handleDescriptionChange = (text: string) => {
+    setDescription(text);
+    if (descriptionError) {
+      const encoded = formatProjectDescription(category, customCategory, text);
+      if (!encoded || encoded.length <= 500) {
+        setDescriptionError(null);
+      }
+    }
+  };
 
   const handleCustomCategoryChange = (text: string) => {
     setCustomCategory(text);
@@ -132,31 +160,39 @@ export default function EditProjectScreen() {
   const handleSave = async () => {
     if (!project) return;
     setErrorMessage(null);
+    setNameError(null);
     setCustomCategoryError(null);
+    setDescriptionError(null);
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setErrorMessage('Project name is required.');
+      const err = 'Project name is required.';
+      setNameError(err);
+      scrollToField('name');
       return;
     }
     if (trimmedName.length > 80) {
-      setErrorMessage('Project name must not exceed 80 characters.');
+      const err = 'Project name must not exceed 80 characters.';
+      setNameError(err);
+      scrollToField('name');
       return;
     }
 
     if (category === 'other') {
       const trimmedCustom = customCategory.trim();
       if (trimmedCustom.length < 2 || trimmedCustom.length > 40) {
-        setCustomCategoryError('Please specify your category (2 to 40 characters).');
+        const err = 'Please specify your category (2 to 40 characters).';
+        setCustomCategoryError(err);
+        scrollToField('customCategory');
         return;
       }
     }
 
     const encodedDescription = formatProjectDescription(category, customCategory, description);
     if (encodedDescription && encodedDescription.length > 500) {
-      setErrorMessage(
-        'Total description (including category specification) must not exceed 500 characters.'
-      );
+      const err = 'Total description (including category specification) must not exceed 500 characters.';
+      setDescriptionError(err);
+      scrollToField('description');
       return;
     }
 
@@ -212,7 +248,7 @@ export default function EditProjectScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
-          <Text style={styles.errorBannerText}>
+          <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>
             {isOffline ? OFFLINE_ERROR_MESSAGE : errorMessage || 'Project could not be found.'}
           </Text>
           <Button
@@ -224,7 +260,7 @@ export default function EditProjectScreen() {
             style={styles.backLink}
             onPress={() => router.replace('/')}
           >
-            <Text style={styles.backLinkText}>← Back to Dashboard</Text>
+            <Text style={styles.backLinkText} maxFontSizeMultiplier={1.3}>← Back to Dashboard</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -236,8 +272,8 @@ export default function EditProjectScreen() {
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
           <Text style={styles.statusEmoji}>🏆</Text>
-          <Text style={styles.statusScreenTitle}>Challenge Completed</Text>
-          <Text style={styles.statusScreenDesc}>
+          <Text style={styles.statusScreenTitle} maxFontSizeMultiplier={1.3}>Challenge Completed</Text>
+          <Text style={styles.statusScreenDesc} maxFontSizeMultiplier={1.3}>
             This project has been completed and locked. Completed challenges cannot be edited.
           </Text>
           <Button
@@ -250,7 +286,7 @@ export default function EditProjectScreen() {
             style={styles.backLink}
             onPress={() => router.replace(`/projects/${project.id}`)}
           >
-            <Text style={styles.backLinkText}>← Back to Project Details</Text>
+            <Text style={styles.backLinkText} maxFontSizeMultiplier={1.3}>← Back to Project Details</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -262,8 +298,8 @@ export default function EditProjectScreen() {
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
           <Text style={styles.statusEmoji}>🛑</Text>
-          <Text style={styles.statusScreenTitle}>Challenge Abandoned</Text>
-          <Text style={styles.statusScreenDesc}>
+          <Text style={styles.statusScreenTitle} maxFontSizeMultiplier={1.3}>Challenge Abandoned</Text>
+          <Text style={styles.statusScreenDesc} maxFontSizeMultiplier={1.3}>
             This project was abandoned and is permanently locked. It cannot be edited.
           </Text>
           <Button
@@ -285,6 +321,7 @@ export default function EditProjectScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
+          ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
@@ -296,20 +333,20 @@ export default function EditProjectScreen() {
               accessibilityRole="button"
               accessibilityLabel="Cancel editing"
             >
-              <Text style={styles.backButtonText}>← Cancel</Text>
+              <Text style={styles.backButtonText} maxFontSizeMultiplier={1.3}>← Cancel</Text>
             </TouchableOpacity>
-            <Text style={styles.screenTitle}>Edit Project</Text>
+            <Text style={styles.screenTitle} maxFontSizeMultiplier={1.3}>Edit Project</Text>
             <View style={styles.headerSpacer} />
           </View>
 
           {/* Immutable attributes context */}
           <View style={styles.readOnlyCard}>
-            <Text style={styles.readOnlyTitle}>Challenge Window (Locked)</Text>
-            <Text style={styles.readOnlyText}>
+            <Text style={styles.readOnlyTitle} maxFontSizeMultiplier={1.3}>Challenge Window (Locked)</Text>
+            <Text style={styles.readOnlyText} maxFontSizeMultiplier={1.3}>
               Duration: <Text style={styles.boldText}>{project.duration_days} Days</Text> •{' '}
               {formatDisplayDate(project.start_date)} to {formatDisplayDate(endDate)} ({project.timezone_name})
             </Text>
-            <Text style={styles.readOnlySubtext}>
+            <Text style={styles.readOnlySubtext} maxFontSizeMultiplier={1.3}>
               Start date, duration, and timezone cannot be changed after project creation.
             </Text>
           </View>
@@ -317,39 +354,58 @@ export default function EditProjectScreen() {
           {/* Error Banner */}
           {errorMessage ? (
             <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{errorMessage}</Text>
+              <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>{errorMessage}</Text>
             </View>
           ) : null}
 
           {/* Project Name */}
-          <Input
-            label="Project Name *"
-            value={name}
-            onChangeText={setName}
-            maxLength={80}
-            placeholder="Project Name"
-          />
+          <View
+            onLayout={(e) => {
+              fieldPositions.current['name'] = e.nativeEvent.layout.y;
+            }}
+          >
+            <Input
+              label="Project Name *"
+              value={name}
+              onChangeText={handleNameChange}
+              maxLength={80}
+              placeholder="Project Name"
+              error={nameError}
+            />
+          </View>
 
           {/* Description */}
-          <Input
-            label="Description (optional)"
-            value={description}
-            onChangeText={setDescription}
-            maxLength={500}
-            multiline
-            numberOfLines={3}
-            style={styles.textArea}
-            placeholder="Description"
-          />
-          <View style={styles.specificityTipBox}>
-            <Text style={styles.specificityTipText}>
-              💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
-            </Text>
+          <View
+            onLayout={(e) => {
+              fieldPositions.current['description'] = e.nativeEvent.layout.y;
+            }}
+          >
+            <Input
+              label="Description (optional)"
+              value={description}
+              onChangeText={handleDescriptionChange}
+              maxLength={500}
+              multiline
+              numberOfLines={3}
+              style={styles.textArea}
+              placeholder="Description"
+              error={descriptionError}
+            />
+            <View style={styles.specificityTipBox}>
+              <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
+                💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
+              </Text>
+            </View>
           </View>
 
           {/* Category */}
-          <View style={styles.fieldSection}>
-            <Text style={styles.fieldLabel}>Category</Text>
+          <View
+            style={styles.fieldSection}
+            onLayout={(e) => {
+              fieldPositions.current['category'] = e.nativeEvent.layout.y;
+            }}
+          >
+            <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>Category</Text>
             <View style={styles.pillContainer}>
               {CATEGORIES.map((cat) => {
                 const isSelected = category === cat.value;
@@ -365,7 +421,10 @@ export default function EditProjectScreen() {
                     }}
                     activeOpacity={0.7}
                   >
-                    <Text style={[styles.pillText, isSelected && styles.pillTextSelected]}>
+                    <Text
+                      style={[styles.pillText, isSelected && styles.pillTextSelected]}
+                      maxFontSizeMultiplier={1.3}
+                    >
                       {cat.label}
                     </Text>
                   </TouchableOpacity>
@@ -374,10 +433,16 @@ export default function EditProjectScreen() {
             </View>
 
             {category === 'other' ? (
-              <View style={styles.customCategoryWrapper}>
+              <View
+                style={styles.customCategoryWrapper}
+                onLayout={(e) => {
+                  fieldPositions.current['customCategory'] =
+                    (fieldPositions.current['category'] || 0) + e.nativeEvent.layout.y;
+                }}
+              >
                 <Input
                   label="Specify your category *"
-                  placeholder="e.g. Marathon Training, 3D Art, Book Writing"
+                  placeholder="e.g. Marathon Training"
                   value={customCategory}
                   onChangeText={handleCustomCategoryChange}
                   maxLength={40}
@@ -386,7 +451,7 @@ export default function EditProjectScreen() {
                   autoFocus
                 />
                 <View style={styles.specificityTipBox}>
-                  <Text style={styles.specificityTipText}>
+                  <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
                     💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
                   </Text>
                 </View>
@@ -396,7 +461,7 @@ export default function EditProjectScreen() {
 
           {/* Status */}
           <View style={styles.fieldSection}>
-            <Text style={styles.fieldLabel}>Project Status</Text>
+            <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>Project Status</Text>
             <View style={styles.statusList}>
               {STATUSES.map((st) => {
                 const isSelected = status === st.value;
@@ -419,11 +484,12 @@ export default function EditProjectScreen() {
                           styles.statusOptionLabel,
                           isSelected && styles.statusOptionLabelSelected,
                         ]}
+                        maxFontSizeMultiplier={1.3}
                       >
                         {st.label}
                       </Text>
                     </View>
-                    <Text style={styles.statusOptionDesc}>{st.description}</Text>
+                    <Text style={styles.statusOptionDesc} maxFontSizeMultiplier={1.3}>{st.description}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -432,7 +498,7 @@ export default function EditProjectScreen() {
             {/* Permanent Abandonment Warning Note when abandoned is selected */}
             {status === 'abandoned' ? (
               <View style={styles.abandonWarningBox}>
-                <Text style={styles.abandonWarningText}>
+                <Text style={styles.abandonWarningText} maxFontSizeMultiplier={1.3}>
                   ⚠️ Warning: Abandoning a project is permanent. Once abandoned, this challenge is locked and cannot be reopened, resumed, or reused.
                 </Text>
               </View>
@@ -471,7 +537,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: theme.spacing.xl,
     paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.xxxl,
+    paddingBottom: theme.spacing.xxxl + 20,
   },
   headerRow: {
     flexDirection: 'row',

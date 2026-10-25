@@ -175,10 +175,10 @@ export default function DashboardScreen() {
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
           <Text style={styles.offlineEmoji}>📡</Text>
-          <Text style={styles.offlineTitle}>
+          <Text style={styles.offlineTitle} maxFontSizeMultiplier={1.3}>
             {isOffline ? 'Connection Issue' : 'Unable to Load Challenges'}
           </Text>
-          <Text style={styles.offlineText}>
+          <Text style={styles.offlineText} maxFontSizeMultiplier={1.3}>
             {isOffline ? OFFLINE_ERROR_MESSAGE : errorMessage}
           </Text>
           <Button
@@ -206,9 +206,13 @@ export default function DashboardScreen() {
       >
         {/* Top App Header */}
         <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.greetingText}>Welcome back,</Text>
-            <Text style={styles.displayName}>{displayName}</Text>
+          <View style={styles.greetingGroup}>
+            <Text style={styles.greetingText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              Welcome back,
+            </Text>
+            <Text style={styles.displayName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              {displayName}
+            </Text>
           </View>
           <TouchableOpacity
             style={styles.signOutHeaderBtn}
@@ -216,60 +220,74 @@ export default function DashboardScreen() {
             accessibilityRole="button"
             accessibilityLabel="Sign Out"
           >
-            <Text style={styles.signOutHeaderText}>Sign Out</Text>
+            <Text style={styles.signOutHeaderText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              Sign Out
+            </Text>
           </TouchableOpacity>
         </View>
 
         {/* Timezone / Status Pill */}
         <View style={styles.subHeaderRow}>
           <View style={styles.tzBadge}>
-            <Text style={styles.tzBadgeText}>Timezone: {profileTimezone}</Text>
+            <Text style={styles.tzBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              Timezone: {profileTimezone}
+            </Text>
           </View>
         </View>
 
         {/* Fresh Motivational Quote Card */}
         <View style={styles.quoteCard}>
           <View style={styles.quoteTopRow}>
-            <Text style={styles.quoteBadge}>
+            <Text style={styles.quoteBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {dailyQuote.category === 'universal'
                 ? 'DAILY INSPIRATION'
                 : `${dailyQuote.category.replace('_', ' ').toUpperCase()} INSPIRATION`}
             </Text>
           </View>
-          <Text style={styles.quoteText}>&ldquo;{dailyQuote.text}&rdquo;</Text>
-          <Text style={styles.quoteAuthor}>— {dailyQuote.author}</Text>
+          <Text style={styles.quoteText} maxFontSizeMultiplier={1.3}>
+            &ldquo;{dailyQuote.text}&rdquo;
+          </Text>
+          <Text style={styles.quoteAuthor} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            — {dailyQuote.author}
+          </Text>
         </View>
 
         {/* Error Banner */}
         {errorMessage ? (
           <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerText}>
+            <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>
               {isOfflineOrNetworkError(errorMessage) ? OFFLINE_ERROR_MESSAGE : errorMessage}
             </Text>
             <TouchableOpacity onPress={onRefresh} style={styles.retryLink}>
-              <Text style={styles.retryLinkText}>Retry</Text>
+              <Text style={styles.retryLinkText} maxFontSizeMultiplier={1.3}>Retry</Text>
             </TouchableOpacity>
           </View>
         ) : null}
 
         {/* Create Project Action Row */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeading}>Active Challenges</Text>
+          <Text style={styles.sectionHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            Active Challenges
+          </Text>
           <TouchableOpacity
             style={styles.createProjectBtn}
             onPress={() => router.push('/projects/new')}
             accessibilityRole="button"
             accessibilityLabel="Create New Project"
           >
-            <Text style={styles.createProjectBtnText}>+ New Project</Text>
+            <Text style={styles.createProjectBtnText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              + New Project
+            </Text>
           </TouchableOpacity>
         </View>
 
         {/* Active Projects List */}
         {activeProjects.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>No active challenges yet</Text>
-            <Text style={styles.emptyDesc}>
+            <Text style={styles.emptyTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              No active challenges yet
+            </Text>
+            <Text style={styles.emptyDesc} maxFontSizeMultiplier={1.3}>
               Pick a 15-day or 30-day challenge, log a step every day, and build consistent momentum.
             </Text>
             <Button
@@ -290,40 +308,44 @@ export default function DashboardScreen() {
                 <View style={styles.cardMetaRow}>
                   <View style={styles.metaLeftGroup}>
                     <View style={styles.categoryBadge}>
-                      <Text style={styles.categoryText}>
+                      <Text style={styles.categoryText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                         {project.displayCategory.toUpperCase()}
                       </Text>
                     </View>
                     <View style={styles.streakBadge}>
-                      <Text style={styles.streakBadgeText}>
+                      <Text style={styles.streakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                         🔥 {project.currentStreak}d streak
                       </Text>
                     </View>
                     <View style={styles.bestStreakBadge}>
-                      <Text style={styles.bestStreakBadgeText}>
+                      <Text style={styles.bestStreakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                         🏆 {project.bestStreak}d best
                       </Text>
                     </View>
                   </View>
-                  <Text style={styles.durationBadge}>
+                  <Text style={styles.durationBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                     {project.duration_days}-Day Sprint
                   </Text>
                 </View>
 
                 {/* Project Title & Description */}
-                <Text style={styles.cardTitle}>{project.name}</Text>
+                <Text style={styles.cardTitle} numberOfLines={2} maxFontSizeMultiplier={1.3}>
+                  {project.name}
+                </Text>
                 {project.cleanDescription ? (
-                  <Text style={styles.cardDesc} numberOfLines={2}>
+                  <Text style={styles.cardDesc} numberOfLines={2} maxFontSizeMultiplier={1.3}>
                     {project.cleanDescription}
                   </Text>
                 ) : null}
 
                 {/* "X of N days logged" + Progress Bar */}
                 <View style={styles.progressRow}>
-                  <Text style={styles.progressDaysText}>
+                  <Text style={styles.progressDaysText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                     {project.daysLogged} of {project.duration_days} days logged
                   </Text>
-                  <Text style={styles.progressPctText}>{project.progressPct}%</Text>
+                  <Text style={styles.progressPctText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                    {project.progressPct}%
+                  </Text>
                 </View>
 
                 <View style={styles.progressBarTrack}>
@@ -336,7 +358,7 @@ export default function DashboardScreen() {
                 </View>
 
                 <View style={styles.cardFooterInfo}>
-                  <Text style={styles.challengeDayText}>
+                  <Text style={styles.challengeDayText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                     {project.dayInfo.isUpcoming
                       ? `Starts ${formatDisplayDate(project.start_date)}`
                       : project.dayInfo.isCompleted
@@ -348,8 +370,10 @@ export default function DashboardScreen() {
                 {/* Latest Next Step */}
                 {project.latestNextStep ? (
                   <View style={styles.nextStepBox}>
-                    <Text style={styles.nextStepLabel}>Latest Next Step:</Text>
-                    <Text style={styles.nextStepValue} numberOfLines={2}>
+                    <Text style={styles.nextStepLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      Latest Next Step:
+                    </Text>
+                    <Text style={styles.nextStepValue} numberOfLines={2} maxFontSizeMultiplier={1.3}>
                       &ldquo;{project.latestNextStep}&rdquo;
                     </Text>
                   </View>
@@ -360,13 +384,13 @@ export default function DashboardScreen() {
               <View style={styles.cardActionsRow}>
                 {project.dayInfo.isUpcoming ? (
                   <View style={styles.cardWindowNotice}>
-                    <Text style={styles.cardWindowNoticeText}>
+                    <Text style={styles.cardWindowNoticeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                       Starts on {formatDisplayDate(project.start_date)}
                     </Text>
                   </View>
                 ) : project.dayInfo.isCompleted ? (
                   <View style={styles.cardWindowNoticeEnded}>
-                    <Text style={styles.cardWindowNoticeEndedText}>
+                    <Text style={styles.cardWindowNoticeEndedText} numberOfLines={2} maxFontSizeMultiplier={1.3}>
                       Challenge ended. Finish your project to see your summary.
                     </Text>
                     <Button
@@ -378,7 +402,9 @@ export default function DashboardScreen() {
                   </View>
                 ) : project.isLoggedToday ? (
                   <View style={styles.loggedTodayContainer}>
-                    <Text style={styles.loggedTodayBadge}>✓ Logged today</Text>
+                    <Text style={styles.loggedTodayBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      ✓ Logged today
+                    </Text>
                     <Button
                       title="View / Edit"
                       variant="outline"
@@ -403,7 +429,7 @@ export default function DashboardScreen() {
         {completedProjects.length > 0 ? (
           <View style={styles.completedSection}>
             <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionHeading}>
+              <Text style={styles.sectionHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                 Completed ({completedProjects.length})
               </Text>
             </View>
@@ -416,22 +442,26 @@ export default function DashboardScreen() {
                   <View style={styles.cardMetaRow}>
                     <View style={styles.metaLeftGroup}>
                       <View style={styles.completedBadgePill}>
-                        <Text style={styles.completedBadgePillText}>🏆 COMPLETED</Text>
+                        <Text style={styles.completedBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          🏆 COMPLETED
+                        </Text>
                       </View>
                       <View style={styles.categoryBadge}>
-                        <Text style={styles.categoryText}>
+                        <Text style={styles.categoryText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                           {project.displayCategory.toUpperCase()}
                         </Text>
                       </View>
                     </View>
-                    <Text style={styles.durationBadge}>
+                    <Text style={styles.durationBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                       {project.duration_days}-Day Sprint
                     </Text>
                   </View>
 
-                  <Text style={styles.cardTitle}>{project.name}</Text>
+                  <Text style={styles.cardTitle} numberOfLines={2} maxFontSizeMultiplier={1.3}>
+                    {project.name}
+                  </Text>
                   {project.cleanDescription ? (
-                    <Text style={styles.cardDesc} numberOfLines={2}>
+                    <Text style={styles.cardDesc} numberOfLines={2} maxFontSizeMultiplier={1.3}>
                       {project.cleanDescription}
                     </Text>
                   ) : null}
@@ -439,20 +469,26 @@ export default function DashboardScreen() {
                   {/* All 3 Streak Metrics */}
                   <View style={styles.completedStatsRow}>
                     <View style={styles.completedStatItem}>
-                      <Text style={styles.completedStatLabel}>TOTAL DAYS</Text>
-                      <Text style={styles.completedStatValue}>
+                      <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                        TOTAL DAYS
+                      </Text>
+                      <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                         {project.daysLogged} of {project.duration_days}
                       </Text>
                     </View>
                     <View style={styles.completedStatItem}>
-                      <Text style={styles.completedStatLabel}>CURRENT STREAK</Text>
-                      <Text style={styles.completedStatValue}>
+                      <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                        CURRENT STREAK
+                      </Text>
+                      <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                         🔥 {project.currentStreak}d
                       </Text>
                     </View>
                     <View style={styles.completedStatItem}>
-                      <Text style={styles.completedStatLabel}>BEST STREAK</Text>
-                      <Text style={styles.completedStatValue}>
+                      <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                        BEST STREAK
+                      </Text>
+                      <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                         🏆 {project.bestStreak}d
                       </Text>
                     </View>
@@ -475,7 +511,9 @@ export default function DashboardScreen() {
         {/* Other Projects Section (Paused, Abandoned) */}
         {otherProjects.length > 0 ? (
           <View style={styles.otherProjectsSection}>
-            <Text style={styles.subHeading}>Other Projects ({otherProjects.length})</Text>
+            <Text style={styles.subHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              Other Projects ({otherProjects.length})
+            </Text>
             {otherProjects.map((project) => (
               <TouchableOpacity
                 key={project.id}
@@ -484,7 +522,9 @@ export default function DashboardScreen() {
                 activeOpacity={0.7}
               >
                 <View style={styles.otherHeaderRow}>
-                  <Text style={styles.otherProjectTitle}>{project.name}</Text>
+                  <Text style={styles.otherProjectTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                    {project.name}
+                  </Text>
                   <View
                     style={[
                       styles.otherStatusBadge,
@@ -493,7 +533,9 @@ export default function DashboardScreen() {
                         : styles.abandonedBadge,
                     ]}
                   >
-                    <Text style={styles.otherStatusText}>{project.status.toUpperCase()}</Text>
+                    <Text style={styles.otherStatusText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      {project.status.toUpperCase()}
+                    </Text>
                   </View>
                 </View>
 
@@ -501,7 +543,7 @@ export default function DashboardScreen() {
                 {project.status === 'paused' ? (
                   <View style={styles.otherCalloutCardPaused}>
                     <Text style={styles.otherCalloutEmoji}>⏸️</Text>
-                    <Text style={styles.otherCalloutText}>
+                    <Text style={styles.otherCalloutText} maxFontSizeMultiplier={1.3}>
                       Project Paused — Take a breath and resume when ready
                     </Text>
                   </View>
@@ -510,14 +552,14 @@ export default function DashboardScreen() {
                 {project.status === 'abandoned' ? (
                   <View style={styles.otherCalloutCardAbandoned}>
                     <Text style={styles.otherCalloutEmoji}>🛑</Text>
-                    <Text style={styles.otherCalloutText}>
+                    <Text style={styles.otherCalloutText} maxFontSizeMultiplier={1.3}>
                       Challenge Abandoned — Every attempt builds experience
                     </Text>
                   </View>
                 ) : null}
 
                 {project.cleanDescription ? (
-                  <Text style={styles.otherProjectDesc} numberOfLines={1}>
+                  <Text style={styles.otherProjectDesc} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                     {project.cleanDescription}
                   </Text>
                 ) : null}
@@ -525,17 +567,17 @@ export default function DashboardScreen() {
                 <View style={styles.otherFooterRow}>
                   <View style={styles.otherMetaLeft}>
                     <View style={styles.otherCategoryBadge}>
-                      <Text style={styles.otherCategoryText}>
+                      <Text style={styles.otherCategoryText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                         {project.displayCategory.toUpperCase()}
                       </Text>
                     </View>
                     <View style={styles.otherStreakBadge}>
-                      <Text style={styles.otherStreakBadgeText}>
+                      <Text style={styles.otherStreakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                         🔥 {project.bestStreak}d best
                       </Text>
                     </View>
                   </View>
-                  <Text style={styles.otherProgressText}>
+                  <Text style={styles.otherProgressText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                     {project.daysLogged} of {project.duration_days} days logged ({project.progressPct}%)
                   </Text>
                 </View>
@@ -561,13 +603,18 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.xxxl,
+    paddingBottom: theme.spacing.xxxl + 24,
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: theme.spacing.xs,
+    gap: 8,
+  },
+  greetingGroup: {
+    flex: 1,
+    flexShrink: 1,
   },
   greetingText: {
     fontSize: theme.fontSize.sm,
@@ -581,6 +628,7 @@ const styles = StyleSheet.create({
   signOutHeaderBtn: {
     paddingVertical: theme.spacing.xs,
     paddingHorizontal: theme.spacing.sm,
+    flexShrink: 0,
   },
   signOutHeaderText: {
     fontSize: theme.fontSize.sm,
@@ -613,15 +661,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   errorBannerText: {
     color: theme.colors.errorText,
     fontSize: theme.fontSize.sm,
     flex: 1,
+    flexShrink: 1,
   },
   retryLink: {
     marginLeft: theme.spacing.sm,
     padding: theme.spacing.xs,
+    flexShrink: 0,
   },
   retryLinkText: {
     color: theme.colors.primary,
@@ -633,17 +684,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: theme.spacing.md,
+    gap: 8,
   },
   sectionHeading: {
     fontSize: theme.fontSize.xl,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.text,
+    flex: 1,
+    flexShrink: 1,
   },
   createProjectBtn: {
     backgroundColor: theme.colors.primaryLight,
     paddingVertical: theme.spacing.xs + 2,
     paddingHorizontal: theme.spacing.md,
     borderRadius: theme.borderRadius.full,
+    flexShrink: 0,
   },
   createProjectBtnText: {
     color: theme.colors.primary,
@@ -692,12 +747,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: theme.spacing.xs,
     marginBottom: theme.spacing.xs + 2,
   },
   metaLeftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: theme.spacing.xs + 2,
+    flexShrink: 1,
   },
   streakBadge: {
     backgroundColor: '#fff7ed',
@@ -727,12 +786,14 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.xs,
     color: theme.colors.textMuted,
     fontWeight: theme.fontWeight.medium,
+    flexShrink: 0,
   },
   cardTitle: {
     fontSize: theme.fontSize.xl,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.text,
     marginBottom: 4,
+    flexShrink: 1,
   },
   cardDesc: {
     fontSize: theme.fontSize.sm,
@@ -744,6 +805,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 4,
     marginTop: theme.spacing.xs,
     marginBottom: 4,
   },
@@ -751,11 +814,13 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.text,
+    flexShrink: 1,
   },
   progressPctText: {
     fontSize: theme.fontSize.xs,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.primary,
+    flexShrink: 0,
   },
   progressBarTrack: {
     height: 8,
@@ -777,6 +842,7 @@ const styles = StyleSheet.create({
   challengeDayText: {
     fontSize: theme.fontSize.xs,
     color: theme.colors.textMuted,
+    flexShrink: 1,
   },
   nextStepBox: {
     backgroundColor: theme.colors.surfaceSecondary,
@@ -807,16 +873,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   loggedTodayBadge: {
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.successText,
+    flexShrink: 1,
   },
   cardActionBtn: {
     height: 38,
     paddingHorizontal: theme.spacing.md,
     marginVertical: 0,
+    flexShrink: 0,
   },
   cardActionBtnFull: {
     height: 42,
@@ -843,6 +912,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 4,
     marginBottom: 4,
   },
   otherProjectTitle: {
@@ -850,11 +921,13 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.text,
     flex: 1,
+    flexShrink: 1,
   },
   otherStatusBadge: {
     paddingHorizontal: theme.spacing.xs + 2,
     paddingVertical: 2,
     borderRadius: theme.borderRadius.sm,
+    flexShrink: 0,
   },
   pausedBadge: {
     backgroundColor: theme.colors.surfaceMuted,
@@ -873,6 +946,7 @@ const styles = StyleSheet.create({
   otherProgressText: {
     fontSize: theme.fontSize.xs,
     color: theme.colors.textMuted,
+    flexShrink: 1,
   },
   quoteCard: {
     backgroundColor: theme.colors.surfaceSecondary,
@@ -937,6 +1011,7 @@ const styles = StyleSheet.create({
     color: theme.colors.textSecondary,
     fontWeight: theme.fontWeight.medium,
     flex: 1,
+    flexShrink: 1,
   },
   otherProjectDesc: {
     fontSize: theme.fontSize.xs,
@@ -947,6 +1022,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 4,
     marginTop: 4,
   },
   otherCategoryBadge: {
@@ -963,7 +1040,9 @@ const styles = StyleSheet.create({
   otherMetaLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: theme.spacing.xs,
+    flexShrink: 1,
   },
   otherStreakBadge: {
     backgroundColor: theme.colors.surfaceMuted,
@@ -1043,14 +1122,17 @@ const styles = StyleSheet.create({
   completedStatsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     backgroundColor: theme.colors.surfaceSecondary,
     padding: theme.spacing.sm,
     borderRadius: theme.borderRadius.md,
     marginVertical: theme.spacing.sm,
+    gap: 4,
   },
   completedStatItem: {
     alignItems: 'center',
     flex: 1,
+    flexShrink: 1,
   },
   completedStatLabel: {
     fontSize: 10,

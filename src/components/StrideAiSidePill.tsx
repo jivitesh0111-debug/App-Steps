@@ -7,7 +7,7 @@ import {
   Modal,
   ScrollView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../theme';
 
 export interface StrideAiSidePillProps {
@@ -19,21 +19,26 @@ type ViewMode = 'none' | 'menu' | 'floating' | 'fullscreen';
 
 export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('none');
+  const insets = useSafeAreaInsets();
 
   const closeAll = () => setViewMode('none');
 
   return (
     <>
-      {/* Side-Docked Floating Pill Tab */}
+      {/* Floating Stride AI Pill - Positioned bottom-right above safe area with margin */}
       <TouchableOpacity
-        style={styles.dockedPill}
+        style={[
+          styles.floatingPill,
+          { bottom: Math.max(insets.bottom, 16) + 12 },
+        ]}
         onPress={() => setViewMode('menu')}
         activeOpacity={0.85}
         accessibilityRole="button"
-        accessibilityLabel="Open Stride AI Momentum Copilot"
+        accessibilityLabel="Open Stride AI"
       >
-        <Text style={styles.dockedSparkle}>✨</Text>
-        <Text style={styles.dockedText}>Stride AI</Text>
+        <Text style={styles.floatingPillText} maxFontSizeMultiplier={1.3}>
+          Stride AI
+        </Text>
       </TouchableOpacity>
 
       {/* Mode Selection Menu / Sheet */}
@@ -55,10 +60,13 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
           >
             <View style={styles.menuHeader}>
               <View style={styles.menuTitleRow}>
-                <Text style={styles.menuSparkle}>✨</Text>
-                <Text style={styles.menuTitle}>Stride AI</Text>
+                <Text style={styles.menuTitle} maxFontSizeMultiplier={1.3}>
+                  Stride AI
+                </Text>
                 <View style={styles.comingSoonBadge}>
-                  <Text style={styles.comingSoonBadgeText}>COMING SOON</Text>
+                  <Text style={styles.comingSoonBadgeText} maxFontSizeMultiplier={1.3}>
+                    COMING SOON
+                  </Text>
                 </View>
               </View>
               <TouchableOpacity
@@ -66,12 +74,14 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 style={styles.closeBtn}
               >
-                <Text style={styles.closeBtnText}>✕</Text>
+                <Text style={styles.closeBtnText} maxFontSizeMultiplier={1.3}>
+                  ✕
+                </Text>
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.menuSubtitle}>
-              Select your preferred view mode for Momentum Copilot:
+            <Text style={styles.menuSubtitle} maxFontSizeMultiplier={1.3}>
+              Select your preferred view mode for Stride AI:
             </Text>
 
             <TouchableOpacity
@@ -83,8 +93,10 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                 <Text style={styles.modeOptionIcon}>🗗</Text>
               </View>
               <View style={styles.modeOptionContent}>
-                <Text style={styles.modeOptionTitle}>Floating Window</Text>
-                <Text style={styles.modeOptionDesc}>
+                <Text style={styles.modeOptionTitle} maxFontSizeMultiplier={1.3}>
+                  Floating Window
+                </Text>
+                <Text style={styles.modeOptionDesc} maxFontSizeMultiplier={1.3}>
                   Compact overlay card right on top of your screen.
                 </Text>
               </View>
@@ -99,15 +111,19 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                 <Text style={styles.modeOptionIcon}>⛶</Text>
               </View>
               <View style={styles.modeOptionContent}>
-                <Text style={styles.modeOptionTitle}>Full Screen</Text>
-                <Text style={styles.modeOptionDesc}>
-                  Expanded interactive copilot preview with roadmap.
+                <Text style={styles.modeOptionTitle} maxFontSizeMultiplier={1.3}>
+                  Full Screen
+                </Text>
+                <Text style={styles.modeOptionDesc} maxFontSizeMultiplier={1.3}>
+                  Expanded interactive preview with roadmap.
                 </Text>
               </View>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.cancelBtn} onPress={closeAll}>
-              <Text style={styles.cancelBtnText}>Cancel</Text>
+              <Text style={styles.cancelBtnText} maxFontSizeMultiplier={1.3}>
+                Cancel
+              </Text>
             </TouchableOpacity>
           </TouchableOpacity>
         </TouchableOpacity>
@@ -125,10 +141,13 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
             {/* Header */}
             <View style={styles.floatingHeader}>
               <View style={styles.floatingTitleGroup}>
-                <Text style={styles.sparkleIcon}>✨</Text>
-                <Text style={styles.floatingTitle}>Stride AI</Text>
+                <Text style={styles.floatingTitle} maxFontSizeMultiplier={1.3}>
+                  Stride AI
+                </Text>
                 <View style={styles.comingSoonPill}>
-                  <Text style={styles.comingSoonPillText}>COMING SOON</Text>
+                  <Text style={styles.comingSoonPillText} maxFontSizeMultiplier={1.3}>
+                    COMING SOON
+                  </Text>
                 </View>
               </View>
               <View style={styles.floatingActionRow}>
@@ -152,23 +171,31 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
             </View>
 
             {/* Subtitle */}
-            <Text style={styles.copilotSubtitle}>Momentum Copilot</Text>
+            <Text style={styles.copilotSubtitle} maxFontSizeMultiplier={1.3}>
+              Stride AI Preview
+            </Text>
 
             {/* Polished Core Copy */}
-            <Text style={styles.copilotBody}>
+            <Text style={styles.copilotBody} maxFontSizeMultiplier={1.3}>
               Your context-aware build partner. Stride AI analyzes your project description, category, and daily blockers to turn vague roadblocks into concrete 15-minute execution steps.
             </Text>
 
             {/* Feature Pills */}
             <View style={styles.featurePillsRow}>
               <View style={styles.featurePill}>
-                <Text style={styles.featurePillText}>🎯 Blocker Analysis</Text>
+                <Text style={styles.featurePillText} maxFontSizeMultiplier={1.3}>
+                  🎯 Blocker Analysis
+                </Text>
               </View>
               <View style={styles.featurePill}>
-                <Text style={styles.featurePillText}>⚡ 15-Min Execution</Text>
+                <Text style={styles.featurePillText} maxFontSizeMultiplier={1.3}>
+                  ⚡ 15-Min Execution
+                </Text>
               </View>
               <View style={styles.featurePill}>
-                <Text style={styles.featurePillText}>🧠 Context-Aware</Text>
+                <Text style={styles.featurePillText} maxFontSizeMultiplier={1.3}>
+                  🧠 Context-Aware
+                </Text>
               </View>
             </View>
 
@@ -178,7 +205,9 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                 style={styles.expandToFullBtn}
                 onPress={() => setViewMode('fullscreen')}
               >
-                <Text style={styles.expandToFullText}>Expand to Full Screen →</Text>
+                <Text style={styles.expandToFullText} maxFontSizeMultiplier={1.3}>
+                  Expand to Full Screen →
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -200,7 +229,9 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
               accessibilityRole="button"
               accessibilityLabel="Back to Project"
             >
-              <Text style={styles.backBtnText}>← Back</Text>
+              <Text style={styles.backBtnText} maxFontSizeMultiplier={1.3}>
+                ← Back
+              </Text>
             </TouchableOpacity>
 
             <View style={styles.fullScreenHeaderRight}>
@@ -210,7 +241,9 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                 accessibilityRole="button"
                 accessibilityLabel="Switch to Floating Window"
               >
-                <Text style={styles.floatSwitchText}>🗗 Floating Window</Text>
+                <Text style={styles.floatSwitchText} maxFontSizeMultiplier={1.3}>
+                  🗗 Floating Window
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={closeAll}
@@ -218,7 +251,9 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                 accessibilityRole="button"
                 accessibilityLabel="Close"
               >
-                <Text style={styles.closeBtnText}>✕</Text>
+                <Text style={styles.closeBtnText} maxFontSizeMultiplier={1.3}>
+                  ✕
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -227,86 +262,113 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
             {/* Hero Card */}
             <View style={styles.fullScreenHero}>
               <View style={styles.heroBadgeRow}>
-                <Text style={styles.heroSparkle}>✨</Text>
-                <Text style={styles.heroBadgeTitle}>STRIDE AI</Text>
+                <Text style={styles.heroBadgeTitle} maxFontSizeMultiplier={1.3}>
+                  STRIDE AI
+                </Text>
                 <View style={styles.comingSoonBadge}>
-                  <Text style={styles.comingSoonBadgeText}>COMING SOON</Text>
+                  <Text style={styles.comingSoonBadgeText} maxFontSizeMultiplier={1.3}>
+                    COMING SOON
+                  </Text>
                 </View>
               </View>
 
-              <Text style={styles.heroTitle}>Momentum Copilot</Text>
+              <Text style={styles.heroTitle} maxFontSizeMultiplier={1.3}>
+                Stride AI
+              </Text>
 
               {/* Polished Core Copy */}
-              <Text style={styles.heroBody}>
+              <Text style={styles.heroBody} maxFontSizeMultiplier={1.3}>
                 Your context-aware build partner. Stride AI analyzes your project description, category, and daily blockers to turn vague roadblocks into concrete 15-minute execution steps.
               </Text>
             </View>
 
             {/* Interactive Preview of How Stride AI Works */}
             <View style={styles.previewSection}>
-              <Text style={styles.previewHeading}>HOW STRIDE AI WORKS</Text>
+              <Text style={styles.previewHeading} maxFontSizeMultiplier={1.3}>
+                HOW STRIDE AI WORKS
+              </Text>
 
               <View style={styles.stepCard}>
                 <View style={styles.stepBadge}>
-                  <Text style={styles.stepBadgeText}>1. INPUT</Text>
+                  <Text style={styles.stepBadgeText} maxFontSizeMultiplier={1.3}>
+                    1. YOUR INPUT
+                  </Text>
                 </View>
-                <Text style={styles.stepTitle}>You record your daily log & blockers</Text>
-                <Text style={styles.stepExample}>
-                  &ldquo;Stuck on state syncing across tabs and getting frustrated.&rdquo;
+                <Text style={styles.stepTitle} maxFontSizeMultiplier={1.3}>
+                  Daily Blocker Logged
+                </Text>
+                <Text style={styles.stepExample} maxFontSizeMultiplier={1.3}>
+                  &ldquo;Stuck on structuring the SQLite schema for local offline caching.&rdquo;
                 </Text>
               </View>
 
               <View style={styles.stepCard}>
                 <View style={[styles.stepBadge, styles.stepBadgeAi]}>
-                  <Text style={[styles.stepBadgeText, styles.stepBadgeAiText]}>2. STRIDE AI</Text>
+                  <Text style={[styles.stepBadgeText, styles.stepBadgeAiText]} maxFontSizeMultiplier={1.3}>
+                    2. STRIDE AI
+                  </Text>
                 </View>
-                <Text style={styles.stepTitle}>Deconstructs the roadblock</Text>
-                <Text style={styles.stepExample}>
-                  Analyzes your {category || 'project'} category and splits the roadblock into one atomic, low-friction task.
+                <Text style={styles.stepTitle} maxFontSizeMultiplier={1.3}>
+                  Actionable 15-Minute Slice
+                </Text>
+                <Text style={styles.stepExample} maxFontSizeMultiplier={1.3}>
+                  &ldquo;Define just 2 core tables in a scratch file first, test one INSERT query, and commit.&rdquo;
                 </Text>
               </View>
 
               <View style={styles.stepCard}>
                 <View style={[styles.stepBadge, styles.stepBadgeSuccess]}>
-                  <Text style={[styles.stepBadgeText, styles.stepBadgeSuccessText]}>3. ACTION</Text>
+                  <Text style={[styles.stepBadgeText, styles.stepBadgeSuccessText]} maxFontSizeMultiplier={1.3}>
+                    3. OUTCOME
+                  </Text>
                 </View>
-                <Text style={styles.stepTitle}>15-minute concrete next step</Text>
-                <Text style={styles.stepExampleSuccess}>
-                  &ldquo;Isolate state in a single test file and mock one event payload (15 min).&rdquo;
+                <Text style={styles.stepTitle} maxFontSizeMultiplier={1.3}>
+                  Unblocked Daily Momentum
+                </Text>
+                <Text style={styles.stepExampleSuccess} maxFontSizeMultiplier={1.3}>
+                  ✓ Streak preserved • Progress made • No zero days
                 </Text>
               </View>
             </View>
 
-            {/* What's Coming */}
+            {/* Capabilities Overview */}
             <View style={styles.featuresSection}>
-              <Text style={styles.previewHeading}>COPILOT CAPABILITIES</Text>
+              <Text style={styles.previewHeading} maxFontSizeMultiplier={1.3}>
+                STRIDE AI CAPABILITIES
+              </Text>
 
               <View style={styles.featureItem}>
-                <Text style={styles.featureItemIcon}>⚡</Text>
+                <Text style={styles.featureItemIcon}>🧩</Text>
                 <View style={styles.featureItemTextGroup}>
-                  <Text style={styles.featureItemTitle}>15-Minute Task Slicing</Text>
-                  <Text style={styles.featureItemDesc}>
-                    Converts intimidating 6-hour hurdles into 15-minute bite-sized steps that preserve your daily streak.
+                  <Text style={styles.featureItemTitle} maxFontSizeMultiplier={1.3}>
+                    Contextual Problem Slicing
+                  </Text>
+                  <Text style={styles.featureItemDesc} maxFontSizeMultiplier={1.3}>
+                    Breaks daunting challenges into 15-minute, single-focus micro-actions tailored to your project category.
                   </Text>
                 </View>
               </View>
 
               <View style={styles.featureItem}>
-                <Text style={styles.featureItemIcon}>🎯</Text>
+                <Text style={styles.featureItemIcon}>🛡️</Text>
                 <View style={styles.featureItemTextGroup}>
-                  <Text style={styles.featureItemTitle}>Category-Aware Intelligence</Text>
-                  <Text style={styles.featureItemDesc}>
-                    Tailored specifically to software engineering, open source, learning, and creative design workflows.
+                  <Text style={styles.featureItemTitle} maxFontSizeMultiplier={1.3}>
+                    Streak Shielding
+                  </Text>
+                  <Text style={styles.featureItemDesc} maxFontSizeMultiplier={1.3}>
+                    Prevents zero days by offering minimum viable daily progress options when you are running short on time.
                   </Text>
                 </View>
               </View>
 
               <View style={styles.featureItem}>
-                <Text style={styles.featureItemIcon}>🧠</Text>
+                <Text style={styles.featureItemIcon}>💡</Text>
                 <View style={styles.featureItemTextGroup}>
-                  <Text style={styles.featureItemTitle}>Context Memory</Text>
-                  <Text style={styles.featureItemDesc}>
-                    Remembers your previous daily logs, what worked, and your momentum patterns for {projectName || 'your project'}.
+                  <Text style={styles.featureItemTitle} maxFontSizeMultiplier={1.3}>
+                    Blocker Antidotes
+                  </Text>
+                  <Text style={styles.featureItemDesc} maxFontSizeMultiplier={1.3}>
+                    Analyzes patterns across past project logs to suggest solutions for recurring roadblocks.
                   </Text>
                 </View>
               </View>
@@ -319,31 +381,24 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
 }
 
 const styles = StyleSheet.create({
-  dockedPill: {
+  floatingPill: {
     position: 'absolute',
-    right: 0,
-    top: 210,
+    right: 16,
     zIndex: 99,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: theme.colors.primary,
-    paddingVertical: 9,
-    paddingLeft: 12,
-    paddingRight: 10,
-    borderTopLeftRadius: theme.borderRadius.full,
-    borderBottomLeftRadius: theme.borderRadius.full,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: theme.borderRadius.full,
     shadowColor: '#000',
-    shadowOffset: { width: -2, height: 2 },
-    shadowOpacity: 0.15,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
     shadowRadius: 6,
     elevation: 6,
-    gap: 4,
   },
-  dockedSparkle: {
-    fontSize: 14,
-  },
-  dockedText: {
-    fontSize: theme.fontSize.xs,
+  floatingPillText: {
+    fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.extraBold,
     color: '#ffffff',
     letterSpacing: 0.5,
@@ -376,10 +431,7 @@ const styles = StyleSheet.create({
   menuTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-  },
-  menuSparkle: {
-    fontSize: theme.fontSize.lg,
+    gap: 8,
   },
   menuTitle: {
     fontSize: theme.fontSize.lg,
@@ -483,10 +535,7 @@ const styles = StyleSheet.create({
   floatingTitleGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-  },
-  sparkleIcon: {
-    fontSize: theme.fontSize.base,
+    gap: 8,
   },
   floatingTitle: {
     fontSize: theme.fontSize.base,
@@ -626,11 +675,8 @@ const styles = StyleSheet.create({
   heroBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     marginBottom: theme.spacing.xs,
-  },
-  heroSparkle: {
-    fontSize: theme.fontSize.lg,
   },
   heroBadgeTitle: {
     fontSize: theme.fontSize.xs,

@@ -30,7 +30,11 @@ export function Input({
 
   return (
     <View style={styles.container}>
-      {label ? <Text style={styles.label}>{label}</Text> : null}
+      {label ? (
+        <Text style={styles.label} maxFontSizeMultiplier={1.3}>
+          {label}
+        </Text>
+      ) : null}
       <View style={styles.inputWrapper}>
         <TextInput
           style={[
@@ -42,6 +46,7 @@ export function Input({
           placeholderTextColor={theme.colors.textMuted}
           autoCapitalize="none"
           secureTextEntry={hasToggle ? isSecure : secureTextEntry}
+          maxFontSizeMultiplier={1.3}
           {...props}
         />
         {hasToggle ? (
@@ -53,14 +58,20 @@ export function Input({
             accessibilityRole="button"
             accessibilityLabel={isSecure ? 'Show password' : 'Hide password'}
           >
-            <Text style={styles.toggleText}>{isSecure ? 'Show' : 'Hide'}</Text>
+            <Text style={styles.toggleText} maxFontSizeMultiplier={1.3}>
+              {isSecure ? 'Show' : 'Hide'}
+            </Text>
           </TouchableOpacity>
         ) : null}
       </View>
       {error ? (
-        <Text style={styles.errorText}>{error}</Text>
+        <Text style={styles.errorText} maxFontSizeMultiplier={1.3}>
+          {error}
+        </Text>
       ) : helperText ? (
-        <Text style={styles.helperText}>{helperText}</Text>
+        <Text style={styles.helperText} maxFontSizeMultiplier={1.3}>
+          {helperText}
+        </Text>
       ) : null}
     </View>
   );
