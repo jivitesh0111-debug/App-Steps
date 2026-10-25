@@ -69,6 +69,14 @@ export async function createMilestone(
       };
     }
 
+    const trimmedDueDate = params.dueDate?.trim();
+    if (!trimmedDueDate) {
+      return {
+        milestone: null,
+        error: 'Target due date is required.',
+      };
+    }
+
     // Client-side count check before insert (trigger also enforces <= 10)
     const { count, error: countErr } = await supabase
       .from('milestones')
@@ -88,7 +96,7 @@ export async function createMilestone(
         project_id: params.projectId,
         title: trimmedTitle,
         description: trimmedDesc,
-        due_date: params.dueDate ? params.dueDate.trim() || null : null,
+        due_date: trimmedDueDate,
       })
       .select()
       .single();
@@ -144,7 +152,14 @@ export async function updateMilestone(
     }
 
     if (params.dueDate !== undefined) {
-      payload.due_date = params.dueDate ? params.dueDate.trim() || null : null;
+      const trimmedDueDate = params.dueDate ? params.dueDate.trim() : '';
+      if (!trimmedDueDate) {
+        return {
+          milestone: null,
+          error: 'Target due date is required.',
+        };
+      }
+      payload.due_date = trimmedDueDate;
     }
 
     const { data, error } = await supabase

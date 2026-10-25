@@ -446,35 +446,39 @@ export default function ProjectDetailScreen() {
               </View>
             </View>
 
-            <View style={styles.streakDivider} />
+            {streakInfo.currentStreak >= 2 ? (
+              <>
+                <View style={styles.streakDivider} />
+                <View style={styles.streakCol}>
+                  <View style={styles.streakIconWrap}>
+                    <Text style={styles.streakEmoji}>🔥</Text>
+                  </View>
+                  <View style={styles.streakTextWrap}>
+                    <Text style={styles.streakLabel}>Current Streak</Text>
+                    <Text style={styles.streakValue}>
+                      {streakInfo.currentStreak} days
+                    </Text>
+                  </View>
+                </View>
+              </>
+            ) : null}
 
-            <View style={styles.streakCol}>
-              <View style={styles.streakIconWrap}>
-                <Text style={styles.streakEmoji}>🔥</Text>
-              </View>
-              <View style={styles.streakTextWrap}>
-                <Text style={styles.streakLabel}>Current Streak</Text>
-                <Text style={styles.streakValue}>
-                  {streakInfo.currentStreak}{' '}
-                  {streakInfo.currentStreak === 1 ? 'day' : 'days'}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.streakDivider} />
-
-            <View style={styles.streakCol}>
-              <View style={styles.streakIconWrap}>
-                <Text style={styles.streakEmoji}>🏆</Text>
-              </View>
-              <View style={styles.streakTextWrap}>
-                <Text style={styles.streakLabel}>Best Streak</Text>
-                <Text style={styles.streakValue}>
-                  {streakInfo.bestStreak}{' '}
-                  {streakInfo.bestStreak === 1 ? 'day' : 'days'}
-                </Text>
-              </View>
-            </View>
+            {streakInfo.bestStreak >= 2 ? (
+              <>
+                <View style={styles.streakDivider} />
+                <View style={styles.streakCol}>
+                  <View style={styles.streakIconWrap}>
+                    <Text style={styles.streakEmoji}>🏆</Text>
+                  </View>
+                  <View style={styles.streakTextWrap}>
+                    <Text style={styles.streakLabel}>Best Streak</Text>
+                    <Text style={styles.streakValue}>
+                      {streakInfo.bestStreak} days
+                    </Text>
+                  </View>
+                </View>
+              </>
+            ) : null}
           </View>
         </View>
 
@@ -602,6 +606,8 @@ export default function ProjectDetailScreen() {
           projectId={project.id}
           projectStatus={project.status}
           milestones={milestones}
+          startDate={project.start_date}
+          endDate={endDate}
           onMilestonesChange={refreshMilestones}
         />
 

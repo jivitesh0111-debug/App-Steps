@@ -312,16 +312,20 @@ export default function DashboardScreen() {
                         {project.displayCategory.toUpperCase()}
                       </Text>
                     </View>
-                    <View style={styles.streakBadge}>
-                      <Text style={styles.streakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        🔥 {project.currentStreak}d streak
-                      </Text>
-                    </View>
-                    <View style={styles.bestStreakBadge}>
-                      <Text style={styles.bestStreakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        🏆 {project.bestStreak}d best
-                      </Text>
-                    </View>
+                    {project.currentStreak >= 2 ? (
+                      <View style={styles.streakBadge}>
+                        <Text style={styles.streakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          🔥 {project.currentStreak}d streak
+                        </Text>
+                      </View>
+                    ) : null}
+                    {project.bestStreak >= 2 ? (
+                      <View style={styles.bestStreakBadge}>
+                        <Text style={styles.bestStreakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          🏆 {project.bestStreak}d best
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                   <Text style={styles.durationBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                     {project.duration_days}-Day Sprint
@@ -476,22 +480,26 @@ export default function DashboardScreen() {
                         {project.daysLogged} of {project.duration_days}
                       </Text>
                     </View>
-                    <View style={styles.completedStatItem}>
-                      <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        CURRENT STREAK
-                      </Text>
-                      <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        🔥 {project.currentStreak}d
-                      </Text>
-                    </View>
-                    <View style={styles.completedStatItem}>
-                      <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        BEST STREAK
-                      </Text>
-                      <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        🏆 {project.bestStreak}d
-                      </Text>
-                    </View>
+                    {project.currentStreak >= 2 ? (
+                      <View style={styles.completedStatItem}>
+                        <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          CURRENT STREAK
+                        </Text>
+                        <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          🔥 {project.currentStreak}d
+                        </Text>
+                      </View>
+                    ) : null}
+                    {project.bestStreak >= 2 ? (
+                      <View style={styles.completedStatItem}>
+                        <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          BEST STREAK
+                        </Text>
+                        <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          🏆 {project.bestStreak}d
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </TouchableOpacity>
 
@@ -571,11 +579,13 @@ export default function DashboardScreen() {
                         {project.displayCategory.toUpperCase()}
                       </Text>
                     </View>
-                    <View style={styles.otherStreakBadge}>
-                      <Text style={styles.otherStreakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        🔥 {project.bestStreak}d best
-                      </Text>
-                    </View>
+                    {project.bestStreak >= 2 ? (
+                      <View style={styles.otherStreakBadge}>
+                        <Text style={styles.otherStreakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          🔥 {project.bestStreak}d best
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                   <Text style={styles.otherProgressText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                     {project.daysLogged} of {project.duration_days} days logged ({project.progressPct}%)

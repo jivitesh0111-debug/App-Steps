@@ -29,6 +29,8 @@ const ERROR_MESSAGE_MAP: Record<string, string> = {
   MILESTONE_LIMIT_EXCEEDED: 'You have reached the maximum limit of 10 milestones for this project.',
   INVALID_MILESTONE_TITLE: 'Milestone title must be between 1 and 100 characters.',
   MILESTONE_DESCRIPTION_TOO_LONG: 'Milestone description must not exceed 500 characters.',
+  MILESTONE_DUE_DATE_REQUIRED: 'Milestone target due date is required.',
+  MILESTONE_DUE_DATE_OUT_OF_RANGE: 'Milestone due date must be within the project challenge window.',
   CANNOT_UPDATE_ABANDONED_PROJECT_MILESTONE: 'Cannot modify milestones on an abandoned project.',
   CANNOT_COMPLETE_ABANDONED_PROJECT: 'An abandoned project cannot be marked as completed.',
   CANNOT_CHANGE_TERMINAL_PROJECT_STATUS: 'This project has reached a final status and cannot be reopened.',

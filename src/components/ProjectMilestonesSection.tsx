@@ -26,6 +26,8 @@ export interface ProjectMilestonesSectionProps {
   projectId: string;
   projectStatus: ProjectStatus;
   milestones: Milestone[];
+  startDate?: string;
+  endDate?: string;
   onMilestonesChange: () => void | Promise<void>;
 }
 
@@ -33,6 +35,8 @@ export function ProjectMilestonesSection({
   projectId,
   projectStatus,
   milestones,
+  startDate,
+  endDate,
   onMilestonesChange,
 }: ProjectMilestonesSectionProps) {
   const [modalVisible, setModalVisible] = useState(false);
@@ -99,8 +103,20 @@ export function ProjectMilestonesSection({
     }
 
     const trimmedDueDate = dueDate.trim();
-    if (trimmedDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(trimmedDueDate)) {
+    if (!trimmedDueDate) {
+      setModalError('Target due date is required (YYYY-MM-DD).');
+      return;
+    }
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmedDueDate)) {
       setModalError('Due date must be in YYYY-MM-DD format (e.g. 2026-10-25).');
+      return;
+    }
+
+    if (startDate && endDate && (trimmedDueDate < startDate || trimmedDueDate > endDate)) {
+      setModalError(
+        `Due date must be within the project challenge window (${startDate} to ${endDate}).`
+      );
       return;
     }
 
@@ -112,7 +128,7 @@ export function ProjectMilestonesSection({
         const { error } = await updateMilestone(editingMilestone.id, {
           title: trimmedTitle,
           description: trimmedDesc || null,
-          dueDate: trimmedDueDate || null,
+          dueDate: trimmedDueDate,
         });
 
         if (error) {
@@ -125,7 +141,7 @@ export function ProjectMilestonesSection({
           projectId,
           title: trimmedTitle,
           description: trimmedDesc || null,
-          dueDate: trimmedDueDate || null,
+          dueDate: trimmedDueDate,
         });
 
         if (error) {
@@ -435,7 +451,7 @@ export function ProjectMilestonesSection({
 
               {/* Due Date Field */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Target Due Date (optional)</Text>
+                <Text style={styles.inputLabel}>Target Due Date *</Text>
                 <TextInput
                   style={styles.textInput}
                   value={dueDate}
