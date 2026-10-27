@@ -109,7 +109,7 @@ export default function ConsentScreen() {
           value={displayName}
           onChangeText={setDisplayName}
           maxLength={32}
-          helperText="Visible to other members in challenge groups (2-32 chars)."
+          helperText="Your profile name displayed across your dashboard and challenges (2-32 chars)."
         />
 
         {/* 18+ Attestation Checkbox */}
@@ -140,14 +140,25 @@ export default function ConsentScreen() {
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.policyLink}
-          onPress={() => router.push('/privacy')}
-          accessibilityRole="button"
-          accessibilityLabel="Read Privacy Policy"
-        >
-          <Text style={styles.policyLinkText}>Read Privacy Policy →</Text>
-        </TouchableOpacity>
+        <View style={styles.policyLinksRow}>
+          <TouchableOpacity
+            style={styles.policyLink}
+            onPress={() => router.push('/terms')}
+            accessibilityRole="button"
+            accessibilityLabel="Read Terms of Service"
+          >
+            <Text style={styles.policyLinkText}>Terms of Service</Text>
+          </TouchableOpacity>
+          <Text style={styles.policyLinkDot}>•</Text>
+          <TouchableOpacity
+            style={styles.policyLink}
+            onPress={() => router.push('/privacy')}
+            accessibilityRole="button"
+            accessibilityLabel="Read Privacy Policy"
+          >
+            <Text style={styles.policyLinkText}>Privacy Policy</Text>
+          </TouchableOpacity>
+        </View>
 
         <Button
           title="Confirm & Continue"
@@ -240,16 +251,24 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.sm,
     marginBottom: theme.spacing.xl,
   },
-  policyLink: {
-    alignSelf: 'flex-start',
+  policyLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
     marginTop: -theme.spacing.sm,
     marginBottom: theme.spacing.lg,
+  },
+  policyLink: {
     paddingVertical: 4,
   },
   policyLinkText: {
     fontSize: theme.fontSize.xs + 1,
     color: theme.colors.primary,
     fontWeight: theme.fontWeight.semiBold,
+  },
+  policyLinkDot: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textMuted,
   },
   footer: {
     alignItems: 'center',

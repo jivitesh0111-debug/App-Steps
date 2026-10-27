@@ -118,7 +118,7 @@ export default function SignInScreen() {
       <ScrollView ref={scrollViewRef} contentContainerStyle={styles.container}>
         <Text style={styles.title}>Welcome Back</Text>
         <Text style={styles.subtitle}>
-          Sign in to access your projects and challenge groups.
+          Sign in to access your challenge projects, daily logs, and momentum.
         </Text>
 
         {isAccountDeleted ? (
@@ -203,6 +203,10 @@ export default function SignInScreen() {
         </View>
 
         <View style={styles.legalFooter}>
+          <TouchableOpacity onPress={() => router.push('/terms')}>
+            <Text style={styles.legalFooterLink}>Terms of Service</Text>
+          </TouchableOpacity>
+          <Text style={styles.legalFooterDot}>•</Text>
           <TouchableOpacity onPress={() => router.push('/privacy')}>
             <Text style={styles.legalFooterLink}>Privacy Policy</Text>
           </TouchableOpacity>
@@ -312,12 +316,19 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.medium,
   },
   legalFooter: {
+    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
     marginTop: theme.spacing.lg,
+    gap: theme.spacing.sm,
   },
   legalFooterLink: {
     fontSize: theme.fontSize.xs + 1,
     color: theme.colors.textMuted,
     fontWeight: theme.fontWeight.medium,
+  },
+  legalFooterDot: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textMuted,
   },
 });

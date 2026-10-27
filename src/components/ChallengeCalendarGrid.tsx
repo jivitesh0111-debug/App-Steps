@@ -113,10 +113,10 @@ export function ChallengeCalendarGrid({
       {/* Grid Header & Progress */}
       <View style={styles.headerRow}>
         <View style={styles.headerTextGroup}>
-          <Text style={styles.headerTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+          <Text style={styles.headerTitle} maxFontSizeMultiplier={1.3}>
             Challenge Calendar
           </Text>
-          <Text style={styles.headerSubtitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+          <Text style={styles.headerSubtitle} maxFontSizeMultiplier={1.3}>
             {loggedCount} of {durationDays} days logged
           </Text>
         </View>
@@ -381,17 +381,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    columnGap: theme.spacing.sm,
+    rowGap: theme.spacing.xs,
     marginBottom: theme.spacing.sm,
-    gap: 8,
   },
   headerTextGroup: {
-    flex: 1,
+    flexGrow: 1,
     flexShrink: 1,
+    minWidth: 160,
   },
   headerTitle: {
     fontSize: theme.fontSize.lg,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.text,
+    flexWrap: 'wrap',
   },
   headerSubtitle: {
     fontSize: theme.fontSize.xs,

@@ -21,17 +21,19 @@ function RootLayoutNav() {
     const onConsent = segs[1] === 'consent';
     const onAuthCallback = segs[0] === 'auth' && segs[1] === 'callback';
     const onPrivacy = segs[0] === 'privacy';
+    const onTerms = segs[0] === 'terms';
+    const isPublicLegal = onPrivacy || onTerms;
 
     if (!session || !user) {
-      if (!inAuthGroup && !onAuthCallback && !onPrivacy) {
+      if (!inAuthGroup && !onAuthCallback && !isPublicLegal) {
         router.replace('/(auth)/welcome');
       }
     } else if (!isEmailVerified) {
-      if (!onVerifyEmail && !onPrivacy) {
+      if (!onVerifyEmail && !isPublicLegal) {
         router.replace('/(auth)/verify-email');
       }
     } else if (!hasConsent) {
-      if (!onConsent && !onPrivacy) {
+      if (!onConsent && !isPublicLegal) {
         router.replace('/(auth)/consent');
       }
     } else {
@@ -57,6 +59,7 @@ function RootLayoutNav() {
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
       <Stack.Screen name="account" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="terms" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="privacy" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="projects/new" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="projects/[id]/index" options={{ animation: 'slide_from_right' }} />

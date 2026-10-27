@@ -394,17 +394,9 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
               accessibilityLabel="Launch Floating Window"
             >
               <View style={styles.modeOptionIconBox}>
-                {/* Crisp mini-window illustration */}
-                <View style={styles.miniWindowIcon}>
-                  <View style={styles.miniWindowTitleBar}>
-                    <View style={styles.miniWindowDot} />
-                    <View style={styles.miniWindowDot} />
-                  </View>
-                  <View style={styles.miniWindowBody}>
-                    <View style={styles.miniWindowLine} />
-                    <View style={styles.miniWindowLineShort} />
-                  </View>
-                </View>
+                <Text style={styles.floatingWindowIconText} maxFontSizeMultiplier={1.3}>
+                  ❐
+                </Text>
               </View>
               <View style={styles.modeOptionContent}>
                 <Text style={styles.modeOptionTitle} maxFontSizeMultiplier={1.3}>
@@ -934,6 +926,11 @@ const styles = StyleSheet.create({
     width: 8,
     backgroundColor: theme.colors.borderSubtle,
     borderRadius: 1,
+  },
+  floatingWindowIconText: {
+    fontSize: 20,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.primary,
   },
   fullScreenIconText: {
     fontSize: 18,

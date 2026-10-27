@@ -152,7 +152,7 @@ export const CATEGORY_SUGGESTIONS: Record<ProjectCategory, ProjectSuggestion[]> 
       id: 'oth-3',
       category: 'other',
       problem: 'Lack of external feedback or feeling isolated',
-      solution: 'Share today’s raw progress or screenshot with one peer or accountability group for immediate momentum.',
+      solution: 'Share today’s raw progress or screenshot with a trusted friend or peer for immediate momentum.',
       actionableStep: 'Post a quick 1-sentence update of what you created today.',
     },
     {

@@ -54,26 +54,26 @@ export default function PrivacyPolicyScreen() {
           <View style={styles.versionRow}>
             <View style={styles.versionBadge}>
               <Text style={styles.versionBadgeText} maxFontSizeMultiplier={1.3}>
-                VERSION 1.0 • OCTOBER 2026
+                LAST UPDATED: [LAST UPDATED]
               </Text>
             </View>
             <View style={styles.activePill}>
               <Text style={styles.activePillText} maxFontSizeMultiplier={1.3}>
-                Active
+                Alpha Release
               </Text>
             </View>
           </View>
 
           <Text style={styles.heroTitle} maxFontSizeMultiplier={1.3}>
-            Privacy & Data Stewardship
+            Privacy Policy
           </Text>
           <Text style={styles.heroSubtitle} maxFontSizeMultiplier={1.3}>
-            App Steps is built around personal accountability and software craft. We believe your
-            focus, project notes, and habit data belong exclusively to you.
+            This policy describes what data App Steps collects, how it is stored in the cloud, and
+            how third-party services are used. We believe your project notes and habits belong to you.
           </Text>
         </View>
 
-        {/* Core Principles */}
+        {/* 1. Core Principles */}
         <View style={styles.sectionCard}>
           <Text style={styles.sectionHeading} maxFontSizeMultiplier={1.3}>
             1. Core Principles
@@ -85,8 +85,8 @@ export default function PrivacyPolicyScreen() {
                 Zero Third-Party Ad Tracking
               </Text>
               <Text style={styles.bulletDesc} maxFontSizeMultiplier={1.3}>
-                We do not use advertising SDKs, behavioral tracking beacons, or cross-app analytics
-                trackers. We never sell, rent, or broker your personal information.
+                We do not include advertising SDKs, behavioral ad networks, or cross-app tracking
+                beacons. We do not sell, rent, or trade your personal information.
               </Text>
             </View>
           </View>
@@ -95,12 +95,11 @@ export default function PrivacyPolicyScreen() {
             <Text style={styles.bulletSymbol}>🔒</Text>
             <View style={styles.bulletTextGroup}>
               <Text style={styles.bulletTitle} maxFontSizeMultiplier={1.3}>
-                Row-Level Security (RLS)
+                Row-Level Database Protection
               </Text>
               <Text style={styles.bulletDesc} maxFontSizeMultiplier={1.3}>
-                Every database table is guarded by strict PostgreSQL Row-Level Security rules. Only
-                your authenticated session can query or modify your personal projects, daily logs,
-                and milestone progress.
+                Database tables enforce PostgreSQL Row-Level Security (RLS) rules. Your
+                authenticated user session can query and update only your own records.
               </Text>
             </View>
           </View>
@@ -109,163 +108,189 @@ export default function PrivacyPolicyScreen() {
             <Text style={styles.bulletSymbol}>⚡</Text>
             <View style={styles.bulletTextGroup}>
               <Text style={styles.bulletTitle} maxFontSizeMultiplier={1.3}>
-                Instant Self-Service Deletion
+                Self-Service Deletion
               </Text>
               <Text style={styles.bulletDesc} maxFontSizeMultiplier={1.3}>
-                You retain complete sovereignty over your data. You can permanently erase your entire
-                account and all associated logs anytime with one confirmation in the app.
+                You can permanently erase your entire account, authentication record, and all
+                stored cloud data anytime directly within the app.
               </Text>
             </View>
           </View>
         </View>
 
-        {/* What Data We Store */}
+        {/* 2. What Data We Store */}
         <View style={styles.sectionCard}>
           <Text style={styles.sectionHeading} maxFontSizeMultiplier={1.3}>
-            2. Information We Collect & Store
+            2. Data We Collect &amp; Cloud Storage
           </Text>
 
           <View style={styles.subCategoryBlock}>
             <Text style={styles.subCategoryTitle} maxFontSizeMultiplier={1.3}>
-              Account & Legal Attestation
+              Account Credentials &amp; Profile
             </Text>
             <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
-              • <Text style={styles.boldText}>Email & Password:</Text> Stored securely in Supabase
-              Auth using cryptographic salted hashes.
+              • <Text style={styles.boldText}>Email &amp; Password:</Text> Handled by Supabase Auth
+              using salted password hashes.
             </Text>
             <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
-              • <Text style={styles.boldText}>Profile & Timezone:</Text> Your display name and
-              primary timezone (used to anchor daily streak calculations to your local calendar).
+              • <Text style={styles.boldText}>Display Name &amp; Timezone:</Text> Your profile name
+              and preferred timezone (used to align daily challenge windows to your local calendar).
             </Text>
             <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
-              • <Text style={styles.boldText}>Consent Records:</Text> Timestamps recording your
-              affirmation of 18+ age eligibility and agreement to Terms & Privacy v1.0.
+              • <Text style={styles.boldText}>Age &amp; Terms Records:</Text> Timestamps recording
+              your affirmation of being 18+ and acceptance of our terms.
             </Text>
           </View>
 
           <View style={styles.subCategoryBlock}>
             <Text style={styles.subCategoryTitle} maxFontSizeMultiplier={1.3}>
-              Projects & Progress Tracking
+              Cloud Storage of Projects &amp; Progress
             </Text>
             <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
-              • <Text style={styles.boldText}>Challenge Projects:</Text> Project title, category,
-              15-day or 30-day duration, start date, and status (active, paused, completed, abandoned).
+              Your project tracking data is stored in the cloud in our Supabase PostgreSQL database
+              so your progress syncs reliably across your sessions:
             </Text>
             <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
-              • <Text style={styles.boldText}>Daily Work Logs:</Text> The calendar date of work,
-              summary of what you finished, optional blockers encountered, next action step, and
-              time spent.
+              • <Text style={styles.boldText}>Projects:</Text> Title, category, duration (15 or 30
+              days), start date, and status (active, paused, completed, abandoned).
+            </Text>
+            <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
+              • <Text style={styles.boldText}>Daily Work Logs:</Text> The date worked, completion
+              notes, optional blockers, next step, and time spent.
             </Text>
             <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
               • <Text style={styles.boldText}>Milestones:</Text> Milestone titles, target due dates,
-              and completion timestamps.
+              and completion status.
             </Text>
             <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
-              • <Text style={styles.boldText}>Streaks & Achievements:</Text> Consecutive daily runs
-              and milestone badge awards.
+              • <Text style={styles.boldText}>Streaks &amp; Badges:</Text> Consecutive daily runs
+              and earned milestone badges.
             </Text>
           </View>
         </View>
 
-        {/* Infrastructure & Third-Party Service Providers */}
+        {/* 3. Third-Party Service Providers */}
         <View style={styles.sectionCard}>
           <Text style={styles.sectionHeading} maxFontSizeMultiplier={1.3}>
-            3. Infrastructure & Service Providers
+            3. Third-Party Services
           </Text>
           <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
-            We operate exclusively with vetted infrastructure partners who adhere to rigorous
-            privacy standards:
+            App Steps relies on the following third-party infrastructure providers:
           </Text>
 
           <View style={styles.providerRow}>
             <Text style={styles.providerName} maxFontSizeMultiplier={1.3}>
-              Supabase Inc. (Backend & Database)
+              Supabase
             </Text>
             <Text style={styles.providerDesc} maxFontSizeMultiplier={1.3}>
-              Hosts our PostgreSQL database, authentication system, and edge functions with TLS 1.3
-              encryption in transit and AES-256 encryption at rest.
+              Hosts our cloud PostgreSQL database, handles user authentication, and runs our
+              backend functions and account deletion workflows.
             </Text>
           </View>
 
           <View style={styles.providerRow}>
             <Text style={styles.providerName} maxFontSizeMultiplier={1.3}>
-              Brevo / Sendinblue (Transactional SMTP)
+              Brevo
             </Text>
             <Text style={styles.providerDesc} maxFontSizeMultiplier={1.3}>
-              Used solely to transmit essential transactional authentication emails (email
-              verification codes and password reset tokens). Brevo is never provided your challenge
-              notes, project descriptions, or progress logs.
+              Sends transactional authentication emails, such as 6-digit confirmation codes and
+              password recovery links. Brevo does not receive your project notes or daily progress
+              logs.
+            </Text>
+          </View>
+
+          <View style={styles.providerRow}>
+            <Text style={styles.providerName} maxFontSizeMultiplier={1.3}>
+              Google &amp; GitHub Sign-In
+            </Text>
+            <Text style={styles.providerDesc} maxFontSizeMultiplier={1.3}>
+              Optional social authentication providers that allow you to sign in using your existing
+              Google or GitHub account. We only receive your verified email and authentication token;
+              we do not access your repositories, files, or contacts.
             </Text>
           </View>
         </View>
 
-        {/* Data Retention & Self-Service Deletion */}
+        {/* 4. Self-Service Deletion */}
         <View style={styles.sectionCard}>
           <Text style={styles.sectionHeading} maxFontSizeMultiplier={1.3}>
-            4. Self-Service Deletion & Retention
+            4. Self-Service Account Deletion
           </Text>
           <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
-            You hold the right to purge your information at any time. When you trigger account
-            deletion from the Account Management screen:
+            You can permanently purge your data at any time from within the application:
           </Text>
 
           <View style={styles.deletionBox}>
             <Text style={styles.deletionBoxTitle} maxFontSizeMultiplier={1.3}>
-              Atomic Purge Process:
+              How Account Deletion Works:
             </Text>
             <Text style={styles.deletionBoxItem} maxFontSizeMultiplier={1.3}>
-              1. Our verified edge function securely runs the privileged deletion workflow.
+              1. Open Manage Account &gt; Delete Account &amp; All Data.
             </Text>
             <Text style={styles.deletionBoxItem} maxFontSizeMultiplier={1.3}>
-              2. All profile rows, projects, daily logs, milestones, streaks, badges, and consent
-              records are permanently wiped from the database.
+              2. Confirm by typing DELETE.
             </Text>
             <Text style={styles.deletionBoxItem} maxFontSizeMultiplier={1.3}>
-              3. Your authentication user identity is deleted from Supabase Auth.
+              3. Our server function immediately removes your user profile, projects, logs,
+              milestones, streaks, and consent records from the database.
             </Text>
             <Text style={styles.deletionBoxItem} maxFontSizeMultiplier={1.3}>
-              4. Local device session keys are erased from secure storage.
+              4. Your authentication identity is deleted from Supabase Auth, and local session tokens
+              are cleared from your device.
             </Text>
           </View>
 
           <Text style={styles.bodyText} maxFontSizeMultiplier={1.3}>
-            Once confirmed by typing &ldquo;DELETE&rdquo;, this operation is irreversible.
+            Once completed, this deletion is immediate and cannot be recovered.
           </Text>
         </View>
 
-        {/* Contact and Account Link */}
+        {/* Contact and Links */}
         <View style={styles.footerActionCard}>
           <Text style={styles.footerCardTitle} maxFontSizeMultiplier={1.3}>
-            Questions or Privacy Requests?
+            Questions or Feedback?
           </Text>
           <Text style={styles.footerCardDesc} maxFontSizeMultiplier={1.3}>
-            For inquiries regarding our privacy standards or data stewardship, please consult the
-            official repository documentation or manage your account directly.
+            For inquiries regarding our privacy practices or data handling, contact us at{' '}
+            <Text style={styles.boldText}>[CONTACT EMAIL]</Text>.
           </Text>
 
-          {session ? (
+          <View style={styles.footerButtonsCol}>
+            {session ? (
+              <TouchableOpacity
+                style={styles.accountActionBtn}
+                onPress={() => router.push('/account')}
+                accessibilityRole="button"
+                accessibilityLabel="Manage Account"
+              >
+                <Text style={styles.accountActionBtnText} maxFontSizeMultiplier={1.3}>
+                  Manage Account &amp; Data →
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={styles.accountActionBtn}
+                onPress={handleBack}
+                accessibilityRole="button"
+                accessibilityLabel="Return to App"
+              >
+                <Text style={styles.accountActionBtnText} maxFontSizeMultiplier={1.3}>
+                  Return to App
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity
-              style={styles.accountActionBtn}
-              onPress={() => router.push('/account')}
+              style={styles.termsLinkBtn}
+              onPress={() => router.push('/terms')}
               accessibilityRole="button"
-              accessibilityLabel="Manage Account"
+              accessibilityLabel="View Terms of Service"
             >
-              <Text style={styles.accountActionBtnText} maxFontSizeMultiplier={1.3}>
-                Manage Account & Data →
+              <Text style={styles.termsLinkBtnText} maxFontSizeMultiplier={1.3}>
+                View Terms of Service →
               </Text>
             </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              style={styles.accountActionBtn}
-              onPress={handleBack}
-              accessibilityRole="button"
-              accessibilityLabel="Return to App"
-            >
-              <Text style={styles.accountActionBtnText} maxFontSizeMultiplier={1.3}>
-                Return to App
-              </Text>
-            </TouchableOpacity>
-          )}
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -476,6 +501,12 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginBottom: theme.spacing.xs,
   },
+  footerButtonsCol: {
+    width: '100%',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    marginTop: theme.spacing.xs,
+  },
   accountActionBtn: {
     backgroundColor: theme.colors.primary,
     paddingHorizontal: theme.spacing.xl,
@@ -486,5 +517,14 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.bold,
     color: '#FFFFFF',
+  },
+  termsLinkBtn: {
+    paddingVertical: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.md,
+  },
+  termsLinkBtnText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semiBold,
   },
 });

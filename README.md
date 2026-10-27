@@ -34,6 +34,7 @@ app-steps/
 │   │   └── [id]/                 # Active project details, edit & daily logging
 │   ├── account.tsx               # Account details & self-service data deletion
 │   ├── privacy.tsx               # In-app Privacy Policy (Version 1.0)
+│   ├── terms.tsx                 # Plain-language Terms of Service
 │   ├── _layout.tsx               # Root navigation stack & auth/consent route guards
 │   └── index.tsx                 # Dashboard screen with active challenges & quotes
 ├── src/

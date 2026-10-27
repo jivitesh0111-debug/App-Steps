@@ -626,12 +626,22 @@ export default function DashboardScreen() {
             </TouchableOpacity>
             <Text style={styles.dashboardFooterDot}>•</Text>
             <TouchableOpacity
+              onPress={() => router.push('/terms')}
+              accessibilityRole="button"
+              accessibilityLabel="Terms of Service"
+            >
+              <Text style={styles.dashboardFooterLink} maxFontSizeMultiplier={1.3}>
+                Terms
+              </Text>
+            </TouchableOpacity>
+            <Text style={styles.dashboardFooterDot}>•</Text>
+            <TouchableOpacity
               onPress={() => router.push('/privacy')}
               accessibilityRole="button"
               accessibilityLabel="Privacy Policy"
             >
               <Text style={styles.dashboardFooterLink} maxFontSizeMultiplier={1.3}>
-                Privacy Policy
+                Privacy
               </Text>
             </TouchableOpacity>
             <Text style={styles.dashboardFooterDot}>•</Text>

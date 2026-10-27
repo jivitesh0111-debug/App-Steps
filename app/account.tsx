@@ -211,7 +211,27 @@ export default function AccountScreen() {
                   In-App Privacy Policy
                 </Text>
                 <Text style={styles.policyLinkSubtitle} maxFontSizeMultiplier={1.3}>
-                  Version 1.0 • October 2026
+                  Data handling &amp; cloud storage
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.policyLinkChevron}>→</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.policyLinkRow}
+            onPress={() => router.push('/terms')}
+            accessibilityRole="button"
+            accessibilityLabel="Read Terms of Service"
+          >
+            <View style={styles.policyLinkContent}>
+              <Text style={styles.policyLinkIcon}>⚖️</Text>
+              <View>
+                <Text style={styles.policyLinkTitle} maxFontSizeMultiplier={1.3}>
+                  Terms of Service
+                </Text>
+                <Text style={styles.policyLinkSubtitle} maxFontSizeMultiplier={1.3}>
+                  Plain-language usage terms
                 </Text>
               </View>
             </View>

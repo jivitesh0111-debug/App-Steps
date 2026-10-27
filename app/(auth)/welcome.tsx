@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Button } from '../../src/components/ui';
@@ -33,11 +33,11 @@ export default function WelcomeScreen() {
           </View>
 
           <View style={styles.featureItem}>
-            <Text style={styles.featureIcon}>👥</Text>
+            <Text style={styles.featureIcon}>🔥</Text>
             <View style={styles.featureTextContainer}>
-              <Text style={styles.featureTitle}>Private Challenge Groups</Text>
+              <Text style={styles.featureTitle}>Daily Consistency & Streaks</Text>
               <Text style={styles.featureDesc}>
-                Show up alongside up to 10 peers. Ranked strictly by days logged, not hours or volume.
+                Log one qualifying daily step to build momentum, stay consistent, and earn milestone badges.
               </Text>
             </View>
           </View>
@@ -47,7 +47,7 @@ export default function WelcomeScreen() {
             <View style={styles.featureTextContainer}>
               <Text style={styles.featureTitle}>Private by Default</Text>
               <Text style={styles.featureDesc}>
-                Your daily notes, blockers, and project details are never exposed to other members.
+                Your daily notes, blockers, and project details are private to you alone.
               </Text>
             </View>
           </View>
@@ -64,9 +64,15 @@ export default function WelcomeScreen() {
             variant="outline"
             onPress={() => router.push('/(auth)/sign-in')}
           />
-          <Text style={styles.disclaimer}>
-            By continuing, you agree to our Terms of Service and acknowledge our Privacy Notice.
-          </Text>
+          <View style={styles.disclaimerLinksRow}>
+            <TouchableOpacity onPress={() => router.push('/terms')}>
+              <Text style={styles.disclaimerLink}>Terms of Service</Text>
+            </TouchableOpacity>
+            <Text style={styles.disclaimerDot}>•</Text>
+            <TouchableOpacity onPress={() => router.push('/privacy')}>
+              <Text style={styles.disclaimerLink}>Privacy Policy</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -145,11 +151,20 @@ const styles = StyleSheet.create({
   actions: {
     marginTop: theme.spacing.xxl,
   },
-  disclaimer: {
+  disclaimerLinksRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: theme.spacing.md + 2,
+    gap: theme.spacing.sm,
+  },
+  disclaimerLink: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.medium,
+  },
+  disclaimerDot: {
     fontSize: theme.fontSize.xs,
     color: theme.colors.textMuted,
-    textAlign: 'center',
-    marginTop: theme.spacing.md + 2,
-    lineHeight: 18,
   },
 });
