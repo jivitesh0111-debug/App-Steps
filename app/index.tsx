@@ -215,16 +215,28 @@ export default function DashboardScreen() {
               {displayName}
             </Text>
           </View>
-          <TouchableOpacity
-            style={styles.signOutHeaderBtn}
-            onPress={signOut}
-            accessibilityRole="button"
-            accessibilityLabel="Sign Out"
-          >
-            <Text style={styles.signOutHeaderText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              Sign Out
-            </Text>
-          </TouchableOpacity>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.accountHeaderBtn}
+              onPress={() => router.push('/account')}
+              accessibilityRole="button"
+              accessibilityLabel="Manage Account"
+            >
+              <Text style={styles.accountHeaderText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                Account
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.signOutHeaderBtn}
+              onPress={signOut}
+              accessibilityRole="button"
+              accessibilityLabel="Sign Out"
+            >
+              <Text style={styles.signOutHeaderText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                Sign Out
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Timezone / Status Pill */}
@@ -596,6 +608,44 @@ export default function DashboardScreen() {
             ))}
           </View>
         ) : null}
+
+        {/* Account & Privacy Footer */}
+        <View style={styles.dashboardFooter}>
+          <Text style={styles.dashboardFooterEmail} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            Signed in as {user?.email || 'Active Member'}
+          </Text>
+          <View style={styles.dashboardFooterLinksRow}>
+            <TouchableOpacity
+              onPress={() => router.push('/account')}
+              accessibilityRole="button"
+              accessibilityLabel="Manage Account"
+            >
+              <Text style={styles.dashboardFooterLink} maxFontSizeMultiplier={1.3}>
+                Manage Account
+              </Text>
+            </TouchableOpacity>
+            <Text style={styles.dashboardFooterDot}>•</Text>
+            <TouchableOpacity
+              onPress={() => router.push('/privacy')}
+              accessibilityRole="button"
+              accessibilityLabel="Privacy Policy"
+            >
+              <Text style={styles.dashboardFooterLink} maxFontSizeMultiplier={1.3}>
+                Privacy Policy
+              </Text>
+            </TouchableOpacity>
+            <Text style={styles.dashboardFooterDot}>•</Text>
+            <TouchableOpacity
+              onPress={signOut}
+              accessibilityRole="button"
+              accessibilityLabel="Sign Out"
+            >
+              <Text style={styles.dashboardFooterLink} maxFontSizeMultiplier={1.3}>
+                Sign Out
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </ScrollView>
 
       {/* Floating Stride AI Preview Pill */}
@@ -641,6 +691,22 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.xxl,
     fontWeight: theme.fontWeight.extraBold,
     color: theme.colors.text,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  accountHeaderBtn: {
+    paddingVertical: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.sm,
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: theme.borderRadius.sm,
+  },
+  accountHeaderText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semiBold,
   },
   signOutHeaderBtn: {
     paddingVertical: theme.spacing.xs,
@@ -1184,5 +1250,33 @@ const styles = StyleSheet.create({
   },
   retryBtnLarge: {
     minWidth: 160,
+  },
+  dashboardFooter: {
+    marginTop: theme.spacing.xl,
+    paddingTop: theme.spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.borderSubtle,
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  dashboardFooterEmail: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textMuted,
+  },
+  dashboardFooterLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+  },
+  dashboardFooterLink: {
+    fontSize: theme.fontSize.xs + 1,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.medium,
+  },
+  dashboardFooterDot: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textMuted,
   },
 });

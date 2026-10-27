@@ -9,11 +9,13 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { Button, Input } from '../../src/components/ui';
+import { useRouter } from 'expo-router';
 import { supabase } from '../../src/lib/supabase';
 import { useAuth } from '../../src/features/auth';
 import { theme } from '../../src/theme';
 
 export default function ConsentScreen() {
+  const router = useRouter();
   const { user, profile, refreshProfile, signOut } = useAuth();
 
   const initialName = profile?.display_name || '';
@@ -138,6 +140,15 @@ export default function ConsentScreen() {
           </Text>
         </TouchableOpacity>
 
+        <TouchableOpacity
+          style={styles.policyLink}
+          onPress={() => router.push('/privacy')}
+          accessibilityRole="button"
+          accessibilityLabel="Read Privacy Policy"
+        >
+          <Text style={styles.policyLinkText}>Read Privacy Policy →</Text>
+        </TouchableOpacity>
+
         <Button
           title="Confirm & Continue"
           variant="primary"
@@ -228,6 +239,17 @@ const styles = StyleSheet.create({
   submitBtn: {
     marginTop: theme.spacing.sm,
     marginBottom: theme.spacing.xl,
+  },
+  policyLink: {
+    alignSelf: 'flex-start',
+    marginTop: -theme.spacing.sm,
+    marginBottom: theme.spacing.lg,
+    paddingVertical: 4,
+  },
+  policyLinkText: {
+    fontSize: theme.fontSize.xs + 1,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semiBold,
   },
   footer: {
     alignItems: 'center',

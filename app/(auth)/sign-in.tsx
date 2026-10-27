@@ -18,8 +18,9 @@ import { theme } from '../../src/theme';
 export default function SignInScreen() {
   const router = useRouter();
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
-  const params = useLocalSearchParams<{ email?: string }>();
+  const params = useLocalSearchParams<{ email?: string; accountDeleted?: string }>();
   const initialEmail = typeof params.email === 'string' ? params.email : '';
+  const isAccountDeleted = params.accountDeleted === 'true';
 
   const [prevInitialEmail, setPrevInitialEmail] = useState(initialEmail);
   const [email, setEmail] = useState(initialEmail);
@@ -120,6 +121,14 @@ export default function SignInScreen() {
           Sign in to access your projects and challenge groups.
         </Text>
 
+        {isAccountDeleted ? (
+          <View style={styles.successBox}>
+            <Text style={styles.successText}>
+              Your account and all associated project data have been permanently deleted.
+            </Text>
+          </View>
+        ) : null}
+
         {errorMessage ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{errorMessage}</Text>
@@ -190,6 +199,12 @@ export default function SignInScreen() {
           <Text style={styles.footerText}>Don&apos;t have an account? </Text>
           <TouchableOpacity onPress={() => router.replace('/(auth)/sign-up')}>
             <Text style={styles.footerLink}>Create Account</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.legalFooter}>
+          <TouchableOpacity onPress={() => router.push('/privacy')}>
+            <Text style={styles.legalFooterLink}>Privacy Policy</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -281,5 +296,28 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.md,
     color: theme.colors.primary,
     fontWeight: theme.fontWeight.semiBold,
+  },
+  successBox: {
+    backgroundColor: theme.colors.successBg,
+    borderWidth: 1,
+    borderColor: theme.colors.successBorder,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.lg,
+  },
+  successText: {
+    color: theme.colors.successText,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 20,
+    fontWeight: theme.fontWeight.medium,
+  },
+  legalFooter: {
+    alignItems: 'center',
+    marginTop: theme.spacing.lg,
+  },
+  legalFooterLink: {
+    fontSize: theme.fontSize.xs + 1,
+    color: theme.colors.textMuted,
+    fontWeight: theme.fontWeight.medium,
   },
 });

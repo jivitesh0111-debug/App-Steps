@@ -291,6 +291,15 @@ export default function SignUpScreen() {
           </Text>
         </TouchableOpacity>
 
+        <TouchableOpacity
+          style={styles.policyLink}
+          onPress={() => router.push('/privacy')}
+          accessibilityRole="button"
+          accessibilityLabel="Read Privacy Policy"
+        >
+          <Text style={styles.policyLinkText}>Read Privacy Policy →</Text>
+        </TouchableOpacity>
+
         <Button
           title="Create Account"
           variant="primary"
@@ -421,6 +430,17 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     marginTop: theme.spacing.lg,
+  },
+  policyLink: {
+    alignSelf: 'flex-start',
+    marginTop: -theme.spacing.sm,
+    marginBottom: theme.spacing.md,
+    paddingVertical: 4,
+  },
+  policyLinkText: {
+    fontSize: theme.fontSize.xs + 1,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semiBold,
   },
   dividerContainer: {
     flexDirection: 'row',
