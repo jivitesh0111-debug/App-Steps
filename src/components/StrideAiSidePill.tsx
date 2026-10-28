@@ -1,9 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
   View,
-  TouchableOpacity,
   Modal,
   ScrollView,
   TextInput,
@@ -11,19 +10,24 @@ import {
   PanResponder,
   PanResponderInstance,
   useWindowDimensions,
-  KeyboardAvoidingView,
-  Platform,
+  AccessibilityInfo,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { usePathname, useNavigation } from 'expo-router';
 import { theme } from '../theme';
 import {
   ChatMessage,
-  QUICK_PROMPTS,
-  getInitialGreeting,
-  generateAiResponse,
-  createUserMessage,
+  SamplePrompt,
+  FloatingSnapState,
+  STRIDE_AI_DESCRIPTION,
+  STATIC_SAMPLE_CHAT,
+  SAMPLE_PROMPT_CHIPS,
+  getSessionPreferredMode,
+  setSessionPreferredMode,
+  calculateSnapState,
+  getSnapDimensions,
   clampFloatingPosition,
-  shouldSnapToFullScreen,
   clampWindowDimensions,
 } from '../lib/stride-ai-chat';
 
@@ -33,47 +37,77 @@ export interface StrideAiSidePillProps {
 }
 
 type ViewMode = 'none' | 'menu' | 'floating' | 'fullscreen';
-type FullScreenTab = 'chat' | 'capabilities';
 
-export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProps) {
-  const [viewMode, setViewMode] = useState<ViewMode>('none');
-  const [fullScreenTab, setFullScreenTab] = useState<FullScreenTab>('chat');
+export function StrideAiSidePill(_props: StrideAiSidePillProps = {}) {
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const pathname = usePathname();
+  const navigation = useNavigation();
 
-  // Persistent chat conversation state
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    getInitialGreeting(projectName, category),
-  ]);
-  const [inputText, setInputText] = useState('');
+  // Active view mode and floating snap state
+  const [viewMode, setViewMode] = useState<ViewMode>('none');
+  const [snapState, setSnapState] = useState<FloatingSnapState>('normal');
+
+  // Accessibility: Reduce Motion check
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => {
+      sub?.remove?.();
+    };
+  }, []);
+
+  // Closes when leaving the screen (route change or navigation blur)
+  const prevPathname = useRef(pathname);
+  useEffect(() => {
+    if (prevPathname.current !== pathname) {
+      prevPathname.current = pathname;
+      setViewMode('none');
+    }
+  }, [pathname]);
+
+  useEffect(() => {
+    const unsub = navigation?.addListener?.('blur', () => {
+      setViewMode('none');
+    });
+    return () => {
+      unsub?.();
+    };
+  }, [navigation]);
+
+  // Static sample chat state (starts with static blocker conversation)
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [...STATIC_SAMPLE_CHAT]);
   const chatScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const fullScreenChatScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   // Floating Window dimension state
-  const initialWidth = Math.min(340, screenWidth - 24);
-  const initialHeight = Math.min(460, Math.round(screenHeight * 0.58));
-  const [windowWidth, setWindowWidth] = useState(initialWidth);
-  const [windowHeight, setWindowHeight] = useState(initialHeight);
-  const [isNearFullScreenSnap, setIsNearFullScreenSnap] = useState(false);
+  const initialDims = getSnapDimensions('normal', screenWidth, screenHeight, insets);
+  const [windowWidth, setWindowWidth] = useState(initialDims.width);
+  const [windowHeight, setWindowHeight] = useState(initialDims.height);
+  const [snapCue, setSnapCue] = useState<string | null>(null);
 
   // Floating window position state
-  const initialX = Math.max(8, Math.round((screenWidth - initialWidth) / 2));
-  const initialY = Math.max(insets.top + 16, Math.round((screenHeight - initialHeight) / 3));
+  const initialX = Math.max(8, Math.round((screenWidth - initialDims.width) / 2));
+  const initialY = Math.max(insets.top + 16, Math.round((screenHeight - initialDims.height) / 3));
 
   const [pan] = useState(() => new Animated.ValueXY({ x: initialX, y: initialY }));
   const currentPos = useRef({ x: initialX, y: initialY });
   const startDragPos = useRef({ x: initialX, y: initialY });
-  const startResizeHeight = useRef(initialHeight);
-  const startResizeWidth = useRef(initialWidth);
+  const startResizeHeight = useRef(initialDims.height);
+  const startResizeWidth = useRef(initialDims.width);
 
-  // Keep latest dimensions accessible to PanResponder callbacks without re-creating handlers
+  // Keep latest dimensions accessible to PanResponder callbacks
   const latestDims = useRef({
     windowWidth,
     windowHeight,
     screenWidth,
     screenHeight,
     insets,
+    snapState,
+    reduceMotion,
   });
+
   useEffect(() => {
     latestDims.current = {
       windowWidth,
@@ -81,34 +115,99 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
       screenWidth,
       screenHeight,
       insets,
+      snapState,
+      reduceMotion,
     };
-  }, [windowWidth, windowHeight, screenWidth, screenHeight, insets]);
+  }, [windowWidth, windowHeight, screenWidth, screenHeight, insets, snapState, reduceMotion]);
 
-  // Auto-scroll chat to latest message
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      chatScrollRef.current?.scrollToEnd({ animated: true });
-      fullScreenChatScrollRef.current?.scrollToEnd({ animated: true });
-    }, 80);
-    return () => clearTimeout(timer);
-  }, [messages, viewMode]);
+  // Transitions smoothly between Small, Normal, and Full snap states
+  const applySnapState = useCallback((nextState: FloatingSnapState) => {
+    setSnapState(nextState);
+    const targetDims = getSnapDimensions(nextState, screenWidth, screenHeight, insets);
 
-  const closeAll = () => setViewMode('none');
-  const minimizeToPill = () => setViewMode('none');
-  const expandToFullScreen = () => {
-    setIsNearFullScreenSnap(false);
+    let targetPos = currentPos.current;
+    if (nextState === 'full') {
+      targetPos = { x: insets.left + 4, y: insets.top + 4 };
+    } else if (snapState === 'full') {
+      targetPos = clampFloatingPosition(
+        Math.round((screenWidth - targetDims.width) / 2),
+        Math.max(insets.top + 16, Math.round((screenHeight - targetDims.height) / 3)),
+        targetDims.width,
+        targetDims.height,
+        screenWidth,
+        screenHeight,
+        insets
+      );
+    } else {
+      targetPos = clampFloatingPosition(
+        currentPos.current.x,
+        currentPos.current.y,
+        targetDims.width,
+        targetDims.height,
+        screenWidth,
+        screenHeight,
+        insets
+      );
+    }
+
+    currentPos.current = targetPos;
+    setWindowWidth(targetDims.width);
+    setWindowHeight(targetDims.height);
+
+    if (reduceMotion) {
+      pan.setValue(targetPos);
+    } else {
+      Animated.spring(pan, {
+        toValue: targetPos,
+        useNativeDriver: false,
+        friction: 8,
+        tension: 50,
+      }).start();
+    }
+  }, [insets, pan, reduceMotion, screenHeight, screenWidth, snapState]);
+
+  const closeAll = () => {
+    setSnapCue(null);
+    setViewMode('none');
+  };
+
+  const openFloatingMode = () => {
+    setSessionPreferredMode('floating');
+    setSnapCue(null);
+    setViewMode('floating');
+    applySnapState('normal');
+  };
+
+  const openFullScreenMode = () => {
+    setSessionPreferredMode('fullscreen');
+    setSnapCue(null);
     setViewMode('fullscreen');
   };
+
   const switchToFloating = () => {
-    setIsNearFullScreenSnap(false);
+    setSessionPreferredMode('floating');
     setViewMode('floating');
+    applySnapState('normal');
   };
 
-  // PanResponders for moving and resizing the floating window
+  // Header pill click: remembers session mode preference
+  const handlePillPress = () => {
+    const preferred = getSessionPreferredMode();
+    if (preferred === 'fullscreen') {
+      openFullScreenMode();
+    } else if (preferred === 'floating') {
+      openFloatingMode();
+    } else {
+      setViewMode('menu');
+    }
+  };
+
+  // PanResponders for moving and resizing
   const [headerPanResponder, setHeaderPanResponder] = useState<PanResponderInstance | null>(null);
   const [resizePanResponder, setResizePanResponder] = useState<PanResponderInstance | null>(null);
 
   useEffect(() => {
+    // 1. Header Drag PanResponder
     const hPan = PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, gestureState) =>
@@ -117,19 +216,27 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
         startDragPos.current = { ...currentPos.current };
       },
       onPanResponderMove: (_, gestureState) => {
+        const { snapState: currentSnap, windowWidth: w, windowHeight: h, screenWidth: sw, screenHeight: sh, insets: ins } =
+          latestDims.current;
+
+        // If in full mode, dragging down by > 30dp breaks out of full screen into normal
+        if (currentSnap === 'full' && gestureState.dy > 30) {
+          applySnapState('normal');
+          return;
+        }
+
         const rawX = startDragPos.current.x + gestureState.dx;
         const rawY = startDragPos.current.y + gestureState.dy;
-        const { windowWidth: w, windowHeight: h, screenWidth: sw, screenHeight: sh, insets: ins } =
-          latestDims.current;
         const clamped = clampFloatingPosition(rawX, rawY, w, h, sw, sh, ins);
         currentPos.current = clamped;
         pan.setValue(clamped);
       },
       onPanResponderRelease: () => {
-        // Position remains at clamped coordinates
+        // Stays at clamped coordinates
       },
     });
 
+    // 2. Bottom Handle Resize PanResponder
     const rPan = PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, gestureState) =>
@@ -141,61 +248,93 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
       onPanResponderMove: (_, gestureState) => {
         const targetH = startResizeHeight.current + gestureState.dy;
         const targetW = startResizeWidth.current + gestureState.dx;
-        const { screenWidth: sw, screenHeight: sh } = latestDims.current;
-        const dims = clampWindowDimensions(targetW, targetH, sw, sh);
+        const { screenWidth: sw, screenHeight: sh, insets: ins, snapState: currentSnap } = latestDims.current;
 
-        setWindowWidth(dims.width);
-        setWindowHeight(dims.height);
+        const clamped = clampWindowDimensions(targetW, targetH, sw, sh, ins);
+        setWindowWidth(clamped.width);
+        setWindowHeight(clamped.height);
 
-        // Check if pulled downward past ~78% of viewport height
-        const nearSnap = shouldSnapToFullScreen(targetH, sh, 0.78);
-        setIsNearFullScreenSnap(nearSnap);
+        // Visual cues for snapping
+        if (currentSnap === 'full') {
+          if (gestureState.dy < -30 || targetH < sh * 0.70) {
+            setSnapCue('Release for Normal');
+          } else {
+            setSnapCue(null);
+          }
+        } else {
+          if (targetH >= sh * 0.70) {
+            setSnapCue('Release for Full Screen');
+          } else if (targetH < 120) {
+            setSnapCue('Release for Small');
+          } else {
+            setSnapCue(null);
+          }
+        }
       },
       onPanResponderRelease: (_, gestureState) => {
         const finalH = startResizeHeight.current + gestureState.dy;
-        if (shouldSnapToFullScreen(finalH, latestDims.current.screenHeight, 0.78)) {
-          setIsNearFullScreenSnap(false);
-          setViewMode('fullscreen');
-        } else {
-          setIsNearFullScreenSnap(false);
-        }
+        const { screenHeight: sh, snapState: currentSnap } = latestDims.current;
+        setSnapCue(null);
+
+        const nextSnap = calculateSnapState(finalH, sh, currentSnap);
+        applySnapState(nextSnap);
       },
     });
 
     setHeaderPanResponder(hPan);
     setResizePanResponder(rPan);
-  }, [pan]);
+  }, [pan, screenWidth, screenHeight, insets, applySnapState]);
 
-  // Message submission handler
-  const handleSendMessage = (textToSend?: string) => {
-    const query = (textToSend || inputText).trim();
-    if (!query) return;
+  // Canned reply chip interaction
+  const handleChipPress = (chip: SamplePrompt) => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `user-${Date.now()}`,
+        sender: 'user',
+        text: chip.userText,
+        timestamp: 'Just now',
+      },
+      {
+        id: `assistant-${Date.now() + 1}`,
+        sender: 'assistant',
+        text: chip.cannedReply,
+        timestamp: 'Just now',
+        badge: 'Preview',
+      },
+    ]);
 
-    setMessages((prev) => {
-      const userMsg = createUserMessage(query, prev.length + 1);
-      const aiMsg = generateAiResponse(query, projectName, category, prev.length + 2);
-      return [...prev, userMsg, aiMsg];
-    });
-    setInputText('');
+    setTimeout(() => {
+      chatScrollRef.current?.scrollToEnd({ animated: true });
+      fullScreenChatScrollRef.current?.scrollToEnd({ animated: true });
+    }, 60);
   };
 
-  // Shared Chat Interface Renderer
-  const renderChatInterface = (isCompact: boolean) => (
-    <View style={[styles.chatContainer, isCompact && styles.chatContainerCompact]}>
-      {/* Context Subtitle */}
-      <View style={styles.chatContextBar}>
-        <Text style={styles.chatContextText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-          {projectName
-            ? `Copilot active for ${projectName} (${category ? category.replace('_', ' ') : 'General'})`
-            : 'Stride AI • Daily momentum & blocker copilot preview'}
+  // Shared Preview Content Renderer
+  const renderPreviewChatBody = (isCompact: boolean) => (
+    <View style={[styles.chatBodyContainer, isCompact && styles.chatBodyContainerCompact]}>
+      {/* 1. What is Stride AI? Description Box */}
+      <View style={styles.descriptionCard}>
+        <View style={styles.descriptionHeaderRow}>
+          <Text style={styles.descriptionTitle} maxFontSizeMultiplier={1.3}>
+            {STRIDE_AI_DESCRIPTION.title}
+          </Text>
+          <View style={styles.previewBadge}>
+            <Text style={styles.previewBadgeText} maxFontSizeMultiplier={1.3}>
+              Preview
+            </Text>
+          </View>
+        </View>
+        <Text style={styles.descriptionBody} maxFontSizeMultiplier={1.3}>
+          {STRIDE_AI_DESCRIPTION.body}
         </Text>
       </View>
 
-      {/* Message List */}
+      {/* 2. Static Sample Chat Thread */}
       <ScrollView
         ref={isCompact ? chatScrollRef : fullScreenChatScrollRef}
-        style={styles.chatMessagesScroll}
-        contentContainerStyle={styles.chatMessagesContent}
+        style={styles.chatScrollView}
+        contentContainerStyle={styles.chatScrollContent}
         keyboardShouldPersistTaps="handled"
       >
         {messages.map((item) => {
@@ -223,13 +362,11 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                     <Text style={styles.aiSenderLabel} maxFontSizeMultiplier={1.3}>
                       Stride AI
                     </Text>
-                    {item.badge ? (
-                      <View style={styles.previewBadgePill}>
-                        <Text style={styles.previewBadgeText} maxFontSizeMultiplier={1.3}>
-                          {item.badge}
-                        </Text>
-                      </View>
-                    ) : null}
+                    <View style={styles.previewBadgeSmall}>
+                      <Text style={styles.previewBadgeTextSmall} maxFontSizeMultiplier={1.3}>
+                        Preview
+                      </Text>
+                    </View>
                   </View>
                 )}
                 <Text
@@ -250,109 +387,96 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
         })}
       </ScrollView>
 
-      {/* Starter Quick-Prompt Chips */}
+      {/* 3. 3 Sample-Prompt Chips */}
       <View style={styles.chipsSection}>
-        <Text style={styles.chipsLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-          QUICK ACTIONS
+        <Text style={styles.chipsSectionLabel} maxFontSizeMultiplier={1.3}>
+          SAMPLE PROMPTS
         </Text>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScrollContent}
+          contentContainerStyle={styles.chipsScrollRow}
           keyboardShouldPersistTaps="handled"
         >
-          {QUICK_PROMPTS.map((prompt) => (
-            <TouchableOpacity
-              key={prompt}
-              style={styles.promptChip}
-              onPress={() => handleSendMessage(prompt)}
-              activeOpacity={0.7}
+          {SAMPLE_PROMPT_CHIPS.map((chip) => (
+            <Pressable
+              key={chip.id}
+              style={({ pressed }) => [styles.sampleChip, pressed && styles.sampleChipPressed]}
+              onPress={() => handleChipPress(chip)}
               accessibilityRole="button"
-              accessibilityLabel={`Ask: ${prompt}`}
+              accessibilityLabel={`Sample prompt: ${chip.label}`}
             >
-              <Text style={styles.promptChipText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                {prompt}
+              <Text style={styles.sampleChipText} maxFontSizeMultiplier={1.3}>
+                💡 {chip.label}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
           ))}
         </ScrollView>
       </View>
 
-      {/* Text Input & Send Row */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
-      >
-        <View style={styles.inputBarRow}>
-          <TextInput
-            style={styles.chatTextInput}
-            value={inputText}
-            onChangeText={setInputText}
-            placeholder="Ask Stride AI for guidance..."
-            placeholderTextColor={theme.colors.textMuted}
-            multiline={false}
-            returnKeyType="send"
-            onSubmitEditing={() => handleSendMessage()}
-            maxFontSizeMultiplier={1.3}
-          />
-          <TouchableOpacity
-            style={[styles.sendBtn, !inputText.trim() && styles.sendBtnDisabled]}
-            onPress={() => handleSendMessage()}
-            disabled={!inputText.trim()}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-          >
-            <Text style={styles.sendBtnText} maxFontSizeMultiplier={1.3}>
-              Send
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
+      {/* 4. Disabled Input & Disabled Send Button */}
+      <View style={styles.disabledInputRow}>
+        <TextInput
+          style={styles.disabledTextInput}
+          editable={false}
+          value=""
+          placeholder="Coming soon"
+          placeholderTextColor={theme.colors.textMuted}
+          maxFontSizeMultiplier={1.3}
+        />
+        <Pressable
+          style={styles.disabledSendBtn}
+          disabled={true}
+          accessibilityRole="button"
+          accessibilityLabel="Send (Disabled - Coming soon)"
+        >
+          <Text style={styles.disabledSendBtnText} maxFontSizeMultiplier={1.3}>
+            Send
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 
   return (
     <>
       {/* 1. Floating Side-Docked Stride AI Pill */}
-      <TouchableOpacity
-        style={[styles.floatingPill, { bottom: Math.max(insets.bottom, 16) + 12 }]}
-        onPress={() => setViewMode('menu')}
-        activeOpacity={0.85}
+      <Pressable
+        style={({ pressed }) => [
+          styles.floatingPill,
+          { bottom: Math.max(insets.bottom, 16) + 12 },
+          pressed && styles.floatingPillPressed,
+        ]}
+        onPress={handlePillPress}
         accessibilityRole="button"
-        accessibilityLabel="Open Stride AI"
+        accessibilityLabel="Open Stride AI Preview"
       >
         <Text style={styles.floatingPillText} maxFontSizeMultiplier={1.3}>
           Stride AI
         </Text>
-      </TouchableOpacity>
+      </Pressable>
 
-      {/* 2. Mode Selection Menu / Sheet */}
+      {/* 2. Mode Selection Modal (Shown first time in session) */}
       <Modal
         visible={viewMode === 'menu'}
         transparent
-        animationType="fade"
+        animationType={reduceMotion ? 'none' : 'fade'}
         onRequestClose={closeAll}
       >
-        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={closeAll}>
-          <TouchableOpacity
-            style={styles.menuSheet}
-            activeOpacity={1}
-            onPress={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
+        <Pressable style={styles.modalBackdrop} onPress={closeAll}>
+          <Pressable style={styles.menuSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.menuHeader}>
               <View style={styles.menuTitleRow}>
                 <Text style={styles.menuTitle} maxFontSizeMultiplier={1.3}>
                   Stride AI
                 </Text>
-                <View style={styles.comingSoonBadge}>
-                  <Text style={styles.comingSoonBadgeText} maxFontSizeMultiplier={1.3}>
-                    COMING SOON
+                <View style={styles.previewBadge}>
+                  <Text style={styles.previewBadgeText} maxFontSizeMultiplier={1.3}>
+                    Preview
                   </Text>
                 </View>
               </View>
-              <TouchableOpacity
+              <Pressable
                 onPress={closeAll}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 style={styles.closeBtn}
@@ -362,34 +486,27 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                 <Text style={styles.closeBtnText} maxFontSizeMultiplier={1.3}>
                   ✕
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
             </View>
 
-            {/* Comprehensive Capability Description Card */}
+            {/* Description Card */}
             <View style={styles.launcherDescriptionCard}>
               <Text style={styles.launcherCardTitle} maxFontSizeMultiplier={1.3}>
-                Goal Breakdown &amp; Blocker Copilot
+                {STRIDE_AI_DESCRIPTION.title}
               </Text>
               <Text style={styles.launcherCardBody} maxFontSizeMultiplier={1.3}>
-                Stride AI breaks 15/30-day goals into actionable milestones, unblocks daily roadblocks,
-                suggests bite-sized 15-minute next steps when momentum dips, and reviews streak patterns.
+                {STRIDE_AI_DESCRIPTION.body}
               </Text>
-              <View style={styles.interactivePreviewNotice}>
-                <Text style={styles.interactivePreviewNoticeText} maxFontSizeMultiplier={1.3}>
-                  ✨ Select either mode below to launch the interactive UI &amp; chat preview.
-                </Text>
-              </View>
             </View>
 
             <Text style={styles.menuSubtitle} maxFontSizeMultiplier={1.3}>
-              Select your preferred view mode:
+              Choose preview mode for this session:
             </Text>
 
-            {/* Mode Option 1: Floating Window */}
-            <TouchableOpacity
-              style={styles.modeOptionCard}
-              onPress={() => setViewMode('floating')}
-              activeOpacity={0.7}
+            {/* Option 1: Floating Window */}
+            <Pressable
+              style={({ pressed }) => [styles.modeOptionCard, pressed && styles.modeOptionCardPressed]}
+              onPress={openFloatingMode}
               accessibilityRole="button"
               accessibilityLabel="Launch Floating Window"
             >
@@ -403,16 +520,15 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                   Floating Window
                 </Text>
                 <Text style={styles.modeOptionDesc} maxFontSizeMultiplier={1.3}>
-                  Draggable, resizable non-blocking OS overlay above the screen.
+                  Draggable, resizable overlay clamped to safe screen bounds.
                 </Text>
               </View>
-            </TouchableOpacity>
+            </Pressable>
 
-            {/* Mode Option 2: Full Screen */}
-            <TouchableOpacity
-              style={styles.modeOptionCard}
-              onPress={() => setViewMode('fullscreen')}
-              activeOpacity={0.7}
+            {/* Option 2: Full Screen */}
+            <Pressable
+              style={({ pressed }) => [styles.modeOptionCard, pressed && styles.modeOptionCardPressed]}
+              onPress={openFullScreenMode}
               accessibilityRole="button"
               accessibilityLabel="Launch Full Screen"
             >
@@ -426,21 +542,26 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                   Full Screen
                 </Text>
                 <Text style={styles.modeOptionDesc} maxFontSizeMultiplier={1.3}>
-                  Expanded interactive copilot workspace with chat &amp; capability walkthrough.
+                  Full-screen view with sample interaction and navigation back.
                 </Text>
               </View>
-            </TouchableOpacity>
+            </Pressable>
 
-            <TouchableOpacity style={styles.cancelBtn} onPress={closeAll}>
+            <Pressable
+              style={styles.cancelBtn}
+              onPress={closeAll}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel"
+            >
               <Text style={styles.cancelBtnText} maxFontSizeMultiplier={1.3}>
                 Cancel
               </Text>
-            </TouchableOpacity>
-          </TouchableOpacity>
-        </TouchableOpacity>
+            </Pressable>
+          </Pressable>
+        </Pressable>
       </Modal>
 
-      {/* 3. Non-Blocking OS-Style Freeform Floating Window */}
+      {/* 3. Non-Blocking Freeform Floating Window */}
       {viewMode === 'floating' && (
         <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
           <Animated.View
@@ -451,16 +572,16 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                 height: windowHeight,
                 transform: pan.getTranslateTransform(),
               },
-              isNearFullScreenSnap && styles.floatingWindowSnapping,
+              snapState === 'small' && styles.floatingWindowSmall,
             ]}
             pointerEvents="auto"
           >
-            {/* Top Header Drag Bar */}
+            {/* Top Title Bar (Draggable anywhere) */}
             <View {...(headerPanResponder?.panHandlers ?? {})} style={styles.windowHeader}>
               <View style={styles.windowGrabber} />
               <View style={styles.windowHeaderMain}>
                 <View style={styles.windowTitleGroup}>
-                  <Text style={styles.windowTitle} maxFontSizeMultiplier={1.3}>
+                  <Text style={styles.windowTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                     Stride AI
                   </Text>
                   <View style={styles.previewTagBadge}>
@@ -470,27 +591,63 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                   </View>
                 </View>
 
-                {/* Window Action Controls */}
+                {/* Accessible Button Alternatives for All Gestures */}
                 <View style={styles.windowControlsRow}>
-                  <TouchableOpacity
-                    onPress={minimizeToPill}
-                    style={styles.windowControlBtn}
-                    accessibilityRole="button"
-                    accessibilityLabel="Minimize to Pill"
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Text style={styles.windowControlBtnText}>–</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={expandToFullScreen}
-                    style={styles.windowControlBtn}
-                    accessibilityRole="button"
-                    accessibilityLabel="Expand to Full Screen"
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Text style={styles.windowControlBtnText}>⤢</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
+                  {snapState === 'small' ? (
+                    <>
+                      <Pressable
+                        onPress={() => applySnapState('normal')}
+                        style={styles.windowControlBtn}
+                        accessibilityRole="button"
+                        accessibilityLabel="Make larger"
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Text style={styles.windowControlBtnText}>+</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => applySnapState('full')}
+                        style={styles.windowControlBtn}
+                        accessibilityRole="button"
+                        accessibilityLabel="Full screen"
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Text style={styles.windowControlBtnText}>⤢</Text>
+                      </Pressable>
+                    </>
+                  ) : snapState === 'normal' ? (
+                    <>
+                      <Pressable
+                        onPress={() => applySnapState('small')}
+                        style={styles.windowControlBtn}
+                        accessibilityRole="button"
+                        accessibilityLabel="Make smaller"
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Text style={styles.windowControlBtnText}>–</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => applySnapState('full')}
+                        style={styles.windowControlBtn}
+                        accessibilityRole="button"
+                        accessibilityLabel="Full screen"
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Text style={styles.windowControlBtnText}>⤢</Text>
+                      </Pressable>
+                    </>
+                  ) : (
+                    <Pressable
+                      onPress={() => applySnapState('normal')}
+                      style={styles.windowControlBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="Make smaller"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={styles.windowControlBtnText}>–</Text>
+                    </Pressable>
+                  )}
+
+                  <Pressable
                     onPress={closeAll}
                     style={[styles.windowControlBtn, styles.windowControlClose]}
                     accessibilityRole="button"
@@ -498,24 +655,26 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Text style={styles.windowControlBtnText}>✕</Text>
-                  </TouchableOpacity>
+                  </Pressable>
                 </View>
               </View>
             </View>
 
-            {/* Snap Cue Banner (When dragged past 78% of viewport) */}
-            {isNearFullScreenSnap && (
+            {/* Snap Cue Indicator Banner */}
+            {snapCue ? (
               <View style={styles.snapCueBanner}>
                 <Text style={styles.snapCueBannerText} maxFontSizeMultiplier={1.3}>
-                  ⤢ Release for Full Screen
+                  {snapCue}
                 </Text>
               </View>
-            )}
+            ) : null}
 
-            {/* Chat Body */}
-            <View style={styles.windowChatBody}>{renderChatInterface(true)}</View>
+            {/* Content Body (Visible in Normal & Full modes) */}
+            {snapState !== 'small' ? (
+              <View style={styles.windowChatBody}>{renderPreviewChatBody(true)}</View>
+            ) : null}
 
-            {/* Bottom Resize Handle */}
+            {/* Bottom Drag Handle for Resizing */}
             <View {...(resizePanResponder?.panHandlers ?? {})} style={styles.windowResizeHandle}>
               <View style={styles.resizeBar} />
               <Text style={styles.resizeCornerIndicator} maxFontSizeMultiplier={1.3}>
@@ -526,342 +685,167 @@ export function StrideAiSidePill({ category, projectName }: StrideAiSidePillProp
         </View>
       )}
 
-      {/* 4. Full Screen Workspace View Mode */}
-      <Modal visible={viewMode === 'fullscreen'} animationType="slide" onRequestClose={closeAll}>
+      {/* 4. Full Screen Mode Modal */}
+      <Modal
+        visible={viewMode === 'fullscreen'}
+        animationType={reduceMotion ? 'none' : 'slide'}
+        onRequestClose={closeAll}
+      >
         <SafeAreaView style={styles.fullScreenSafeArea}>
           {/* Header */}
           <View style={styles.fullScreenHeader}>
-            <TouchableOpacity
-              onPress={minimizeToPill}
+            <Pressable
+              onPress={switchToFloating}
               style={styles.backBtn}
               accessibilityRole="button"
-              accessibilityLabel="Minimize to Pill"
+              accessibilityLabel="Make smaller"
             >
               <Text style={styles.backBtnText} maxFontSizeMultiplier={1.3}>
-                – Minimize
+                ← Floating
               </Text>
-            </TouchableOpacity>
+            </Pressable>
 
-            <View style={styles.fullScreenHeaderRight}>
-              <TouchableOpacity
-                onPress={switchToFloating}
-                style={styles.floatSwitchBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Switch to Floating Window"
-              >
-                <Text style={styles.floatSwitchText} maxFontSizeMultiplier={1.3}>
-                  ❐ Floating
+            <View style={styles.fullScreenTitleGroup}>
+              <Text style={styles.fullScreenTitle} maxFontSizeMultiplier={1.3}>
+                Stride AI
+              </Text>
+              <View style={styles.previewTagBadge}>
+                <Text style={styles.previewTagBadgeText} maxFontSizeMultiplier={1.3}>
+                  Preview
                 </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={closeAll}
-                style={styles.closeBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-              >
-                <Text style={styles.closeBtnText} maxFontSizeMultiplier={1.3}>
-                  ✕
-                </Text>
-              </TouchableOpacity>
+              </View>
             </View>
+
+            <Pressable
+              onPress={closeAll}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+            >
+              <Text style={styles.closeBtnText} maxFontSizeMultiplier={1.3}>
+                ✕
+              </Text>
+            </Pressable>
           </View>
 
-          {/* Full Screen Tabs */}
-          <View style={styles.fullScreenTabsRow}>
-            <TouchableOpacity
-              style={[styles.fullScreenTab, fullScreenTab === 'chat' && styles.fullScreenTabActive]}
-              onPress={() => setFullScreenTab('chat')}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.fullScreenTabText,
-                  fullScreenTab === 'chat' && styles.fullScreenTabTextActive,
-                ]}
-                maxFontSizeMultiplier={1.3}
-              >
-                💬 Copilot Chat
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.fullScreenTab,
-                fullScreenTab === 'capabilities' && styles.fullScreenTabActive,
-              ]}
-              onPress={() => setFullScreenTab('capabilities')}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.fullScreenTabText,
-                  fullScreenTab === 'capabilities' && styles.fullScreenTabTextActive,
-                ]}
-                maxFontSizeMultiplier={1.3}
-              >
-                ⚙️ How It Works
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Full Screen Tab 1: Interactive Chat */}
-          {fullScreenTab === 'chat' ? (
-            <View style={styles.fullScreenChatWrapper}>{renderChatInterface(false)}</View>
-          ) : (
-            /* Full Screen Tab 2: Walkthrough & Capabilities */
-            <ScrollView contentContainerStyle={styles.fullScreenContent}>
-              <View style={styles.fullScreenHero}>
-                <View style={styles.heroBadgeRow}>
-                  <Text style={styles.heroBadgeTitle} maxFontSizeMultiplier={1.3}>
-                    STRIDE AI
-                  </Text>
-                  <View style={styles.comingSoonBadge}>
-                    <Text style={styles.comingSoonBadgeText} maxFontSizeMultiplier={1.3}>
-                      COMING SOON
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={styles.heroTitle} maxFontSizeMultiplier={1.3}>
-                  Stride AI
-                </Text>
-
-                <Text style={styles.heroBody} maxFontSizeMultiplier={1.3}>
-                  Your context-aware build partner. Stride AI analyzes your project description,
-                  category, and daily blockers to turn vague roadblocks into concrete 15-minute
-                  execution steps.
-                </Text>
-              </View>
-
-              {/* Step Walkthrough */}
-              <View style={styles.previewSection}>
-                <Text style={styles.previewHeading} maxFontSizeMultiplier={1.3}>
-                  HOW STRIDE AI WORKS
-                </Text>
-
-                <View style={styles.stepCard}>
-                  <View style={styles.stepBadge}>
-                    <Text style={styles.stepBadgeText} maxFontSizeMultiplier={1.3}>
-                      1. YOUR INPUT
-                    </Text>
-                  </View>
-                  <Text style={styles.stepTitle} maxFontSizeMultiplier={1.3}>
-                    Daily Blocker Logged
-                  </Text>
-                  <Text style={styles.stepExample} maxFontSizeMultiplier={1.3}>
-                    &ldquo;Stuck on structuring the SQLite schema for local offline caching.&rdquo;
-                  </Text>
-                </View>
-
-                <View style={styles.stepCard}>
-                  <View style={[styles.stepBadge, styles.stepBadgeAi]}>
-                    <Text
-                      style={[styles.stepBadgeText, styles.stepBadgeAiText]}
-                      maxFontSizeMultiplier={1.3}
-                    >
-                      2. STRIDE AI
-                    </Text>
-                  </View>
-                  <Text style={styles.stepTitle} maxFontSizeMultiplier={1.3}>
-                    Actionable 15-Minute Slice
-                  </Text>
-                  <Text style={styles.stepExample} maxFontSizeMultiplier={1.3}>
-                    &ldquo;Define just 2 core tables in a scratch file first, test one INSERT query, and
-                    commit.&rdquo;
-                  </Text>
-                </View>
-
-                <View style={styles.stepCard}>
-                  <View style={[styles.stepBadge, styles.stepBadgeSuccess]}>
-                    <Text
-                      style={[styles.stepBadgeText, styles.stepBadgeSuccessText]}
-                      maxFontSizeMultiplier={1.3}
-                    >
-                      3. OUTCOME
-                    </Text>
-                  </View>
-                  <Text style={styles.stepTitle} maxFontSizeMultiplier={1.3}>
-                    Unblocked Daily Momentum
-                  </Text>
-                  <Text style={styles.stepExampleSuccess} maxFontSizeMultiplier={1.3}>
-                    ✓ Streak preserved • Progress made • No zero days
-                  </Text>
-                </View>
-              </View>
-
-              {/* Capabilities */}
-              <View style={styles.featuresSection}>
-                <Text style={styles.previewHeading} maxFontSizeMultiplier={1.3}>
-                  STRIDE AI CAPABILITIES
-                </Text>
-
-                <View style={styles.featureItem}>
-                  <Text style={styles.featureItemIcon}>🧩</Text>
-                  <View style={styles.featureItemTextGroup}>
-                    <Text style={styles.featureItemTitle} maxFontSizeMultiplier={1.3}>
-                      Contextual Problem Slicing
-                    </Text>
-                    <Text style={styles.featureItemDesc} maxFontSizeMultiplier={1.3}>
-                      Breaks daunting challenges into 15-minute, single-focus micro-actions tailored
-                      to your project category.
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.featureItem}>
-                  <Text style={styles.featureItemIcon}>🛡️</Text>
-                  <View style={styles.featureItemTextGroup}>
-                    <Text style={styles.featureItemTitle} maxFontSizeMultiplier={1.3}>
-                      Streak Shielding
-                    </Text>
-                    <Text style={styles.featureItemDesc} maxFontSizeMultiplier={1.3}>
-                      Prevents zero days by offering minimum viable daily progress options when you
-                      are running short on time.
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.featureItem}>
-                  <Text style={styles.featureItemIcon}>💡</Text>
-                  <View style={styles.featureItemTextGroup}>
-                    <Text style={styles.featureItemTitle} maxFontSizeMultiplier={1.3}>
-                      Blocker Antidotes
-                    </Text>
-                    <Text style={styles.featureItemDesc} maxFontSizeMultiplier={1.3}>
-                      Analyzes patterns across past project logs to suggest solutions for recurring
-                      roadblocks.
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            </ScrollView>
-          )}
+          {/* Full Screen Body */}
+          <View style={styles.fullScreenBody}>{renderPreviewChatBody(false)}</View>
         </SafeAreaView>
       </Modal>
     </>
   );
 }
 
-// Export alias for flexible imports
 export const StrideAI = StrideAiSidePill;
 
 const styles = StyleSheet.create({
+  // Side Pill
   floatingPill: {
     position: 'absolute',
-    right: 16,
-    zIndex: 999,
-    flexDirection: 'row',
-    alignItems: 'center',
+    right: 0,
     backgroundColor: theme.colors.primary,
     paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: theme.borderRadius.full,
+    paddingHorizontal: 14,
+    borderTopLeftRadius: theme.borderRadius.full,
+    borderBottomLeftRadius: theme.borderRadius.full,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.22,
-    shadowRadius: 6,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 5,
+    elevation: 6,
+    zIndex: 999,
+  },
+  floatingPillPressed: {
+    opacity: 0.85,
   },
   floatingPillText: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.extraBold,
     color: '#ffffff',
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.bold,
     letterSpacing: 0.5,
   },
+
+  // Modal Backdrop & Launcher Sheet
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: theme.spacing.lg,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
   },
   menuSheet: {
-    width: '100%',
-    maxWidth: 380,
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
+    borderTopLeftRadius: theme.borderRadius.xl,
+    borderTopRightRadius: theme.borderRadius.xl,
+    padding: theme.spacing.xl,
+    paddingBottom: theme.spacing.xxxl,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    elevation: 8,
+    shadowOffset: { width: 0, height: -3 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 10,
   },
   menuHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: theme.spacing.xs,
+    marginBottom: theme.spacing.md,
   },
   menuTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: theme.spacing.sm,
   },
   menuTitle: {
-    fontSize: theme.fontSize.lg,
+    fontSize: theme.fontSize.xl,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.text,
   },
-  comingSoonBadge: {
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: theme.spacing.xs + 2,
+  previewBadge: {
+    backgroundColor: theme.colors.primarySubtle,
+    borderWidth: 1,
+    borderColor: theme.colors.primaryLight,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: theme.borderRadius.full,
   },
-  comingSoonBadgeText: {
-    fontSize: 9,
+  previewBadgeText: {
+    fontSize: 10,
     fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primaryHover,
+    color: theme.colors.primary,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
   closeBtn: {
-    width: 28,
-    height: 28,
+    width: 32,
+    height: 32,
     borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.surfaceSecondary,
+    backgroundColor: theme.colors.surfaceMuted,
     justifyContent: 'center',
     alignItems: 'center',
   },
   closeBtnText: {
-    fontSize: 14,
+    fontSize: 16,
     color: theme.colors.textSecondary,
     fontWeight: theme.fontWeight.bold,
   },
   launcherDescriptionCard: {
-    backgroundColor: theme.colors.primarySubtle,
-    borderColor: theme.colors.primaryLight,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: theme.borderRadius.md,
     padding: theme.spacing.md,
-    marginTop: theme.spacing.xs,
-    marginBottom: theme.spacing.md,
+    marginBottom: theme.spacing.lg,
+    gap: 4,
   },
   launcherCardTitle: {
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primaryHover,
-    marginBottom: 4,
+    color: theme.colors.text,
   },
   launcherCardBody: {
     fontSize: theme.fontSize.xs,
-    color: theme.colors.text,
+    color: theme.colors.textSecondary,
     lineHeight: 18,
-    marginBottom: theme.spacing.xs,
-  },
-  interactivePreviewNotice: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.sm,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 4,
-    marginTop: 2,
-  },
-  interactivePreviewNoticeText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.primaryHover,
   },
   menuSubtitle: {
-    fontSize: theme.fontSize.xs,
+    fontSize: theme.fontSize.sm,
     color: theme.colors.textSecondary,
     marginBottom: theme.spacing.md,
     fontWeight: theme.fontWeight.medium,
@@ -877,6 +861,9 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.borderSubtle,
     gap: theme.spacing.md,
   },
+  modeOptionCardPressed: {
+    backgroundColor: theme.colors.surfaceMuted,
+  },
   modeOptionIconBox: {
     width: 40,
     height: 40,
@@ -886,46 +873,6 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.primaryLight,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  miniWindowIcon: {
-    width: 22,
-    height: 18,
-    borderRadius: 3,
-    borderWidth: 1.5,
-    borderColor: theme.colors.primary,
-    backgroundColor: '#ffffff',
-    overflow: 'hidden',
-  },
-  miniWindowTitleBar: {
-    height: 5,
-    backgroundColor: theme.colors.primaryLight,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 2,
-    gap: 2,
-  },
-  miniWindowDot: {
-    width: 2,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: theme.colors.primary,
-  },
-  miniWindowBody: {
-    flex: 1,
-    padding: 2,
-    gap: 2,
-  },
-  miniWindowLine: {
-    height: 2,
-    width: 12,
-    backgroundColor: theme.colors.primaryLight,
-    borderRadius: 1,
-  },
-  miniWindowLineShort: {
-    height: 2,
-    width: 8,
-    backgroundColor: theme.colors.borderSubtle,
-    borderRadius: 1,
   },
   floatingWindowIconText: {
     fontSize: 20,
@@ -952,42 +899,42 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   cancelBtn: {
-    marginTop: theme.spacing.sm,
-    paddingVertical: theme.spacing.sm,
+    marginTop: theme.spacing.md,
+    paddingVertical: theme.spacing.md,
     alignItems: 'center',
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.surfaceMuted,
   },
   cancelBtnText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.medium,
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.semiBold,
+    color: theme.colors.textSecondary,
   },
-  /* Floating OS Window Styles */
+
+  // Floating Window Container
   floatingWindow: {
     position: 'absolute',
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
+    borderRadius: theme.borderRadius.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.22,
-    shadowRadius: 16,
-    elevation: 12,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 8,
     overflow: 'hidden',
   },
-  floatingWindowSnapping: {
-    borderColor: theme.colors.primary,
-    borderWidth: 2,
-    shadowColor: theme.colors.primary,
-    shadowOpacity: 0.35,
+  floatingWindowSmall: {
+    borderRadius: theme.borderRadius.md,
   },
   windowHeader: {
     backgroundColor: theme.colors.surfaceSecondary,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.borderSubtle,
-    paddingHorizontal: theme.spacing.sm,
     paddingTop: 6,
     paddingBottom: 8,
+    paddingHorizontal: 10,
   },
   windowGrabber: {
     width: 36,
@@ -995,7 +942,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: theme.colors.border,
     alignSelf: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   windowHeaderMain: {
     flexDirection: 'row',
@@ -1006,6 +953,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flex: 1,
   },
   windowTitle: {
     fontSize: theme.fontSize.sm,
@@ -1013,47 +961,45 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
   },
   previewTagBadge: {
-    backgroundColor: theme.colors.primaryLight,
+    backgroundColor: theme.colors.primarySubtle,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: theme.borderRadius.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.primaryLight,
   },
   previewTagBadgeText: {
     fontSize: 9,
     fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primaryHover,
+    color: theme.colors.primary,
+    textTransform: 'uppercase',
   },
   windowControlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
   windowControlBtn: {
-    width: 26,
-    height: 26,
+    width: 24,
+    height: 24,
     borderRadius: theme.borderRadius.sm,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
+    backgroundColor: theme.colors.surfaceMuted,
     justifyContent: 'center',
     alignItems: 'center',
   },
   windowControlClose: {
     backgroundColor: theme.colors.errorBg,
-    borderColor: theme.colors.errorBorder,
   },
   windowControlBtnText: {
     fontSize: 12,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.textSecondary,
+    lineHeight: 14,
   },
   snapCueBanner: {
     backgroundColor: theme.colors.primaryLight,
     paddingVertical: 4,
-    paddingHorizontal: theme.spacing.sm,
     alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.primary,
   },
   snapCueBannerText: {
     fontSize: 11,
@@ -1068,53 +1014,68 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surfaceSecondary,
     borderTopWidth: 1,
     borderTopColor: theme.colors.borderSubtle,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 8,
+    flexDirection: 'row',
   },
   resizeBar: {
-    width: 40,
+    width: 32,
     height: 3,
-    borderRadius: 1.5,
+    borderRadius: 2,
     backgroundColor: theme.colors.border,
-    alignSelf: 'center',
   },
   resizeCornerIndicator: {
+    position: 'absolute',
+    right: 4,
+    bottom: 1,
     fontSize: 10,
     color: theme.colors.textMuted,
   },
-  /* Shared Chat Interface Styles */
-  chatContainer: {
+
+  // Description Card
+  descriptionCard: {
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    margin: theme.spacing.sm,
+    marginBottom: 4,
+    gap: 4,
+  },
+  descriptionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  descriptionTitle: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.text,
+  },
+  descriptionBody: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    lineHeight: 18,
+  },
+
+  // Chat Body & Messages
+  chatBodyContainer: {
     flex: 1,
     backgroundColor: theme.colors.background,
   },
-  chatContainerCompact: {
-    backgroundColor: theme.colors.surface,
+  chatBodyContainerCompact: {
+    paddingBottom: 2,
   },
-  chatContextBar: {
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: 4,
-    backgroundColor: theme.colors.surfaceMuted,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderSubtle,
-  },
-  chatContextText: {
-    fontSize: 10,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  chatMessagesScroll: {
+  chatScrollView: {
     flex: 1,
   },
-  chatMessagesContent: {
-    padding: theme.spacing.sm + 2,
+  chatScrollContent: {
+    padding: theme.spacing.sm,
     gap: theme.spacing.sm,
   },
   messageBubbleRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
+    marginVertical: 2,
+    gap: 6,
   },
   messageRowUser: {
     justifyContent: 'flex-end',
@@ -1123,25 +1084,25 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   aiAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: theme.borderRadius.full,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     backgroundColor: theme.colors.primaryLight,
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 2,
   },
   aiAvatarText: {
-    fontSize: 14,
+    fontSize: 12,
   },
   messageBubble: {
-    maxWidth: '85%',
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm + 2,
-    borderRadius: theme.borderRadius.lg,
+    maxWidth: '82%',
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.sm,
   },
   compactBubble: {
-    maxWidth: '92%',
+    maxWidth: '88%',
+    padding: 8,
   },
   userBubble: {
     backgroundColor: theme.colors.primary,
@@ -1149,8 +1110,8 @@ const styles = StyleSheet.create({
   },
   aiBubble: {
     backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
     borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
     borderBottomLeftRadius: 2,
   },
   aiBubbleHeader: {
@@ -1162,22 +1123,22 @@ const styles = StyleSheet.create({
   aiSenderLabel: {
     fontSize: 11,
     fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    color: theme.colors.primary,
   },
-  previewBadgePill: {
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: 5,
+  previewBadgeSmall: {
+    backgroundColor: theme.colors.primarySubtle,
+    paddingHorizontal: 4,
     paddingVertical: 1,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 3,
   },
-  previewBadgeText: {
+  previewBadgeTextSmall: {
     fontSize: 9,
     fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primaryHover,
+    color: theme.colors.primary,
   },
   messageText: {
-    fontSize: theme.fontSize.xs + 1,
-    lineHeight: 18,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 20,
   },
   userMessageText: {
     color: '#ffffff',
@@ -1186,279 +1147,124 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
   },
   timestampText: {
-    fontSize: 9,
+    fontSize: 10,
     marginTop: 4,
+    alignSelf: 'flex-end',
   },
   userTimestamp: {
-    color: 'rgba(255, 255, 255, 0.7)',
-    alignSelf: 'flex-end',
+    color: 'rgba(255, 255, 255, 0.75)',
   },
   aiTimestamp: {
     color: theme.colors.textMuted,
-    alignSelf: 'flex-start',
   },
+
+  // Sample Prompts Section
   chipsSection: {
+    paddingHorizontal: theme.spacing.sm,
+    paddingTop: 4,
+    paddingBottom: 6,
     borderTopWidth: 1,
     borderTopColor: theme.colors.borderSubtle,
-    backgroundColor: theme.colors.surface,
-    paddingTop: 6,
-    paddingBottom: 4,
+    backgroundColor: theme.colors.surfaceSecondary,
   },
-  chipsLabel: {
-    fontSize: 9,
+  chipsSectionLabel: {
+    fontSize: 10,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.textMuted,
-    letterSpacing: 0.5,
-    paddingHorizontal: theme.spacing.sm,
     marginBottom: 4,
+    letterSpacing: 0.5,
   },
-  chipsScrollContent: {
-    paddingHorizontal: theme.spacing.sm,
+  chipsScrollRow: {
     gap: 6,
   },
-  promptChip: {
-    backgroundColor: theme.colors.surfaceSecondary,
+  sampleChip: {
+    backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.full,
     paddingHorizontal: 10,
     paddingVertical: 5,
+    borderRadius: theme.borderRadius.full,
   },
-  promptChipText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.primaryHover,
+  sampleChipPressed: {
+    backgroundColor: theme.colors.primaryLight,
+    borderColor: theme.colors.primary,
   },
-  inputBarRow: {
+  sampleChipText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.medium,
+  },
+
+  // Disabled Input Row
+  disabledInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 8,
+    padding: theme.spacing.sm,
+    gap: theme.spacing.sm,
     borderTopWidth: 1,
     borderTopColor: theme.colors.borderSubtle,
     backgroundColor: theme.colors.surface,
-    gap: 8,
   },
-  chatTextInput: {
+  disabledTextInput: {
     flex: 1,
     height: 38,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.full,
-    paddingHorizontal: 12,
-    fontSize: theme.fontSize.xs + 1,
-    color: theme.colors.text,
-    backgroundColor: theme.colors.surfaceSecondary,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.borderRadius.md,
+    paddingHorizontal: theme.spacing.sm,
+    fontSize: theme.fontSize.sm,
+    backgroundColor: theme.colors.surfaceMuted,
+    color: theme.colors.textMuted,
   },
-  sendBtn: {
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: 14,
+  disabledSendBtn: {
     height: 38,
-    borderRadius: theme.borderRadius.full,
+    paddingHorizontal: 14,
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.borderSubtle,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  sendBtnDisabled: {
-    backgroundColor: theme.colors.surfaceMuted,
-  },
-  sendBtnText: {
-    color: '#ffffff',
-    fontSize: 12,
+  disabledSendBtnText: {
+    fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.bold,
+    color: theme.colors.textMuted,
   },
-  /* Full Screen Workspace Styles */
+
+  // Full Screen Modal Styles
   fullScreenSafeArea: {
     flex: 1,
     backgroundColor: theme.colors.background,
   },
   fullScreenHeader: {
+    height: 52,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderSubtle,
+    borderBottomColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
   },
   backBtn: {
     paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.sm,
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.surfaceMuted,
+    paddingRight: theme.spacing.sm,
   },
   backBtnText: {
     fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textSecondary,
-  },
-  fullScreenHeaderRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.sm,
-  },
-  floatSwitchBtn: {
-    paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.sm,
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.primarySubtle,
-    borderWidth: 1,
-    borderColor: theme.colors.primaryLight,
-  },
-  floatSwitchText: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primaryHover,
-  },
-  fullScreenTabsRow: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderSubtle,
-    backgroundColor: theme.colors.surfaceSecondary,
-  },
-  fullScreenTab: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  fullScreenTabActive: {
-    borderBottomColor: theme.colors.primary,
-    backgroundColor: theme.colors.surface,
-  },
-  fullScreenTabText: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.textMuted,
-  },
-  fullScreenTabTextActive: {
     color: theme.colors.primary,
-    fontWeight: theme.fontWeight.bold,
+    fontWeight: theme.fontWeight.semiBold,
   },
-  fullScreenChatWrapper: {
-    flex: 1,
-  },
-  fullScreenContent: {
-    padding: theme.spacing.lg,
-  },
-  fullScreenHero: {
-    marginBottom: theme.spacing.xl,
-  },
-  heroBadgeRow: {
+  fullScreenTitleGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: theme.spacing.xs,
   },
-  heroBadgeTitle: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.primary,
-    letterSpacing: 1,
-  },
-  heroTitle: {
-    fontSize: theme.fontSize.xxl,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  heroBody: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    lineHeight: 20,
-  },
-  previewSection: {
-    marginBottom: theme.spacing.xl,
-  },
-  previewHeading: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textMuted,
-    letterSpacing: 0.8,
-    marginBottom: theme.spacing.md,
-  },
-  stepCard: {
-    backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-  },
-  stepBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.sm,
-    marginBottom: 4,
-  },
-  stepBadgeText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textSecondary,
-    letterSpacing: 0.5,
-  },
-  stepBadgeAi: {
-    backgroundColor: theme.colors.primaryLight,
-  },
-  stepBadgeAiText: {
-    color: theme.colors.primaryHover,
-  },
-  stepBadgeSuccess: {
-    backgroundColor: theme.colors.successBg,
-  },
-  stepBadgeSuccessText: {
-    color: theme.colors.successText,
-  },
-  stepTitle: {
-    fontSize: theme.fontSize.sm,
+  fullScreenTitle: {
+    fontSize: theme.fontSize.lg,
     fontWeight: theme.fontWeight.bold,
     color: theme.colors.text,
-    marginBottom: 2,
   },
-  stepExample: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    fontStyle: 'italic',
-    lineHeight: 18,
-  },
-  stepExampleSuccess: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.successText,
-    fontWeight: theme.fontWeight.medium,
-    lineHeight: 18,
-  },
-  featuresSection: {
-    marginBottom: theme.spacing.xl,
-  },
-  featureItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-    gap: theme.spacing.md,
-  },
-  featureItemIcon: {
-    fontSize: 22,
-    marginTop: 2,
-  },
-  featureItemTextGroup: {
+  fullScreenBody: {
     flex: 1,
-  },
-  featureItemTitle: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: 2,
-  },
-  featureItemDesc: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 18,
   },
 });

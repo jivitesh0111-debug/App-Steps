@@ -1,121 +1,151 @@
-import { describe, it } from 'node:test';
+import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getInitialGreeting,
-  generateAiResponse,
+  STRIDE_AI_DESCRIPTION,
+  STATIC_SAMPLE_CHAT,
+  SAMPLE_PROMPT_CHIPS,
+  getSessionPreferredMode,
+  setSessionPreferredMode,
+  resetSessionPreferredMode,
+  isSnapToFullScreen,
+  calculateSnapState,
+  getSnapDimensions,
   clampFloatingPosition,
-  shouldSnapToFullScreen,
   clampWindowDimensions,
-  QUICK_PROMPTS,
 } from './stride-ai-chat.ts';
 
-describe('Stride AI Chat - Context Awareness & Deterministic Responses', () => {
-  it('generates context-aware initial greeting for a specific project', () => {
-    const greeting = getInitialGreeting('Mobile Fitness App', 'software');
-    assert.strictEqual(greeting.sender, 'ai');
-    assert.strictEqual(greeting.badge, 'Preview');
-    assert.ok(greeting.text.includes('Mobile Fitness App'), 'Must mention project title');
-    assert.ok(greeting.text.includes('software'), 'Must mention project category');
+describe('Stride AI Preview Content & Static Structure', () => {
+  it('contains the exact "What is Stride AI?" description text', () => {
+    assert.strictEqual(STRIDE_AI_DESCRIPTION.title, 'What is Stride AI?');
+    assert.strictEqual(
+      STRIDE_AI_DESCRIPTION.body,
+      'Stride AI will suggest next steps from your logs, help analyze blockers, and give quick tips. Not available yet. This is a preview with sample data.'
+    );
   });
 
-  it('generates general copilot greeting for dashboard when no project is provided', () => {
-    const greeting = getInitialGreeting();
-    assert.strictEqual(greeting.sender, 'ai');
-    assert.strictEqual(greeting.badge, 'Preview');
-    assert.ok(greeting.text.includes('daily momentum copilot'), 'Must greet as general copilot');
+  it('provides a static sample chat about a blocker with visible Preview badge', () => {
+    assert.strictEqual(STATIC_SAMPLE_CHAT.length, 2);
+    const [userMsg, assistantMsg] = STATIC_SAMPLE_CHAT;
+
+    assert.strictEqual(userMsg.sender, 'user');
+    assert.ok(userMsg.text.includes('database schema migration'));
+
+    assert.strictEqual(assistantMsg.sender, 'assistant');
+    assert.strictEqual(assistantMsg.badge, 'Preview');
+    assert.ok(assistantMsg.text.includes('15-minute focused slice'));
   });
 
-  it('provides tailored response for "Break project into milestones" quick prompt', () => {
-    const res = generateAiResponse('Break project into milestones', 'Portfolio Site', 'design');
-    assert.strictEqual(res.sender, 'ai');
-    assert.strictEqual(res.badge, 'Preview');
-    assert.ok(res.text.includes('Portfolio Site'));
-    assert.ok(res.text.includes('Foundation') && res.text.includes('Core Feature'));
-  });
+  it('provides exactly 3 sample prompt chips with canned responses', () => {
+    assert.strictEqual(SAMPLE_PROMPT_CHIPS.length, 3);
+    const labels = SAMPLE_PROMPT_CHIPS.map((chip) => chip.label);
+    assert.ok(labels.includes('Suggest next step'));
+    assert.ok(labels.includes('Analyze blocker'));
+    assert.ok(labels.includes('Quick tip'));
 
-  it('provides tailored response for "Unblock my next step" quick prompt', () => {
-    const res = generateAiResponse('Unblock my next step', 'CLI Tool', 'open_source');
-    assert.strictEqual(res.sender, 'ai');
-    assert.strictEqual(res.badge, 'Preview');
-    assert.ok(res.text.includes('15-Minute Unblocking Protocol'));
-  });
-
-  it('provides tailored response for "Give me a 15-min task" quick prompt', () => {
-    const res = generateAiResponse('Give me a 15-min task', 'Rust Parser', 'learning');
-    assert.strictEqual(res.sender, 'ai');
-    assert.strictEqual(res.badge, 'Preview');
-    assert.ok(res.text.includes('15-minute bite-sized action'));
-    assert.ok(res.text.includes('Rust Parser'));
-  });
-
-  it('provides tailored response for "Review my streak" quick prompt', () => {
-    const res = generateAiResponse('Review my streak');
-    assert.strictEqual(res.sender, 'ai');
-    assert.strictEqual(res.badge, 'Preview');
-    assert.ok(res.text.includes('Streak Health Check & Rules'));
-    assert.ok(res.text.includes('10 trimmed characters'));
-  });
-
-  it('provides fallback response for custom questions badged Preview', () => {
-    const res = generateAiResponse('How should I structure my database indices?', 'SaaS App', 'software');
-    assert.strictEqual(res.sender, 'ai');
-    assert.strictEqual(res.badge, 'Preview');
-    assert.ok(res.text.includes('SaaS App'));
-    assert.ok(res.text.includes('software'));
-  });
-
-  it('verifies all 4 quick prompts are defined', () => {
-    assert.strictEqual(QUICK_PROMPTS.length, 4);
-    assert.ok(QUICK_PROMPTS.includes('Break project into milestones'));
-    assert.ok(QUICK_PROMPTS.includes('Unblock my next step'));
-    assert.ok(QUICK_PROMPTS.includes('Give me a 15-min task'));
-    assert.ok(QUICK_PROMPTS.includes('Review my streak'));
+    for (const chip of SAMPLE_PROMPT_CHIPS) {
+      assert.ok(chip.cannedReply.length > 20, `Chip ${chip.label} must have a detailed canned reply`);
+    }
   });
 });
 
-describe('Stride AI Floating Window - Position Clamping & Pull-Down Snap', () => {
-  const insets = { top: 20, bottom: 20, left: 10, right: 10 };
+describe('Stride AI Session Mode Preference', () => {
+  beforeEach(() => {
+    resetSessionPreferredMode();
+  });
+
+  it('defaults to null when no preference has been selected', () => {
+    assert.strictEqual(getSessionPreferredMode(), null);
+  });
+
+  it('stores and retrieves chosen session mode', () => {
+    setSessionPreferredMode('floating');
+    assert.strictEqual(getSessionPreferredMode(), 'floating');
+
+    setSessionPreferredMode('fullscreen');
+    assert.strictEqual(getSessionPreferredMode(), 'fullscreen');
+  });
+
+  it('can reset preference back to null', () => {
+    setSessionPreferredMode('floating');
+    resetSessionPreferredMode();
+    assert.strictEqual(getSessionPreferredMode(), null);
+  });
+});
+
+describe('Stride AI Snap and Clamp Helpers', () => {
+  const insets = { top: 24, bottom: 24, left: 12, right: 12 };
   const screenWidth = 360;
   const screenHeight = 640;
-  const windowWidth = 300;
-  const windowHeight = 400;
 
-  it('clamps position within safe screen boundaries when dragged out of bounds', () => {
-    // Attempt drag past top-left
-    const clampedTopLeft = clampFloatingPosition(-50, -50, windowWidth, windowHeight, screenWidth, screenHeight, insets);
+  it('evaluates snap-to-fullscreen at 70% of screen height', () => {
+    const threshold = screenHeight * 0.70; // 448
+    assert.strictEqual(threshold, 448);
+    assert.strictEqual(isSnapToFullScreen(400, screenHeight), false);
+    assert.strictEqual(isSnapToFullScreen(447, screenHeight), false);
+    assert.strictEqual(isSnapToFullScreen(448, screenHeight), true);
+    assert.strictEqual(isSnapToFullScreen(500, screenHeight), true);
+  });
+
+  it('calculates discrete snap state on release for Small, Normal, and Full', () => {
+    // Under 120dp snaps to 'small'
+    assert.strictEqual(calculateSnapState(80, screenHeight, 'normal'), 'small');
+    assert.strictEqual(calculateSnapState(119, screenHeight, 'normal'), 'small');
+
+    // Middle height snaps to 'normal'
+    assert.strictEqual(calculateSnapState(250, screenHeight, 'normal'), 'normal');
+    assert.strictEqual(calculateSnapState(400, screenHeight, 'normal'), 'normal');
+
+    // Past 70% threshold (448dp) snaps to 'full'
+    assert.strictEqual(calculateSnapState(448, screenHeight, 'normal'), 'full');
+    assert.strictEqual(calculateSnapState(550, screenHeight, 'normal'), 'full');
+
+    // Dragging upward from Full returns to Normal when below 65% height
+    assert.strictEqual(calculateSnapState(400, screenHeight, 'full'), 'normal');
+    assert.strictEqual(calculateSnapState(500, screenHeight, 'full'), 'full');
+  });
+
+  it('returns valid dimensions for Small (about 160x56dp), Normal (about 320x420dp), and Full', () => {
+    const smallDims = getSnapDimensions('small', screenWidth, screenHeight, insets);
+    assert.strictEqual(smallDims.height, 56);
+    assert.ok(smallDims.width >= 140 && smallDims.width <= 180);
+
+    const normalDims = getSnapDimensions('normal', screenWidth, screenHeight, insets);
+    assert.ok(normalDims.width <= 320);
+    assert.ok(normalDims.height <= 420);
+    assert.ok(normalDims.height >= 260);
+
+    const fullDims = getSnapDimensions('full', screenWidth, screenHeight, insets);
+    assert.strictEqual(fullDims.width, screenWidth - (insets.left + insets.right + 8));
+    assert.strictEqual(fullDims.height, screenHeight - (insets.top + insets.bottom + 8));
+  });
+
+  it('clamps floating coordinates inside safe area bounds', () => {
+    const windowWidth = 200;
+    const windowHeight = 300;
+
+    // Out of bounds negative coordinates
+    const clampedTopLeft = clampFloatingPosition(-100, -100, windowWidth, windowHeight, screenWidth, screenHeight, insets);
     assert.strictEqual(clampedTopLeft.x, insets.left + 4);
     assert.strictEqual(clampedTopLeft.y, insets.top + 4);
 
-    // Attempt drag past bottom-right
+    // Out of bounds bottom right coordinates
     const clampedBottomRight = clampFloatingPosition(500, 800, windowWidth, windowHeight, screenWidth, screenHeight, insets);
-    const expectedMaxX = screenWidth - windowWidth - insets.right - 4;
-    const expectedMaxY = screenHeight - windowHeight - insets.bottom - 4;
-    assert.strictEqual(clampedBottomRight.x, expectedMaxX);
-    assert.strictEqual(clampedBottomRight.y, expectedMaxY);
-  });
+    assert.strictEqual(clampedBottomRight.x, screenWidth - windowWidth - insets.right - 4);
+    assert.strictEqual(clampedBottomRight.y, screenHeight - windowHeight - insets.bottom - 4);
 
-  it('preserves valid in-bounds floating window position', () => {
-    const valid = clampFloatingPosition(30, 100, windowWidth, windowHeight, screenWidth, screenHeight, insets);
-    assert.strictEqual(valid.x, 30);
+    // Valid inside position remains unchanged
+    const valid = clampFloatingPosition(50, 100, windowWidth, windowHeight, screenWidth, screenHeight, insets);
+    assert.strictEqual(valid.x, 50);
     assert.strictEqual(valid.y, 100);
   });
 
-  it('evaluates snap-to-fullscreen threshold at 78% of viewport height', () => {
-    const thresholdHeight = 640 * 0.78;
-    assert.ok(Math.abs(thresholdHeight - 499.2) < 0.0001);
-    assert.strictEqual(shouldSnapToFullScreen(450, 640), false);
-    assert.strictEqual(shouldSnapToFullScreen(499, 640), false);
-    assert.strictEqual(shouldSnapToFullScreen(500, 640), true);
-    assert.strictEqual(shouldSnapToFullScreen(600, 640), true);
-  });
+  it('clamps in-flight resize dimensions within minimum and maximum limits', () => {
+    const clampedSmall = clampWindowDimensions(50, 20, screenWidth, screenHeight, insets);
+    assert.strictEqual(clampedSmall.height, 56);
+    assert.strictEqual(clampedSmall.width, 160);
 
-  it('clamps window dimensions between mini-window and max height', () => {
-    const dims = clampWindowDimensions(100, 100, screenWidth, screenHeight);
-    assert.strictEqual(dims.width, 240, 'Width clamped to minimum 240');
-    assert.strictEqual(dims.height, 220, 'Height clamped to minimum 220');
-
-    const oversized = clampWindowDimensions(500, 600, screenWidth, screenHeight);
-    assert.strictEqual(oversized.width, screenWidth - 16);
-    assert.strictEqual(oversized.height, Math.round(screenHeight * 0.75));
+    const clampedLarge = clampWindowDimensions(1000, 1000, screenWidth, screenHeight, insets);
+    assert.strictEqual(clampedLarge.width, screenWidth - (insets.left + insets.right + 8));
+    assert.strictEqual(clampedLarge.height, screenHeight - (insets.top + insets.bottom + 8));
   });
 });
