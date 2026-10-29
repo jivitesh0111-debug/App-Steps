@@ -32,6 +32,17 @@
       "expo-secure-store",
       "expo-web-browser",
       "expo-status-bar"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "ea6f1743-18fd-4d63-9ad0-c581f06596b7"
+      }
+    },
+    "owner": "app-steps"
   }
 }
