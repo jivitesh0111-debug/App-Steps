@@ -8,7 +8,7 @@
 
 - **Mobile Client:** Native mobile app built with React Native + Expo (SDK 57) + TypeScript in strict mode.
 - **Routing & Navigation:** Expo Router file-based navigation with deep linking support (`appsteps://`).
-- **Backend & Database:** Supabase PostgreSQL with strict Row-Level Security (RLS) policies on all tables and database constraints.
+- **Backend & Database:** Supabase PostgreSQL with strict Row-Level Security (RLS) policies on all tables and database constraints. Client code must never `select('*')` on `challenge_groups`; use `list_my_groups`, `get_group_overview`, and `get_group_leaderboard`.
 - **RPC Layer:** Privileged operations (daily log submission with challenge window validation, milestone completion, project status transitions, and achievement awards) are executed through atomic PostgreSQL RPC functions.
 - **Edge Functions:** Deno runtime Supabase Edge Function (`delete-account`) for atomic 4-step user identity and relational data erasure.
 - **Session Security:** `expo-secure-store` with automatic token chunking to protect against the Android Keystore 2,048-byte single-entry size limit.
@@ -45,7 +45,7 @@ app-steps/
 ├── supabase/
 │   ├── functions/                # Deno Edge Functions
 │   │   └── delete-account/       # Service-role account & data deletion endpoint
-│   ├── migrations/               # Ordered PostgreSQL schema migrations (000001 - 000012)
+│   ├── migrations/               # Ordered PostgreSQL schema migrations (000001 - 000014)
 │   └── tests/                    # PostgreSQL RLS & integrity test suite
 ├── assets/                       # App icons, splash screens, and adaptive Android icons
 ├── app.json                      # Expo application manifest & Android package configuration

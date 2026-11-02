@@ -29,6 +29,7 @@ DECLARE
   v_today DATE := (now() AT TIME ZONE 'UTC')::DATE;
   v_owner_proj UUID;
   v_user_proj UUID;
+  v_user_proj_join UUID;
   v_user_proj_2 UUID;
   v_group_res JSONB;
   v_group_id UUID;
@@ -74,7 +75,7 @@ BEGIN
   SET LOCAL ROLE authenticated;
 
   INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
-  VALUES (v_owner, 'Owner 15 Day Project', 'Owner project for testing', 15, 'UTC', 'active', v_today)
+  VALUES (v_owner, 'Owner 15 Day Project', 'Owner project for testing', 15, 'UTC', 'active', v_today + 2)
   RETURNING id INTO v_owner_proj;
 
   v_group_res := public.create_challenge_group(
@@ -394,12 +395,16 @@ BEGIN
     v_user_proj, v_today, 'Successfully saving daily log after consent given', NULL, NULL, 60
   );
 
-  -- 6c: join_challenge_group succeeds
-  PERFORM public.join_challenge_group(v_invite_token, v_user_proj);
-
-  -- 6d: create_challenge_group succeeds with second project
+  -- 6c: join_challenge_group succeeds with project matching group start date (v_today + 2)
   INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
-  VALUES (v_github_user, 'Second Project for New Group', 'Project to lead', 15, 'UTC', 'active', v_today)
+  VALUES (v_github_user, 'Joining Project for Group', 'Project to participate', 15, 'UTC', 'active', v_today + 2)
+  RETURNING id INTO v_user_proj_join;
+
+  PERFORM public.join_challenge_group(v_invite_token, v_user_proj_join);
+
+  -- 6d: create_challenge_group succeeds with second project matching group start date (v_today + 2)
+  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
+  VALUES (v_github_user, 'Second Project for New Group', 'Project to lead', 15, 'UTC', 'active', v_today + 2)
   RETURNING id INTO v_user_proj_2;
 
   PERFORM public.create_challenge_group(

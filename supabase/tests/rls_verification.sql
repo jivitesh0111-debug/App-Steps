@@ -27,6 +27,8 @@ DECLARE
   v_today DATE := (now() AT TIME ZONE 'America/New_York')::DATE;
   v_proj_a UUID;
   v_proj_b UUID;
+  v_proj_a_group UUID;
+  v_proj_b_group UUID;
   v_log_a UUID;
   v_ms_a UUID;
   v_group_id UUID;
@@ -317,9 +319,13 @@ BEGIN
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
+  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
+  VALUES (v_a, 'Alice Group Project', 'Building mobile client in group', 15, 'America/New_York', 'active', v_today + 2)
+  RETURNING id INTO v_proj_a_group;
+
   v_res := public.create_challenge_group(
     'October Builders Sprint', '15 days of focused building',
-    15, v_today + 2, 'America/New_York', v_proj_a);
+    15, v_today + 2, 'America/New_York', v_proj_a_group);
   v_group_id := (v_res->>'group_id')::UUID;
   v_token := v_res->>'invite_token';
   IF v_token IS NULL OR length(v_token) < 32 THEN
@@ -385,14 +391,18 @@ BEGIN
     RAISE EXCEPTION 'FAIL: invite preview returned the wrong group';
   END IF;
 
-  PERFORM public.join_challenge_group(v_token, v_proj_b);
+  INSERT INTO public.projects (user_id, name, description, duration_days, timezone_name, status, start_date)
+  VALUES (v_b, 'Bob Group Project', 'High performance API in group', 15, 'America/New_York', 'active', v_today + 2)
+  RETURNING id INTO v_proj_b_group;
+
+  PERFORM public.join_challenge_group(v_token, v_proj_b_group);
 
   SELECT COUNT(*) INTO v_n FROM public.group_members
   WHERE group_id = v_group_id AND user_id = v_b AND left_at IS NULL;
   IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL: Bob did not join the group'; END IF;
 
   v_ok := FALSE;
-  BEGIN PERFORM public.join_challenge_group(v_token, v_proj_b);
+  BEGIN PERFORM public.join_challenge_group(v_token, v_proj_b_group);
   EXCEPTION WHEN OTHERS THEN v_ok := TRUE; RAISE NOTICE '   blocked (%): %', SQLSTATE, SQLERRM; END;
   IF NOT v_ok THEN RAISE EXCEPTION 'FAIL: Bob could join the same group twice'; END IF;
 
@@ -471,7 +481,7 @@ BEGIN
   RESET ROLE;
   SELECT COUNT(*) INTO v_n FROM public.group_members
   WHERE user_id = v_b AND group_id = v_group_id AND role = 'member' AND left_at IS NULL
-    AND project_id = v_proj_b AND final_rank IS NULL AND final_days_logged IS NULL;
+    AND project_id = v_proj_b_group AND final_rank IS NULL AND final_days_logged IS NULL;
   IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL: Bob''s membership row was changed or deleted by a direct write'; END IF;
   SELECT COUNT(*) INTO v_n FROM public.challenge_groups
   WHERE id = v_group_id AND owner_id = v_a AND name = 'October Builders Sprint'
@@ -603,10 +613,10 @@ BEGIN
   IF NOT v_ok THEN RAISE EXCEPTION 'FAIL: departed Bob can still read the leaderboard'; END IF;
 
   -- Bob tries to re-activate himself directly, and through the invite
-  BEGIN UPDATE public.group_members SET left_at = NULL, project_id = v_proj_b WHERE user_id = v_b AND group_id = v_group_id;
+  BEGIN UPDATE public.group_members SET left_at = NULL, project_id = v_proj_b_group WHERE user_id = v_b AND group_id = v_group_id;
   EXCEPTION WHEN OTHERS THEN RAISE NOTICE '   blocked (%): %', SQLSTATE, SQLERRM; END;
   v_ok := FALSE;
-  BEGIN PERFORM public.join_challenge_group(v_token2, v_proj_b);
+  BEGIN PERFORM public.join_challenge_group(v_token2, v_proj_b_group);
   EXCEPTION WHEN OTHERS THEN v_ok := TRUE; RAISE NOTICE '   blocked (%): %', SQLSTATE, SQLERRM; END;
   IF NOT v_ok THEN RAISE EXCEPTION 'FAIL: a departed member was able to rejoin'; END IF;
 
@@ -675,23 +685,29 @@ BEGIN
   RAISE NOTICE '--- [TEST 10] Finalization window and idempotency ---';
   RESET ROLE;
 
-  -- move the group into a window that ended yesterday (15 days: end = start + 14)
+  -- move the group and Alice's linked project into a window that ended yesterday (15 days: end = start + 14)
   UPDATE public.challenge_groups
   SET start_date = v_today - 15, end_date = v_today - 1, status = 'active'
   WHERE id = v_group_id;
+
+  ALTER TABLE public.projects DISABLE TRIGGER USER;
+  UPDATE public.projects
+  SET start_date = v_today - 15
+  WHERE id = v_proj_a_group;
+  ALTER TABLE public.projects ENABLE TRIGGER USER;
 
   -- fixtures: 3 logs inside the window, 1 log the day before the window starts.
   -- Alice's real log from TEST 1 is today, which is after the window.
   BEGIN
     INSERT INTO public.daily_logs (project_id, work_date, what_completed, created_at)
-    SELECT v_proj_a, d, 'Fixture log for window test',
+    SELECT v_proj_a_group, d, 'Fixture log for window test',
            (d::timestamp + time '12:00') AT TIME ZONE 'America/New_York'
     FROM unnest(ARRAY[v_today - 12, v_today - 11, v_today - 10, v_today - 16]) AS d;
   EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE '   fixture insert hit a trigger (%); retrying with triggers disabled', SQLERRM;
     SET LOCAL session_replication_role = replica;
     INSERT INTO public.daily_logs (project_id, work_date, what_completed, created_at)
-    SELECT v_proj_a, d, 'Fixture log for window test',
+    SELECT v_proj_a_group, d, 'Fixture log for window test',
            (d::timestamp + time '12:00') AT TIME ZONE 'America/New_York'
     FROM unnest(ARRAY[v_today - 12, v_today - 11, v_today - 10, v_today - 16]) AS d;
     SET LOCAL session_replication_role = DEFAULT;
