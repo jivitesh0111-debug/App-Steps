@@ -38,5 +38,16 @@ export interface LeaderboardEntry {
 
 export type GroupOverview = Database['public']['Functions']['get_group_overview']['Returns'];
 export type GroupListItem = Database['public']['Functions']['list_my_groups']['Returns'][number];
+export type GroupInvitePreview = Database['public']['Functions']['preview_group_invite']['Returns'];
+
+export interface CreateChallengeGroupParams {
+  name: string;
+  description?: string | null;
+  durationDays: 15 | 30;
+  startDate: string;
+  timezoneName: string;
+  projectId: string;
+}
+
 export type ProjectCompletionSummary = Database['public']['Functions']['complete_project']['Returns'];
 

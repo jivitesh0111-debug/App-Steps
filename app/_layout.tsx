@@ -65,6 +65,9 @@ function RootLayoutNav() {
       <Stack.Screen name="projects/[id]/index" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="projects/[id]/edit" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="projects/[id]/log" options={{ animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="groups/create" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="groups/join" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="groups/[id]" options={{ animation: 'slide_from_right' }} />
     </Stack>
   );
 }

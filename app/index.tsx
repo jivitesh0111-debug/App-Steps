@@ -30,7 +30,8 @@ import {
 import { Button } from '../src/components/ui';
 import { StrideAiSidePill } from '../src/components';
 import { theme } from '../src/theme';
-import { Project, DailyLog } from '../src/types';
+import { Project, DailyLog, GroupListItem } from '../src/types';
+import { listMyGroups } from '../src/services/groups.service';
 
 export interface ProjectWithStats extends Project {
   daysLogged: number;
@@ -108,6 +109,7 @@ export default function DashboardScreen() {
   const { user, profile, signOut } = useAuth();
 
   const [projectsWithStats, setProjectsWithStats] = useState<ProjectWithStats[]>([]);
+  const [groups, setGroups] = useState<GroupListItem[]>([]);
   const [dailyQuote, setDailyQuote] = useState<Quote>(() => getRandomQuote());
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -117,15 +119,21 @@ export default function DashboardScreen() {
     let ignore = false;
 
     async function load() {
-      const { projects, error } = await fetchDashboardProjects();
+      const [{ projects, error }, { groups: userGroups, error: grpError }] = await Promise.all([
+        fetchDashboardProjects(),
+        listMyGroups(),
+      ]);
       if (ignore) return;
 
       if (error) {
         setErrorMessage(error);
+      } else if (grpError) {
+        setErrorMessage(grpError);
       } else {
         setErrorMessage(null);
       }
       setProjectsWithStats(projects);
+      setGroups(userGroups);
       setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
       setIsLoading(false);
     }
@@ -139,13 +147,19 @@ export default function DashboardScreen() {
 
   const onRefresh = async () => {
     setIsRefreshing(true);
-    const { projects, error } = await fetchDashboardProjects();
+    const [{ projects, error }, { groups: userGroups, error: grpError }] = await Promise.all([
+      fetchDashboardProjects(),
+      listMyGroups(),
+    ]);
     if (error) {
       setErrorMessage(error);
+    } else if (grpError) {
+      setErrorMessage(grpError);
     } else {
       setErrorMessage(null);
     }
     setProjectsWithStats(projects);
+    setGroups(userGroups);
     setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
     setIsRefreshing(false);
   };
@@ -441,6 +455,141 @@ export default function DashboardScreen() {
             </View>
           ))
         )}
+
+        {/* Challenge Groups Section */}
+        <View style={styles.groupsSection}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              Challenge Groups
+            </Text>
+            <View style={styles.sectionHeaderActions}>
+              <TouchableOpacity
+                style={styles.groupActionBtnOutline}
+                onPress={() => router.push('/groups/join')}
+                accessibilityRole="button"
+                accessibilityLabel="Join Group with Code"
+              >
+                <Text style={styles.groupActionBtnOutlineText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                  Join with Code
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.groupActionBtnFilled}
+                onPress={() => router.push('/groups/create')}
+                accessibilityRole="button"
+                accessibilityLabel="Create Challenge Group"
+              >
+                <Text style={styles.groupActionBtnFilledText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                  + Create Group
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {groups.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                No challenge groups yet
+              </Text>
+              <Text style={styles.emptyDesc} maxFontSizeMultiplier={1.3}>
+                Team up with peers for a 15-day or 30-day challenge sprint. Stay consistent together and compare milestones on the shared leaderboard.
+              </Text>
+              <View style={styles.groupEmptyActions}>
+                <Button
+                  title="+ Create Group"
+                  variant="primary"
+                  onPress={() => router.push('/groups/create')}
+                  style={styles.emptyActionBtn}
+                />
+                <Button
+                  title="Join with Code"
+                  variant="outline"
+                  onPress={() => router.push('/groups/join')}
+                  style={styles.emptyActionBtn}
+                />
+              </View>
+            </View>
+          ) : (
+            groups.map((grp) => {
+              const statusStyle =
+                grp.status === 'upcoming'
+                  ? styles.statusBadgeUpcoming
+                  : grp.status === 'active'
+                  ? styles.statusBadgeActive
+                  : grp.status === 'completed'
+                  ? styles.statusBadgeCompleted
+                  : styles.statusBadgeClosed;
+
+              const statusTextStyle =
+                grp.status === 'upcoming'
+                  ? styles.statusBadgeUpcomingText
+                  : grp.status === 'active'
+                  ? styles.statusBadgeActiveText
+                  : grp.status === 'completed'
+                  ? styles.statusBadgeCompletedText
+                  : styles.statusBadgeClosedText;
+
+              return (
+                <TouchableOpacity
+                  key={grp.group_id}
+                  style={styles.groupCard}
+                  onPress={() => router.push(`/groups/${grp.group_id}`)}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Challenge Group: ${grp.name}`}
+                >
+                  <View style={styles.cardMetaRow}>
+                    <View style={styles.metaLeftGroup}>
+                      <View style={statusStyle}>
+                        <Text style={statusTextStyle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          {grp.status.toUpperCase()}
+                        </Text>
+                      </View>
+                      {grp.my_role === 'owner' ? (
+                        <View style={styles.ownerBadgePill}>
+                          <Text style={styles.ownerBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                            👑 Owner
+                          </Text>
+                        </View>
+                      ) : (
+                        <View style={styles.memberBadgePill}>
+                          <Text style={styles.memberBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                            Member
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.durationBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      {grp.duration_days}-Day Sprint
+                    </Text>
+                  </View>
+
+                  <Text style={styles.cardTitle} numberOfLines={2} maxFontSizeMultiplier={1.3}>
+                    {grp.name}
+                  </Text>
+
+                  <View style={styles.groupDatesRow}>
+                    <Text style={styles.groupDatesText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      📅 {formatDisplayDate(grp.start_date)} – {formatDisplayDate(grp.end_date)}
+                    </Text>
+                    <Text style={styles.groupMembersText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      👥 {grp.member_count} / 10 members
+                    </Text>
+                  </View>
+
+                  <View style={styles.groupStatsRow}>
+                    <Text style={styles.groupStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      Status: <Text style={styles.groupStatHighlight}>{grp.final_rank != null ? `Rank #${grp.final_rank}` : (grp.status === 'upcoming' ? 'Upcoming Sprint' : 'Active Challenge')}</Text>
+                    </Text>
+                    <Text style={styles.groupStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      Progress: <Text style={styles.groupStatHighlight}>{grp.final_days_logged != null ? `${grp.final_days_logged} / ${grp.duration_days} days` : `${grp.member_count} members`}</Text>
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })
+          )}
+        </View>
 
         {/* Dedicated Completed Challenges Section */}
         {completedProjects.length > 0 ? (
@@ -1288,5 +1437,160 @@ const styles = StyleSheet.create({
   dashboardFooterDot: {
     fontSize: theme.fontSize.xs,
     color: theme.colors.textMuted,
+  },
+  groupsSection: {
+    marginTop: theme.spacing.xl,
+  },
+  sectionHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
+  },
+  groupActionBtnOutline: {
+    paddingHorizontal: theme.spacing.sm + 2,
+    paddingVertical: theme.spacing.xs + 2,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.surface,
+  },
+  groupActionBtnOutlineText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.semiBold,
+  },
+  groupActionBtnFilled: {
+    paddingHorizontal: theme.spacing.sm + 2,
+    paddingVertical: theme.spacing.xs + 2,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.primary,
+  },
+  groupActionBtnFilledText: {
+    color: theme.colors.textLight,
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.semiBold,
+  },
+  groupCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    marginBottom: theme.spacing.md,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  statusBadgeUpcoming: {
+    backgroundColor: theme.colors.primaryLight,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  statusBadgeUpcomingText: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.primaryHover,
+  },
+  statusBadgeActive: {
+    backgroundColor: theme.colors.successBg,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  statusBadgeActiveText: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.successText,
+  },
+  statusBadgeCompleted: {
+    backgroundColor: theme.colors.surfaceMuted,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  statusBadgeCompletedText: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.secondary,
+  },
+  statusBadgeClosed: {
+    backgroundColor: theme.colors.errorBg,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  statusBadgeClosedText: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.errorText,
+  },
+  ownerBadgePill: {
+    backgroundColor: '#fef3c7',
+    paddingHorizontal: theme.spacing.xs + 2,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  ownerBadgePillText: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.bold,
+    color: '#92400e',
+  },
+  memberBadgePill: {
+    backgroundColor: theme.colors.surfaceSecondary,
+    paddingHorizontal: theme.spacing.xs + 2,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+  },
+  memberBadgePillText: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.textSecondary,
+  },
+  groupDatesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginVertical: theme.spacing.xs,
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  groupDatesText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+  },
+  groupMembersText: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.medium,
+  },
+  groupStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceSecondary,
+    padding: theme.spacing.sm,
+    borderRadius: theme.borderRadius.md,
+    marginTop: theme.spacing.xs,
+    flexWrap: 'wrap',
+    gap: theme.spacing.xs,
+  },
+  groupStatLabel: {
+    fontSize: theme.fontSize.xs,
+    color: theme.colors.textSecondary,
+    fontWeight: theme.fontWeight.medium,
+  },
+  groupStatHighlight: {
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.bold,
+  },
+  groupEmptyActions: {
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    marginTop: theme.spacing.md,
+    justifyContent: 'center',
+    flexWrap: 'wrap',
   },
 });
