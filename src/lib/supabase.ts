@@ -60,8 +60,8 @@ if (!globalThis.crypto.subtle.digest) {
   };
 }
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://oqaizlactjqvihnrnwzf.supabase.co';
+const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_pmNkdvhxPKIS08qBvEtZVA_PwET3Y1y';
 
 if (!supabaseUrl || !supabaseAnonKey) {
   console.warn(
