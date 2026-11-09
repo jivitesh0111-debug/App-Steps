@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
@@ -9,7 +9,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { useAuth } from '../src/features/auth';
 import { listUserProjects, parseProjectDescription } from '../src/features/projects';
 import { supabase } from '../src/lib/supabase';
@@ -64,7 +64,14 @@ async function fetchDashboardProjects(): Promise<{
 
     const enriched: ProjectWithStats[] = projects.map((proj) => {
       const projLogs = allLogs.filter((l) => l.project_id === proj.id);
-      const todayDate = getProjectTodayDate(proj.timezone_name);
+      let todayDate: string;
+      try {
+        todayDate = new Intl.DateTimeFormat('en-CA', {
+          timeZone: proj.timezone_name,
+        }).format(new Date());
+      } catch {
+        todayDate = getProjectTodayDate(proj.timezone_name);
+      }
       const daysLogged = calculateDaysLogged(projLogs, proj.start_date, proj.duration_days);
       const progressPct = calculateProgressPercentage(daysLogged, proj.duration_days);
       const dayInfo = getChallengeDayInfo(proj.start_date, todayDate, proj.duration_days);
@@ -115,35 +122,37 @@ export default function DashboardScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    let ignore = false;
+  useFocusEffect(
+    useCallback(() => {
+      let isSubscribed = true;
 
-    async function load() {
-      const [{ projects, error }, { groups: userGroups, error: grpError }] = await Promise.all([
-        fetchDashboardProjects(),
-        listMyGroups(),
-      ]);
-      if (ignore) return;
+      async function load() {
+        const [{ projects, error }, { groups: userGroups, error: grpError }] = await Promise.all([
+          fetchDashboardProjects(),
+          listMyGroups(),
+        ]);
+        if (!isSubscribed) return;
 
-      if (error) {
-        setErrorMessage(error);
-      } else if (grpError) {
-        setErrorMessage(grpError);
-      } else {
-        setErrorMessage(null);
+        if (error) {
+          setErrorMessage(error);
+        } else if (grpError) {
+          setErrorMessage(grpError);
+        } else {
+          setErrorMessage(null);
+        }
+        setProjectsWithStats(projects);
+        setGroups(userGroups);
+        setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
+        setIsLoading(false);
       }
-      setProjectsWithStats(projects);
-      setGroups(userGroups);
-      setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
-      setIsLoading(false);
-    }
 
-    load();
+      load();
 
-    return () => {
-      ignore = true;
-    };
-  }, []);
+      return () => {
+        isSubscribed = false;
+      };
+    }, [])
+  );
 
   const onRefresh = async () => {
     setIsRefreshing(true);
@@ -437,9 +446,9 @@ export default function DashboardScreen() {
                       ✓ Logged today
                     </Text>
                     <Button
-                      title="View / Edit"
+                      title="Update Today's Progress"
                       variant="outline"
-                      onPress={() => router.push(`/projects/${project.id}`)}
+                      onPress={() => router.push(`/projects/${project.id}/log`)}
                       style={styles.cardActionBtn}
                     />
                   </View>
@@ -1116,6 +1125,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
+    flexWrap: 'wrap',
   },
   loggedTodayBadge: {
     fontSize: theme.fontSize.sm,

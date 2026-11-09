@@ -8,6 +8,7 @@
     "date-fns-tz": "^3.2.0",
     "expo": "^58.0.0",
     "expo-auth-session": "~58.0.14",
+    "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.13",
     "expo-crypto": "~58.0.7",
     "expo-linking": "~58.0.14",

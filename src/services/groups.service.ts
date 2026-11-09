@@ -149,17 +149,25 @@ export function parseGroupError(
     }
   }
 
-  if (code === '42501' || message.includes('42501') || message.includes('permission denied')) {
-    if (message.includes('TERMS_NOT_ACCEPTED')) {
+  if (code === '42501' || message.includes('42501') || message.toLowerCase().includes('permission denied')) {
+    if (message.includes('TERMS_NOT_ACCEPTED') || details.includes('TERMS_NOT_ACCEPTED')) {
       return GROUP_ERROR_MAP.TERMS_NOT_ACCEPTED;
     }
-    if (message.includes('NOT_GROUP_OWNER')) {
+    if (message.includes('NOT_GROUP_OWNER') || details.includes('NOT_GROUP_OWNER')) {
       return GROUP_ERROR_MAP.NOT_GROUP_OWNER;
     }
-    if (message.includes('NOT_GROUP_MEMBER')) {
+    if (message.includes('NOT_GROUP_MEMBER') || details.includes('NOT_GROUP_MEMBER')) {
       return GROUP_ERROR_MAP.NOT_GROUP_MEMBER;
     }
-    return 'Permission denied. You do not have access to perform this group operation.';
+    if (message.includes('UNAUTHENTICATED') || details.includes('UNAUTHENTICATED')) {
+      return GROUP_ERROR_MAP.UNAUTHENTICATED;
+    }
+
+    const rawReason = (message || details || '').replace(/^Error:\s*/i, '').trim();
+    if (rawReason && !rawReason.toLowerCase().startsWith('permission denied')) {
+      return `Permission denied: ${rawReason}`;
+    }
+    return rawReason || 'Permission denied. You do not have access to perform this group operation.';
   }
 
   if (message.length > 0) {

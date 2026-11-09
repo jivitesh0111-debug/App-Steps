@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
 import { useAuth } from '../../src/features/auth';
 import { listUserProjects } from '../../src/features/projects';
 import {
@@ -117,20 +118,28 @@ export default function CreateChallengeGroupScreen() {
     }
   };
 
-  const handleCopyInviteToken = async (token: string) => {
+  const handleCopyInviteCode = async (token: string) => {
     try {
+      await Clipboard.setStringAsync(token);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2500);
+    } catch {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(token);
-      } else {
-        await Share.share({
-          message: `Join my ${durationDays}-day challenge group "${name || createdGroup?.groupName}" on Stride! Invite code: ${token}`,
-          title: 'Join Challenge Group',
-        });
+        setCopiedInvite(true);
+        setTimeout(() => setCopiedInvite(false), 2500);
       }
-      setCopiedInvite(true);
-      setTimeout(() => setCopiedInvite(false), 3000);
+    }
+  };
+
+  const handleShareInvite = async (token: string) => {
+    try {
+      await Share.share({
+        message: `Join my ${durationDays}-day challenge group "${name || createdGroup?.groupName}" on App Steps! Invite code: ${token}`,
+        title: 'Join App Steps Challenge Group',
+      });
     } catch {
-      // User cancelled share dialog or clipboard error
+      // User cancelled share dialog
     }
   };
 
@@ -271,16 +280,29 @@ export default function CreateChallengeGroupScreen() {
               >
                 {createdGroup.inviteToken}
               </Text>
-              <TouchableOpacity
-                style={[styles.copyBtn, copiedInvite && styles.copyBtnSuccess]}
-                onPress={() => handleCopyInviteToken(createdGroup.inviteToken)}
-                accessibilityRole="button"
-                accessibilityLabel="Copy Invite Code"
-              >
-                <Text style={styles.copyBtnText} maxFontSizeMultiplier={1.3}>
-                  {copiedInvite ? '✓ Code Copied!' : '📋 Copy Invite Code'}
-                </Text>
-              </TouchableOpacity>
+              <View style={styles.inviteButtonRow}>
+                <TouchableOpacity
+                  style={[styles.copyBtn, copiedInvite && styles.copyBtnSuccess]}
+                  onPress={() => handleCopyInviteCode(createdGroup.inviteToken)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Copy Invite Code to Clipboard"
+                >
+                  <Text style={styles.copyBtnText} maxFontSizeMultiplier={1.3}>
+                    {copiedInvite ? '✓ Code Copied to Clipboard' : '📋 Copy Code'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.shareBtn}
+                  onPress={() => handleShareInvite(createdGroup.inviteToken)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Share Invite Link or Code"
+                >
+                  <Text style={styles.shareBtnText} maxFontSizeMultiplier={1.3}>
+                    🔗 Share Invite
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             <View style={styles.infoBanner}>
@@ -509,7 +531,7 @@ export default function CreateChallengeGroupScreen() {
               <View style={styles.inlineProjectForm}>
                 <Input
                   label="Project Name *"
-                  placeholder={name ? `My ${name} Work` : 'e.g. Build Stride Mobile Feature'}
+                  placeholder={name ? `My ${name} Work` : 'e.g. Build Mobile App Feature'}
                   value={projectName}
                   onChangeText={setProjectName}
                   error={projectNameError}
@@ -981,9 +1003,16 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing.md,
     lineHeight: 20,
   },
+  inviteButtonRow: {
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   copyBtn: {
     backgroundColor: theme.colors.primary,
-    paddingHorizontal: theme.spacing.lg,
+    paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
     borderRadius: theme.borderRadius.full,
   },
@@ -992,7 +1021,20 @@ const styles = StyleSheet.create({
   },
   copyBtnText: {
     color: theme.colors.textLight,
-    fontSize: theme.fontSize.sm,
+    fontSize: theme.fontSize.xs + 1,
+    fontWeight: theme.fontWeight.bold,
+  },
+  shareBtn: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1.5,
+    borderColor: theme.colors.primary,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    borderRadius: theme.borderRadius.full,
+  },
+  shareBtnText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.xs + 1,
     fontWeight: theme.fontWeight.bold,
   },
   infoBanner: {

@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
 import { useAuth } from '../../src/features/auth';
 import { formatDisplayDate } from '../../src/lib/date-utils';
 import {
@@ -126,18 +127,26 @@ export default function GroupDetailScreen() {
     await loadGroupData();
   };
 
-  const handleCopyInviteToken = async (token: string) => {
+  const handleCopyInviteCode = async (token: string) => {
     try {
+      await Clipboard.setStringAsync(token);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2500);
+    } catch {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(token);
-      } else {
-        await Share.share({
-          message: `Join my challenge group "${overview?.name}" on Stride! Invite code: ${token}`,
-          title: 'Join Challenge Group',
-        });
+        setCopiedInvite(true);
+        setTimeout(() => setCopiedInvite(false), 2500);
       }
-      setCopiedInvite(true);
-      setTimeout(() => setCopiedInvite(false), 3000);
+    }
+  };
+
+  const handleShareInvite = async (token: string) => {
+    try {
+      await Share.share({
+        message: `Join my ${overview ? `${overview.duration_days}-day ` : ''}challenge group "${overview?.name}" on App Steps! Invite code: ${token}`,
+        title: 'Join App Steps Challenge Group',
+      });
     } catch {
       // User cancelled share
     }
@@ -602,16 +611,29 @@ export default function GroupDetailScreen() {
                 >
                   {activeInviteToken}
                 </Text>
-                <TouchableOpacity
-                  style={[styles.copyBtn, copiedInvite && styles.copyBtnSuccess]}
-                  onPress={() => handleCopyInviteToken(activeInviteToken)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Copy Invite Code"
-                >
-                  <Text style={styles.copyBtnText} maxFontSizeMultiplier={1.3}>
-                    {copiedInvite ? '✓ Copied' : '📋 Copy Code'}
-                  </Text>
-                </TouchableOpacity>
+                <View style={styles.inviteButtonRow}>
+                  <TouchableOpacity
+                    style={[styles.copyBtn, copiedInvite && styles.copyBtnSuccess]}
+                    onPress={() => handleCopyInviteCode(activeInviteToken)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Copy Invite Code to Clipboard"
+                  >
+                    <Text style={styles.copyBtnText} maxFontSizeMultiplier={1.3}>
+                      {copiedInvite ? '✓ Code Copied to Clipboard' : '📋 Copy Code'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.shareBtn}
+                    onPress={() => handleShareInvite(activeInviteToken)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Share Invite Link or Code"
+                  >
+                    <Text style={styles.shareBtnText} maxFontSizeMultiplier={1.3}>
+                      🔗 Share Invite
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             ) : (
               <Button
@@ -1223,18 +1245,38 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 16,
   },
+  inviteButtonRow: {
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 4,
+  },
   copyBtn: {
     backgroundColor: theme.colors.primary,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: 6,
     borderRadius: theme.borderRadius.full,
-    marginTop: 4,
   },
   copyBtnSuccess: {
     backgroundColor: theme.colors.success,
   },
   copyBtnText: {
     color: theme.colors.textLight,
+    fontSize: theme.fontSize.xs,
+    fontWeight: theme.fontWeight.bold,
+  },
+  shareBtn: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1.5,
+    borderColor: theme.colors.primary,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 5,
+    borderRadius: theme.borderRadius.full,
+  },
+  shareBtnText: {
+    color: theme.colors.primary,
     fontSize: theme.fontSize.xs,
     fontWeight: theme.fontWeight.bold,
   },

@@ -50,7 +50,7 @@ describe('Group Service - Error Mapping (parseGroupError)', () => {
     );
   });
 
-  it('handles 42501 permission denied gracefully with specific fallbacks', () => {
+  it('handles 42501 permission denied gracefully with specific fallbacks and preserves backend reason', () => {
     const termsErr = { code: '42501', message: 'permission denied: TERMS_NOT_ACCEPTED' };
     assert.strictEqual(parseGroupError(termsErr), GROUP_ERROR_MAP.TERMS_NOT_ACCEPTED);
 
@@ -60,7 +60,17 @@ describe('Group Service - Error Mapping (parseGroupError)', () => {
     const memberErr = { code: '42501', message: 'permission denied: NOT_GROUP_MEMBER' };
     assert.strictEqual(parseGroupError(memberErr), GROUP_ERROR_MAP.NOT_GROUP_MEMBER);
 
-    const genericPermErr = { code: '42501', message: 'permission denied for table challenge_groups' };
+    const authErr = { code: '42501', message: 'permission denied: UNAUTHENTICATED' };
+    assert.strictEqual(parseGroupError(authErr), GROUP_ERROR_MAP.UNAUTHENTICATED);
+
+    // Preserves specific backend permission error reason so it is never masked
+    const specificPermErr = { code: '42501', message: 'permission denied for function sync_group_lifecycle' };
+    assert.strictEqual(
+      parseGroupError(specificPermErr),
+      'permission denied for function sync_group_lifecycle'
+    );
+
+    const genericPermErr = { code: '42501', message: '' };
     assert.strictEqual(
       parseGroupError(genericPermErr),
       'Permission denied. You do not have access to perform this group operation.'
