@@ -5,12 +5,12 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   RefreshControl,
   Modal,
   Platform,
   Share,
   Switch,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -27,8 +27,12 @@ import {
   closeGroup,
   setShareMilestones,
   parseGroupError,
+  isOfflineOrNetworkError,
+  OFFLINE_ERROR_MESSAGE,
 } from '../../src/services/groups.service';
+import { getCachedData, setCachedData, isNetworkError } from '../../src/lib/offlineCache';
 import { Button } from '../../src/components/ui';
+import { OfflineBanner, SkeletonCard } from '../../src/components';
 import { theme } from '../../src/theme';
 import { GroupOverview, LeaderboardEntry } from '../../src/types';
 
@@ -44,6 +48,7 @@ export default function GroupDetailScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
 
   // Invite Token Copy Feedback
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -58,41 +63,41 @@ export default function GroupDetailScreen() {
   const [selectedMember, setSelectedMember] = useState<LeaderboardEntry | null>(null);
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
+  const cacheKey = `group_detail_${user?.id || 'anonymous'}_${groupId}`;
+
+  const guardOfflineWrite = useCallback(
+    (action: () => void) => {
+      if (isOffline) {
+        Alert.alert(
+          "You're offline",
+          "Connect to the internet to manage groups or log progress."
+        );
+        return;
+      }
+      action();
+    },
+    [isOffline]
+  );
+
   const loadGroupData = useCallback(async () => {
     if (!groupId) return;
     try {
       const [{ overview: ovData, error: ovErr }, { leaderboard: lbData, error: lbErr }] =
         await Promise.all([getGroupOverview(groupId), getGroupLeaderboard(groupId)]);
 
-      if (ovErr) {
-        setErrorMessage(ovErr);
-      } else if (lbErr) {
-        setErrorMessage(lbErr);
+      const hasNetErr =
+        (ovErr && (isNetworkError(ovErr) || isOfflineOrNetworkError(ovErr))) ||
+        (lbErr && (isNetworkError(lbErr) || isOfflineOrNetworkError(lbErr)));
+
+      if (hasNetErr) {
+        setIsOffline(true);
+        if (!overview && !ovData) {
+          setErrorMessage(OFFLINE_ERROR_MESSAGE);
+        } else {
+          setErrorMessage(null);
+        }
       } else {
-        setErrorMessage(null);
-      }
-
-      setOverview(ovData);
-      setLeaderboard(lbData);
-    } catch (err: unknown) {
-      setErrorMessage(parseGroupError(err));
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [groupId]);
-
-  useEffect(() => {
-    let ignore = false;
-
-    async function load() {
-      if (!groupId) return;
-      try {
-        const [{ overview: ovData, error: ovErr }, { leaderboard: lbData, error: lbErr }] =
-          await Promise.all([getGroupOverview(groupId), getGroupLeaderboard(groupId)]);
-
-        if (ignore) return;
-
+        setIsOffline(false);
         if (ovErr) {
           setErrorMessage(ovErr);
         } else if (lbErr) {
@@ -101,11 +106,99 @@ export default function GroupDetailScreen() {
           setErrorMessage(null);
         }
 
-        setOverview(ovData);
-        setLeaderboard(lbData);
+        if (ovData) {
+          setOverview(ovData);
+          setLeaderboard(lbData);
+          await setCachedData(cacheKey, {
+            overview: ovData,
+            leaderboard: lbData,
+          });
+        }
+      }
+    } catch (err: unknown) {
+      if (isNetworkError(err) || isOfflineOrNetworkError(err)) {
+        setIsOffline(true);
+        if (!overview) {
+          setErrorMessage(OFFLINE_ERROR_MESSAGE);
+        } else {
+          setErrorMessage(null);
+        }
+      } else {
+        setErrorMessage(parseGroupError(err));
+      }
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, [groupId, cacheKey, overview]);
+
+  useEffect(() => {
+    let ignore = false;
+
+    async function load() {
+      if (!groupId) return;
+
+      // 1. Immediately hydrate from cache if available
+      const cached = await getCachedData<{
+        overview: GroupOverview;
+        leaderboard: LeaderboardEntry[];
+      }>(cacheKey);
+
+      if (cached && !ignore) {
+        setOverview(cached.data.overview);
+        setLeaderboard(cached.data.leaderboard || []);
+        setIsLoading(false);
+      }
+
+      // 2. Fetch fresh live data from Supabase in background
+      try {
+        const [{ overview: ovData, error: ovErr }, { leaderboard: lbData, error: lbErr }] =
+          await Promise.all([getGroupOverview(groupId), getGroupLeaderboard(groupId)]);
+
+        if (ignore) return;
+
+        const hasNetErr =
+          (ovErr && (isNetworkError(ovErr) || isOfflineOrNetworkError(ovErr))) ||
+          (lbErr && (isNetworkError(lbErr) || isOfflineOrNetworkError(lbErr)));
+
+        if (hasNetErr) {
+          setIsOffline(true);
+          if (!cached) {
+            setErrorMessage(OFFLINE_ERROR_MESSAGE);
+          } else {
+            setErrorMessage(null);
+          }
+        } else {
+          setIsOffline(false);
+          if (ovErr) {
+            setErrorMessage(ovErr);
+          } else if (lbErr) {
+            setErrorMessage(lbErr);
+          } else {
+            setErrorMessage(null);
+          }
+
+          if (ovData) {
+            setOverview(ovData);
+            setLeaderboard(lbData);
+            await setCachedData(cacheKey, {
+              overview: ovData,
+              leaderboard: lbData,
+            });
+          }
+        }
       } catch (err: unknown) {
         if (!ignore) {
-          setErrorMessage(parseGroupError(err));
+          if (isNetworkError(err) || isOfflineOrNetworkError(err)) {
+            setIsOffline(true);
+            if (!cached) {
+              setErrorMessage(OFFLINE_ERROR_MESSAGE);
+            } else {
+              setErrorMessage(null);
+            }
+          } else {
+            setErrorMessage(parseGroupError(err));
+          }
         }
       } finally {
         if (!ignore) {
@@ -120,7 +213,7 @@ export default function GroupDetailScreen() {
     return () => {
       ignore = true;
     };
-  }, [groupId]);
+  }, [groupId, cacheKey]);
 
   const onRefresh = async () => {
     setIsRefreshing(true);
@@ -153,6 +246,13 @@ export default function GroupDetailScreen() {
   };
 
   const handleToggleShareMilestones = async (newValue: boolean) => {
+    if (isOffline) {
+      Alert.alert(
+        "You're offline",
+        "Connect to the internet to update milestone sharing."
+      );
+      return;
+    }
     if (!groupId || !user?.id || !overview) return;
 
     // Optimistic update
@@ -174,6 +274,11 @@ export default function GroupDetailScreen() {
 
   // 1. Rotate Invite
   const handleRotateInviteConfirm = async () => {
+    if (isOffline) {
+      Alert.alert("You're offline", "Connect to the internet to rotate the invite code.");
+      setModalType(null);
+      return;
+    }
     if (!groupId) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -193,6 +298,11 @@ export default function GroupDetailScreen() {
 
   // 2. Remove Member
   const handleRemoveMemberConfirm = async () => {
+    if (isOffline) {
+      Alert.alert("You're offline", "Connect to the internet to remove members.");
+      setModalType(null);
+      return;
+    }
     if (!groupId || !selectedMember) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -213,6 +323,11 @@ export default function GroupDetailScreen() {
 
   // 3. Transfer Owner
   const handleTransferOwnerConfirm = async () => {
+    if (isOffline) {
+      Alert.alert("You're offline", "Connect to the internet to transfer ownership.");
+      setModalType(null);
+      return;
+    }
     if (!groupId || !selectedMember) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -235,6 +350,11 @@ export default function GroupDetailScreen() {
 
   // 4. Leave Group
   const handleLeaveGroupConfirm = async () => {
+    if (isOffline) {
+      Alert.alert("You're offline", "Connect to the internet to leave the group.");
+      setModalType(null);
+      return;
+    }
     if (!groupId) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -252,6 +372,11 @@ export default function GroupDetailScreen() {
 
   // 5. Close Group Early
   const handleCloseGroupConfirm = async () => {
+    if (isOffline) {
+      Alert.alert("You're offline", "Connect to the internet to close the group.");
+      setModalType(null);
+      return;
+    }
     if (!groupId) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -268,29 +393,61 @@ export default function GroupDetailScreen() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !overview) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
-        </View>
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <View style={styles.headerRow}>
+            <TouchableOpacity
+              onPress={() => router.replace('/')}
+              style={styles.backBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Dashboard"
+            >
+              <Text style={styles.backBtnText} maxFontSizeMultiplier={1.3}>
+                ← Dashboard
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <SkeletonCard count={3} />
+        </ScrollView>
       </SafeAreaView>
     );
   }
 
   if (!overview) {
+    const isOfflineErr =
+      isOffline ||
+      (errorMessage && (isOfflineOrNetworkError(errorMessage) || isNetworkError(errorMessage)));
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
+          <OfflineBanner
+            isOffline={!!isOfflineErr}
+            hasCachedData={false}
+            onRetry={onRefresh}
+            isRetrying={isRefreshing}
+            style={{ width: '100%', marginBottom: theme.spacing.lg }}
+          />
           <Text style={styles.errorTitle} maxFontSizeMultiplier={1.3}>
-            Group Not Found
+            {isOfflineErr ? 'Connection Issue' : 'Group Not Found'}
           </Text>
           <Text style={styles.errorText} maxFontSizeMultiplier={1.3}>
-            {errorMessage || 'This challenge group could not be loaded or you are not a member.'}
+            {isOfflineErr
+              ? OFFLINE_ERROR_MESSAGE
+              : errorMessage || 'This challenge group could not be loaded or you are not a member.'}
           </Text>
+          {isOfflineErr ? (
+            <Button
+              title={isRefreshing ? 'Retrying...' : 'Retry Connection'}
+              variant="primary"
+              onPress={onRefresh}
+              style={[styles.retryBtn, { marginBottom: theme.spacing.sm }]}
+            />
+          ) : null}
           <Button
             title="Return to Dashboard"
-            variant="primary"
+            variant="outline"
             onPress={() => router.replace('/')}
             style={styles.retryBtn}
           />
@@ -334,6 +491,14 @@ export default function GroupDetailScreen() {
           />
         }
       >
+        {/* Offline Status Banner */}
+        <OfflineBanner
+          isOffline={isOffline}
+          hasCachedData={true}
+          onRetry={onRefresh}
+          isRetrying={isRefreshing}
+        />
+
         {/* Top Header */}
         <View style={styles.headerRow}>
           <TouchableOpacity
@@ -427,7 +592,9 @@ export default function GroupDetailScreen() {
                 <Button
                   title="Log Today"
                   variant="primary"
-                  onPress={() => router.push(`/projects/${overview.my_project_id}/log`)}
+                  onPress={() =>
+                    guardOfflineWrite(() => router.push(`/projects/${overview.my_project_id}/log`))
+                  }
                   style={styles.linkedProjectBtn}
                 />
               ) : null}
@@ -546,10 +713,12 @@ export default function GroupDetailScreen() {
                     <View style={styles.ownerMemberActionsRow}>
                       <TouchableOpacity
                         style={styles.memberActionBtn}
-                        onPress={() => {
-                          setSelectedMember(member);
-                          setModalType('transfer');
-                        }}
+                        onPress={() =>
+                          guardOfflineWrite(() => {
+                            setSelectedMember(member);
+                            setModalType('transfer');
+                          })
+                        }
                         accessibilityRole="button"
                         accessibilityLabel={`Make ${member.display_name} owner`}
                       >
@@ -560,10 +729,12 @@ export default function GroupDetailScreen() {
 
                       <TouchableOpacity
                         style={styles.memberActionBtnDestructive}
-                        onPress={() => {
-                          setSelectedMember(member);
-                          setModalType('remove');
-                        }}
+                        onPress={() =>
+                          guardOfflineWrite(() => {
+                            setSelectedMember(member);
+                            setModalType('remove');
+                          })
+                        }
                         accessibilityRole="button"
                         accessibilityLabel={`Remove ${member.display_name}`}
                       >
@@ -587,7 +758,7 @@ export default function GroupDetailScreen() {
                 Group Invite Code
               </Text>
               <TouchableOpacity
-                onPress={() => setModalType('rotate')}
+                onPress={() => guardOfflineWrite(() => setModalType('rotate'))}
                 style={styles.rotateLink}
                 accessibilityRole="button"
                 accessibilityLabel="Rotate Invite Code"
@@ -639,7 +810,7 @@ export default function GroupDetailScreen() {
               <Button
                 title="Reveal / Rotate Invite Code"
                 variant="outline"
-                onPress={() => setModalType('rotate')}
+                onPress={() => guardOfflineWrite(() => setModalType('rotate'))}
               />
             )}
           </View>
@@ -651,7 +822,7 @@ export default function GroupDetailScreen() {
             {isOwner ? (
               <TouchableOpacity
                 style={styles.destructiveBtn}
-                onPress={() => setModalType('close')}
+                onPress={() => guardOfflineWrite(() => setModalType('close'))}
                 accessibilityRole="button"
                 accessibilityLabel="Close Group Early"
               >
@@ -662,7 +833,7 @@ export default function GroupDetailScreen() {
             ) : (
               <TouchableOpacity
                 style={styles.destructiveBtn}
-                onPress={() => setModalType('leave')}
+                onPress={() => guardOfflineWrite(() => setModalType('leave'))}
                 accessibilityRole="button"
                 accessibilityLabel="Leave Challenge Group"
               >

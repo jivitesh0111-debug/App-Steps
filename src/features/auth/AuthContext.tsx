@@ -4,6 +4,7 @@ import { Session, User } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import { supabase } from '../../lib/supabase';
 import { getPendingOAuthConsent, clearPendingOAuthConsent } from '../../lib/consent-storage';
+import { clearAllUserCaches } from '../../lib/offlineCache';
 import { Profile } from '../../types';
 
 interface AuthContextType {
@@ -186,6 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.warn('[Auth] Error signing out:', err);
     } finally {
+      await clearAllUserCaches().catch(() => {});
       lastFetchedUserIdRef.current = null;
       setSession(null);
       setUser(null);

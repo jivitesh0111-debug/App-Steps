@@ -5,8 +5,8 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   RefreshControl,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -27,8 +27,9 @@ import {
   isOfflineOrNetworkError,
   OFFLINE_ERROR_MESSAGE,
 } from '../src/lib/rpc-errors';
+import { getCachedData, setCachedData, isNetworkError } from '../src/lib/offlineCache';
 import { Button } from '../src/components/ui';
-import { StrideAiSidePill } from '../src/components';
+import { StrideAiSidePill, OfflineBanner, SkeletonCard } from '../src/components';
 import { theme } from '../src/theme';
 import { Project, DailyLog, GroupListItem } from '../src/types';
 import { listMyGroups } from '../src/services/groups.service';
@@ -121,18 +122,128 @@ export default function DashboardScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
+
+  const guardOfflineWrite = useCallback(
+    (action: () => void) => {
+      if (isOffline) {
+        Alert.alert(
+          "You're offline",
+          "Connect to the internet to log progress or manage groups."
+        );
+        return;
+      }
+      action();
+    },
+    [isOffline]
+  );
 
   useFocusEffect(
     useCallback(() => {
       let isSubscribed = true;
+      const cacheKey = `dashboard_${user?.id || 'anonymous'}`;
 
       async function load() {
-        const [{ projects, error }, { groups: userGroups, error: grpError }] = await Promise.all([
-          fetchDashboardProjects(),
-          listMyGroups(),
-        ]);
-        if (!isSubscribed) return;
+        // 1. Immediately hydrate from offline cache if available
+        const cached = await getCachedData<{
+          projects: ProjectWithStats[];
+          groups: GroupListItem[];
+          loggedTodayMap?: Record<string, boolean>;
+        }>(cacheKey);
 
+        if (cached && isSubscribed) {
+          setProjectsWithStats(cached.data.projects || []);
+          setGroups(cached.data.groups || []);
+          setDailyQuote((prev) => getAdaptiveQuote(cached.data.projects || [], prev?.text));
+          setIsLoading(false);
+        }
+
+        // 2. Fetch fresh live data from Supabase in background
+        try {
+          const [{ projects, error }, { groups: userGroups, error: grpError }] =
+            await Promise.all([fetchDashboardProjects(), listMyGroups()]);
+
+          if (!isSubscribed) return;
+
+          const hasNetErr =
+            (error && (isNetworkError(error) || isOfflineOrNetworkError(error))) ||
+            (grpError && (isNetworkError(grpError) || isOfflineOrNetworkError(grpError)));
+
+          if (hasNetErr) {
+            setIsOffline(true);
+            if (!cached || !cached.data.projects?.length) {
+              setErrorMessage(OFFLINE_ERROR_MESSAGE);
+            } else {
+              setErrorMessage(null);
+            }
+          } else {
+            setIsOffline(false);
+            if (error) {
+              setErrorMessage(error);
+            } else if (grpError) {
+              setErrorMessage(grpError);
+            } else {
+              setErrorMessage(null);
+            }
+            setProjectsWithStats(projects);
+            setGroups(userGroups);
+            setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
+
+            const loggedTodayMap: Record<string, boolean> = {};
+            projects.forEach((p) => {
+              loggedTodayMap[p.id] = p.isLoggedToday;
+            });
+
+            await setCachedData(cacheKey, {
+              projects,
+              groups: userGroups,
+              loggedTodayMap,
+            });
+          }
+        } catch (err: unknown) {
+          if (!isSubscribed) return;
+          if (isNetworkError(err) || isOfflineOrNetworkError(err)) {
+            setIsOffline(true);
+            if (!cached || !cached.data.projects?.length) {
+              setErrorMessage(OFFLINE_ERROR_MESSAGE);
+            } else {
+              setErrorMessage(null);
+            }
+          } else {
+            setErrorMessage(getFriendlyErrorMessage(err));
+          }
+        } finally {
+          if (isSubscribed) {
+            setIsLoading(false);
+          }
+        }
+      }
+
+      load();
+
+      return () => {
+        isSubscribed = false;
+      };
+    }, [user?.id])
+  );
+
+  const onRefresh = async () => {
+    setIsRefreshing(true);
+    const cacheKey = `dashboard_${user?.id || 'anonymous'}`;
+    try {
+      const [{ projects, error }, { groups: userGroups, error: grpError }] = await Promise.all([
+        fetchDashboardProjects(),
+        listMyGroups(),
+      ]);
+
+      const hasNetErr =
+        (error && (isNetworkError(error) || isOfflineOrNetworkError(error))) ||
+        (grpError && (isNetworkError(grpError) || isOfflineOrNetworkError(grpError)));
+
+      if (hasNetErr) {
+        setIsOffline(true);
+      } else {
+        setIsOffline(false);
         if (error) {
           setErrorMessage(error);
         } else if (grpError) {
@@ -143,34 +254,27 @@ export default function DashboardScreen() {
         setProjectsWithStats(projects);
         setGroups(userGroups);
         setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
-        setIsLoading(false);
+
+        const loggedTodayMap: Record<string, boolean> = {};
+        projects.forEach((p) => {
+          loggedTodayMap[p.id] = p.isLoggedToday;
+        });
+
+        await setCachedData(cacheKey, {
+          projects,
+          groups: userGroups,
+          loggedTodayMap,
+        });
       }
-
-      load();
-
-      return () => {
-        isSubscribed = false;
-      };
-    }, [])
-  );
-
-  const onRefresh = async () => {
-    setIsRefreshing(true);
-    const [{ projects, error }, { groups: userGroups, error: grpError }] = await Promise.all([
-      fetchDashboardProjects(),
-      listMyGroups(),
-    ]);
-    if (error) {
-      setErrorMessage(error);
-    } else if (grpError) {
-      setErrorMessage(grpError);
-    } else {
-      setErrorMessage(null);
+    } catch (err: unknown) {
+      if (isNetworkError(err) || isOfflineOrNetworkError(err)) {
+        setIsOffline(true);
+      } else {
+        setErrorMessage(getFriendlyErrorMessage(err));
+      }
+    } finally {
+      setIsRefreshing(false);
     }
-    setProjectsWithStats(projects);
-    setGroups(userGroups);
-    setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
-    setIsRefreshing(false);
   };
 
   const displayName =
@@ -183,27 +287,49 @@ export default function DashboardScreen() {
     (p) => p.status === 'paused' || p.status === 'abandoned'
   );
 
-  if (isLoading) {
+  if (isLoading && projectsWithStats.length === 0 && groups.length === 0) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
-        </View>
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <View style={styles.headerRow}>
+            <View style={styles.greetingGroup}>
+              <Text style={styles.greetingText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                Welcome back,
+              </Text>
+              <Text style={styles.displayName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                {displayName}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              Active Challenges
+            </Text>
+          </View>
+          <SkeletonCard count={2} />
+        </ScrollView>
       </SafeAreaView>
     );
   }
 
-  if (projectsWithStats.length === 0 && errorMessage) {
-    const isOffline = isOfflineOrNetworkError(errorMessage);
+  if (projectsWithStats.length === 0 && groups.length === 0 && errorMessage) {
+    const isOfflineErr = isOffline || isOfflineOrNetworkError(errorMessage) || isNetworkError(errorMessage);
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
-          <Text style={styles.offlineEmoji}>📡</Text>
+          <OfflineBanner
+            isOffline={isOfflineErr}
+            hasCachedData={false}
+            onRetry={onRefresh}
+            isRetrying={isRefreshing}
+            style={{ width: '100%', marginBottom: theme.spacing.lg }}
+          />
+          <Text style={styles.offlineEmoji}>{isOfflineErr ? '📡' : '⚠️'}</Text>
           <Text style={styles.offlineTitle} maxFontSizeMultiplier={1.3}>
-            {isOffline ? 'Connection Issue' : 'Unable to Load Challenges'}
+            {isOfflineErr ? 'Connection Issue' : 'Unable to Load Challenges'}
           </Text>
           <Text style={styles.offlineText} maxFontSizeMultiplier={1.3}>
-            {isOffline ? OFFLINE_ERROR_MESSAGE : errorMessage}
+            {isOfflineErr ? OFFLINE_ERROR_MESSAGE : errorMessage}
           </Text>
           <Button
             title="Retry"
@@ -271,6 +397,14 @@ export default function DashboardScreen() {
           </View>
         </View>
 
+        {/* Offline Status Banner */}
+        <OfflineBanner
+          isOffline={isOffline}
+          hasCachedData={projectsWithStats.length > 0 || groups.length > 0}
+          onRetry={onRefresh}
+          isRetrying={isRefreshing}
+        />
+
         {/* Fresh Motivational Quote Card */}
         <View style={styles.quoteCard}>
           <View style={styles.quoteTopRow}>
@@ -289,10 +423,10 @@ export default function DashboardScreen() {
         </View>
 
         {/* Error Banner */}
-        {errorMessage ? (
+        {errorMessage && !isOffline ? (
           <View style={styles.errorBanner}>
             <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>
-              {isOfflineOrNetworkError(errorMessage) ? OFFLINE_ERROR_MESSAGE : errorMessage}
+              {errorMessage}
             </Text>
             <TouchableOpacity onPress={onRefresh} style={styles.retryLink}>
               <Text style={styles.retryLinkText} maxFontSizeMultiplier={1.3}>Retry</Text>
@@ -307,7 +441,7 @@ export default function DashboardScreen() {
           </Text>
           <TouchableOpacity
             style={styles.createProjectBtn}
-            onPress={() => router.push('/projects/new')}
+            onPress={() => guardOfflineWrite(() => router.push('/projects/new'))}
             accessibilityRole="button"
             accessibilityLabel="Create New Project"
           >
@@ -318,7 +452,9 @@ export default function DashboardScreen() {
         </View>
 
         {/* Active Projects List */}
-        {activeProjects.length === 0 ? (
+        {isLoading && activeProjects.length === 0 ? (
+          <SkeletonCard count={2} />
+        ) : activeProjects.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               No active challenges yet
@@ -329,7 +465,7 @@ export default function DashboardScreen() {
             <Button
               title="Create Your First Project"
               variant="primary"
-              onPress={() => router.push('/projects/new')}
+              onPress={() => guardOfflineWrite(() => router.push('/projects/new'))}
               style={styles.emptyActionBtn}
             />
           </View>
@@ -436,7 +572,7 @@ export default function DashboardScreen() {
                     <Button
                       title="Finish Project"
                       variant="primary"
-                      onPress={() => router.push(`/projects/${project.id}`)}
+                      onPress={() => guardOfflineWrite(() => router.push(`/projects/${project.id}`))}
                       style={styles.cardActionBtn}
                     />
                   </View>
@@ -448,7 +584,7 @@ export default function DashboardScreen() {
                     <Button
                       title="Update Today's Progress"
                       variant="outline"
-                      onPress={() => router.push(`/projects/${project.id}/log`)}
+                      onPress={() => guardOfflineWrite(() => router.push(`/projects/${project.id}/log`))}
                       style={styles.cardActionBtn}
                     />
                   </View>
@@ -456,7 +592,7 @@ export default function DashboardScreen() {
                   <Button
                     title="Log Today's Progress"
                     variant="primary"
-                    onPress={() => router.push(`/projects/${project.id}/log`)}
+                    onPress={() => guardOfflineWrite(() => router.push(`/projects/${project.id}/log`))}
                     style={styles.cardActionBtnFull}
                   />
                 )}
@@ -474,7 +610,7 @@ export default function DashboardScreen() {
             <View style={styles.sectionHeaderActions}>
               <TouchableOpacity
                 style={styles.groupActionBtnOutline}
-                onPress={() => router.push('/groups/join')}
+                onPress={() => guardOfflineWrite(() => router.push('/groups/join'))}
                 accessibilityRole="button"
                 accessibilityLabel="Join Group with Code"
               >
@@ -484,7 +620,7 @@ export default function DashboardScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.groupActionBtnFilled}
-                onPress={() => router.push('/groups/create')}
+                onPress={() => guardOfflineWrite(() => router.push('/groups/create'))}
                 accessibilityRole="button"
                 accessibilityLabel="Create Challenge Group"
               >
@@ -495,7 +631,9 @@ export default function DashboardScreen() {
             </View>
           </View>
 
-          {groups.length === 0 ? (
+          {isLoading && groups.length === 0 ? (
+            <SkeletonCard count={1} />
+          ) : groups.length === 0 ? (
             <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                 No challenge groups yet
@@ -507,13 +645,13 @@ export default function DashboardScreen() {
                 <Button
                   title="+ Create Group"
                   variant="primary"
-                  onPress={() => router.push('/groups/create')}
+                  onPress={() => guardOfflineWrite(() => router.push('/groups/create'))}
                   style={styles.emptyActionBtn}
                 />
                 <Button
                   title="Join with Code"
                   variant="outline"
-                  onPress={() => router.push('/groups/join')}
+                  onPress={() => guardOfflineWrite(() => router.push('/groups/join'))}
                   style={styles.emptyActionBtn}
                 />
               </View>

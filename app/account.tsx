@@ -21,6 +21,7 @@ import {
   isDeleteConfirmationValid,
   ACCOUNT_DELETION_ERASED_ITEMS,
 } from '../src/lib/account-service';
+import { clearAllUserCaches } from '../src/lib/offlineCache';
 import { theme } from '../src/theme';
 
 export default function AccountScreen() {
@@ -93,6 +94,7 @@ export default function AccountScreen() {
     try {
       const res = await executeDeleteAccount(supabase);
       if (res.success) {
+        await clearAllUserCaches().catch(() => {});
         setIsDeleteModalVisible(false);
         router.replace({
           pathname: '/(auth)/sign-in',
