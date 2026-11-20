@@ -129,16 +129,22 @@ export function isNetworkError(error: unknown): boolean {
   if (!error) return false;
 
   let msg = '';
+  let name = '';
   if (typeof error === 'string') {
     msg = error;
   } else if (typeof error === 'object' && error !== null) {
     const errObj = error as { message?: unknown; details?: unknown; code?: unknown; name?: unknown };
+    name = String(errObj.name ?? '');
     msg = [
       String(errObj.message ?? ''),
       String(errObj.details ?? ''),
       String(errObj.code ?? ''),
-      String(errObj.name ?? ''),
+      name,
     ].join(' ');
+  }
+
+  if (name === 'AbortError' || (error instanceof Error && error.name === 'AbortError')) {
+    return true;
   }
 
   const lower = msg.toLowerCase();
@@ -151,10 +157,13 @@ export function isNetworkError(error: unknown): boolean {
     lower.includes('offline') ||
     lower.includes('timeout') ||
     lower.includes('timed out') ||
+    lower.includes('etimedout') ||
+    lower.includes('abort') ||
+    lower.includes('aborterror') ||
     lower.includes('enotfound') ||
     lower.includes('econnrefused') ||
     lower.includes('econnreset') ||
-    lower.includes('aborterror') ||
+    lower.includes('socket hang up') ||
     (error instanceof TypeError && (lower.includes('fetch') || lower.includes('network')))
   );
 }

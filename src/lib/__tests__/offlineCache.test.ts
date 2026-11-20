@@ -115,9 +115,20 @@ describe('Offline Cache - Network Error Detection (isNetworkError)', () => {
   });
 
   it('identifies timeouts and abort errors', () => {
-    assert.strictEqual(isNetworkError(new Error('Connection timed out after 10000ms')), true);
+    assert.strictEqual(isNetworkError(new Error('Connection timed out after 8000ms')), true);
     assert.strictEqual(isNetworkError(new Error('AbortError: The operation was aborted')), true);
+    assert.strictEqual(isNetworkError(new Error('Network request timed out')), true);
     assert.strictEqual(isNetworkError({ message: 'Request timeout' }), true);
+    assert.strictEqual(isNetworkError(new Error('read ETIMEDOUT')), true);
+
+    const abortErr = new Error('The operation was aborted');
+    abortErr.name = 'AbortError';
+    assert.strictEqual(isNetworkError(abortErr), true);
+
+    if (typeof DOMException !== 'undefined') {
+      assert.strictEqual(isNetworkError(new DOMException('The user aborted a request.', 'AbortError')), true);
+    }
+    assert.strictEqual(isNetworkError({ name: 'AbortError', message: 'aborted' }), true);
   });
 
   it('identifies offline messages in details or custom objects', () => {

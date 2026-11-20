@@ -60,17 +60,45 @@ if (!globalThis.crypto.subtle.digest) {
   };
 }
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://oqaizlactjqvihnrnwzf.supabase.co';
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_pmNkdvhxPKIS08qBvEtZVA_PwET3Y1y';
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
 if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn(
-    '[Supabase] Warning: EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_ANON_KEY is missing. ' +
-      'Ensure .env is configured with your Supabase credentials.'
+  throw new Error(
+    '[Supabase] Missing EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_ANON_KEY. ' +
+      'Ensure environment variables are configured in .env or EAS Build secrets.'
   );
 }
 
+const SUPABASE_TIMEOUT_MS = 8000;
+
+const fetchWithTimeout: typeof fetch = async (input, init = {}) => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort(new Error('Network request timed out'));
+  }, SUPABASE_TIMEOUT_MS);
+
+  if (init.signal) {
+    init.signal.addEventListener('abort', () => {
+      clearTimeout(timeoutId);
+      controller.abort(init.signal?.reason);
+    });
+  }
+
+  try {
+    return await fetch(input, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
+  global: {
+    fetch: fetchWithTimeout,
+  },
   auth: {
     flowType: 'pkce',
     storage: SecureStoreAdapter,

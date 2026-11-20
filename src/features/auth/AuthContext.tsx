@@ -4,10 +4,17 @@ import { Session, User } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import { supabase } from '../../lib/supabase';
 import { getPendingOAuthConsent, clearPendingOAuthConsent } from '../../lib/consent-storage';
-import { clearAllUserCaches } from '../../lib/offlineCache';
+import { getCachedData, setCachedData, clearAllUserCaches, isNetworkError } from '../../lib/offlineCache';
 import { Profile } from '../../types';
+import {
+  ProfileResolutionState,
+  isProfileConsentComplete,
+} from '../../lib/consent-utils';
 
-interface AuthContextType {
+export type { ProfileResolutionState };
+export { isProfileConsentComplete };
+
+export interface AuthContextType {
   session: Session | null;
   user: User | null;
   profile: Profile | null;
@@ -16,6 +23,9 @@ interface AuthContextType {
   isProfileLoading: boolean;
   isEmailVerified: boolean;
   hasConsent: boolean;
+  consentRequired: boolean;
+  isProfileOffline: boolean;
+  profileState: ProfileResolutionState;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -29,6 +39,9 @@ const AuthContext = createContext<AuthContextType>({
   isProfileLoading: false,
   isEmailVerified: false,
   hasConsent: false,
+  consentRequired: false,
+  isProfileOffline: false,
+  profileState: 'loading',
   refreshProfile: async () => {},
   signOut: async () => {},
 });
@@ -39,13 +52,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [isProfileLoading, setIsProfileLoading] = useState<boolean>(false);
+  const [consentRequired, setConsentRequired] = useState<boolean>(false);
+  const [isProfileOffline, setIsProfileOffline] = useState<boolean>(false);
+  const [profileState, setProfileState] = useState<ProfileResolutionState>('loading');
 
   const inFlightFetchRef = useRef<Promise<void> | null>(null);
   const lastFetchedUserIdRef = useRef<string | null>(null);
 
   const isLoading = isAuthLoading || isProfileLoading;
 
-  const fetchProfileAndConsent = useCallback(async (userId: string) => {
+  const fetchProfileAndConsent = useCallback(async (userId: string, currentCachedProfile?: Profile | null) => {
     // If a fetch is already in flight for this user, reuse the exact same promise
     if (inFlightFetchRef.current) {
       return inFlightFetchRef.current;
@@ -74,12 +90,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           .maybeSingle();
 
         if (error) {
+          if (isNetworkError(error)) {
+            setIsProfileOffline(true);
+            if (!currentCachedProfile) {
+              setProfileState('offline_error');
+            }
+            return;
+          }
           console.warn('[Auth] Error fetching profile:', error.message);
           return;
         }
+
+        // Explicit server response received
+        setIsProfileOffline(false);
         setProfile(data);
         lastFetchedUserIdRef.current = userId;
-      } catch (err) {
+
+        const serverHasConsent = isProfileConsentComplete(data);
+        if (!serverHasConsent) {
+          // Explicit server confirmation: missing profile or missing consent
+          setConsentRequired(true);
+          setProfileState('needs_consent');
+        } else {
+          setConsentRequired(false);
+          setProfileState('ready');
+          if (data) {
+            await setCachedData(`profile_${userId}`, data);
+          }
+        }
+      } catch (err: unknown) {
+        if (isNetworkError(err)) {
+          setIsProfileOffline(true);
+          if (!currentCachedProfile) {
+            setProfileState('offline_error');
+          }
+          return;
+        }
         console.warn('[Auth] Exception fetching profile:', err);
       } finally {
         inFlightFetchRef.current = null;
@@ -98,26 +144,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (isMounted) {
           lastFetchedUserIdRef.current = null;
           setProfile(null);
+          setConsentRequired(false);
+          setIsProfileOffline(false);
+          setProfileState('ready');
           setIsProfileLoading(false);
           setIsAuthLoading(false);
         }
         return;
       }
 
-      // If we already resolved the profile for this exact user, do not toggle
-      // isProfileLoading: true -> false again
-      if (lastFetchedUserIdRef.current === targetUser.id) {
+      // Step a: Immediately hydrate from cache if available (<500ms startup)
+      let cachedProfile: Profile | null = null;
+      try {
+        const cached = await getCachedData<Profile>(`profile_${targetUser.id}`);
+        if (cached?.data && isMounted) {
+          cachedProfile = cached.data;
+          setProfile(cached.data);
+          if (isProfileConsentComplete(cached.data)) {
+            setConsentRequired(false);
+            setProfileState('ready');
+          }
+          // Immediately unblock initial loader so app opens straight to dashboard offline
+          setIsProfileLoading(false);
+          setIsAuthLoading(false);
+        }
+      } catch (cacheErr) {
+        console.warn('[Auth] Error reading cached profile:', cacheErr);
+      }
+
+      // If we already resolved the profile for this exact user and no cache was loaded, avoid redundant fetches
+      if (lastFetchedUserIdRef.current === targetUser.id && !cachedProfile) {
         if (isMounted) {
           setIsAuthLoading(false);
         }
         return;
       }
 
-      if (isMounted) {
+      // Step b & c: Background live fetch with strict offline-vs-missing-consent handling
+      if (!cachedProfile && isMounted) {
         setIsProfileLoading(true);
       }
+
       try {
-        await fetchProfileAndConsent(targetUser.id);
+        await fetchProfileAndConsent(targetUser.id, cachedProfile);
       } finally {
         if (isMounted) {
           setIsProfileLoading(false);
@@ -126,7 +195,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    // Fetch initial session
+    // Fetch initial session from SecureStore
     supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
       if (!isMounted) return;
       setSession(initialSession);
@@ -149,6 +218,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else {
           lastFetchedUserIdRef.current = null;
           setProfile(null);
+          setConsentRequired(false);
+          setIsProfileOffline(false);
+          setProfileState('ready');
           setIsProfileLoading(false);
           setIsAuthLoading(false);
         }
@@ -166,12 +238,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       lastFetchedUserIdRef.current = null;
       setIsProfileLoading(true);
       try {
-        await fetchProfileAndConsent(user.id);
+        await fetchProfileAndConsent(user.id, profile);
       } finally {
         setIsProfileLoading(false);
       }
     }
-  }, [user, fetchProfileAndConsent]);
+  }, [user, profile, fetchProfileAndConsent]);
 
   const signOut = useCallback(async () => {
     try {
@@ -192,6 +264,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(null);
       setUser(null);
       setProfile(null);
+      setConsentRequired(false);
+      setIsProfileOffline(false);
+      setProfileState('loading');
       setIsProfileLoading(false);
       setIsAuthLoading(false);
     }
@@ -199,17 +274,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const isEmailVerified = useMemo(() => {
     if (!user) return false;
-    // Check Supabase email confirmation timestamp
     return !!user.email_confirmed_at;
   }, [user]);
 
   const hasConsent = useMemo(() => {
-    if (!profile) return false;
-    return Boolean(
-      profile.adult_attested_at &&
-      profile.accepted_terms_at &&
-      profile.accepted_privacy_at
-    );
+    return isProfileConsentComplete(profile);
   }, [profile]);
 
   const value = useMemo(
@@ -222,6 +291,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isProfileLoading,
       isEmailVerified,
       hasConsent,
+      consentRequired,
+      isProfileOffline,
+      profileState,
       refreshProfile,
       signOut,
     }),
@@ -234,6 +306,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isProfileLoading,
       isEmailVerified,
       hasConsent,
+      consentRequired,
+      isProfileOffline,
+      profileState,
       refreshProfile,
       signOut,
     ]

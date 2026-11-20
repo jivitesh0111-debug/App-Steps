@@ -105,6 +105,7 @@ DECLARE
   v_count INTEGER;
   v_txt TEXT;
   v_ok BOOLEAN;
+  v_bool BOOLEAN;
 BEGIN
   RAISE NOTICE '=====================================================';
   RAISE NOTICE 'APP STEPS: SPRINT 2C GROUP INTEGRITY TEST SUITE';
@@ -335,7 +336,56 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Dave (outsider) can read challenge_groups row (% found)', v_count;
   END IF;
 
-  RAISE NOTICE 'PASS [TEST 1]: Single-user RLS holds; members read only their own row; invite_token_hash is unreadable.';
+  -- 1g: Bob (authenticated) attempts direct UPDATE on role: blocked with CANNOT_DIRECTLY_UPDATE_ROLE
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_bob::text, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_bob::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
+  v_ok := FALSE;
+  BEGIN
+    UPDATE public.group_members SET role = 'owner' WHERE group_id = v_group_id AND user_id = v_bob;
+  EXCEPTION WHEN OTHERS THEN
+    v_ok := (SQLERRM LIKE '%CANNOT_DIRECTLY_UPDATE_ROLE%');
+    RAISE NOTICE '   blocked direct update to role (%): %', SQLSTATE, SQLERRM;
+  END;
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'FAIL: Direct client update to role did not raise CANNOT_DIRECTLY_UPDATE_ROLE';
+  END IF;
+
+  -- 1h: Bob (authenticated) attempts direct UPDATE on left_at: blocked with CANNOT_DIRECTLY_UPDATE_LEFT_AT
+  v_ok := FALSE;
+  BEGIN
+    UPDATE public.group_members SET left_at = now() WHERE group_id = v_group_id AND user_id = v_bob;
+  EXCEPTION WHEN OTHERS THEN
+    v_ok := (SQLERRM LIKE '%CANNOT_DIRECTLY_UPDATE_LEFT_AT%');
+    RAISE NOTICE '   blocked direct update to left_at (%): %', SQLSTATE, SQLERRM;
+  END;
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'FAIL: Direct client update to left_at did not raise CANNOT_DIRECTLY_UPDATE_LEFT_AT';
+  END IF;
+
+  -- 1i: Bob (authenticated) attempts direct UPDATE on project_id: blocked with CANNOT_DIRECTLY_UPDATE_PROJECT_ID
+  v_ok := FALSE;
+  BEGIN
+    UPDATE public.group_members SET project_id = NULL WHERE group_id = v_group_id AND user_id = v_bob;
+  EXCEPTION WHEN OTHERS THEN
+    v_ok := (SQLERRM LIKE '%CANNOT_DIRECTLY_UPDATE_PROJECT_ID%');
+    RAISE NOTICE '   blocked direct update to project_id (%): %', SQLSTATE, SQLERRM;
+  END;
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'FAIL: Direct client update to project_id did not raise CANNOT_DIRECTLY_UPDATE_PROJECT_ID';
+  END IF;
+
+  -- 1j: Bob (authenticated) updates share_milestones directly: must SUCCEED
+  UPDATE public.group_members SET share_milestones = TRUE WHERE group_id = v_group_id AND user_id = v_bob;
+  SELECT share_milestones INTO v_bool FROM public.group_members WHERE group_id = v_group_id AND user_id = v_bob;
+  IF NOT v_bool THEN
+    RAISE EXCEPTION 'FAIL: Direct client update to share_milestones failed to persist';
+  END IF;
+
+  RAISE NOTICE 'PASS [TEST 1]: Single-user RLS holds; members read only their own row; direct updates to role/left_at/project_id blocked; share_milestones permitted.';
 
   ---------------------------------------------------------------------
   -- TEST 2: Start-Date, Duration, and Timezone Alignment Rule
