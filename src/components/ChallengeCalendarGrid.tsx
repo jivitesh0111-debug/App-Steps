@@ -8,7 +8,8 @@ import {
   ScrollView,
   Pressable,
 } from 'react-native';
-import { theme } from '../theme';
+import { Feather } from '@expo/vector-icons';
+import { useTheme } from '../context/ThemeContext';
 import { DailyLog } from '../types';
 import {
   buildChallengeMonthGrid,
@@ -32,6 +33,7 @@ export function ChallengeCalendarGrid({
   durationDays,
   todayDate,
 }: ChallengeCalendarGridProps) {
+  const { colors, typography, isDark } = useTheme();
   const [selectedCell, setSelectedCell] = useState<MonthGridCell<DailyLog> | null>(null);
 
   const availableMonths = useMemo(
@@ -109,14 +111,34 @@ export function ChallengeCalendarGrid({
   };
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+        },
+      ]}
+    >
       {/* Grid Header & Progress */}
       <View style={styles.headerRow}>
         <View style={styles.headerTextGroup}>
-          <Text style={styles.headerTitle} maxFontSizeMultiplier={1.3}>
+          <Text
+            style={[
+              styles.headerTitle,
+              {
+                color: colors.textPrimary,
+                fontFamily: typography.fontFamilies.bold,
+              },
+            ]}
+            maxFontSizeMultiplier={1.3}
+          >
             Challenge Calendar
           </Text>
-          <Text style={styles.headerSubtitle} maxFontSizeMultiplier={1.3}>
+          <Text
+            style={[styles.headerSubtitle, { color: colors.textSecondary }]}
+            maxFontSizeMultiplier={1.3}
+          >
             {loggedCount} of {durationDays} days logged
           </Text>
         </View>
@@ -129,15 +151,34 @@ export function ChallengeCalendarGrid({
               disabled={currentMonthIndex === 0}
               style={[
                 styles.monthNavBtn,
+                {
+                  backgroundColor: colors.surfaceTint,
+                  borderColor: colors.border,
+                },
                 currentMonthIndex === 0 && styles.monthNavBtnDisabled,
               ]}
               accessibilityRole="button"
               accessibilityLabel="Previous month"
             >
-              <Text style={styles.monthNavArrow} maxFontSizeMultiplier={1.3}>‹</Text>
+              <Text
+                style={[styles.monthNavArrow, { color: colors.textPrimary }]}
+                maxFontSizeMultiplier={1.3}
+              >
+                ‹
+              </Text>
             </TouchableOpacity>
 
-            <Text style={styles.monthLabelText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[
+                styles.monthLabelText,
+                {
+                  color: colors.textPrimary,
+                  fontFamily: typography.fontFamilies.semiBold,
+                },
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
+            >
               {monthView.monthLabel}
             </Text>
 
@@ -146,43 +187,72 @@ export function ChallengeCalendarGrid({
               disabled={currentMonthIndex === availableMonths.length - 1}
               style={[
                 styles.monthNavBtn,
+                {
+                  backgroundColor: colors.surfaceTint,
+                  borderColor: colors.border,
+                },
                 currentMonthIndex === availableMonths.length - 1 &&
                   styles.monthNavBtnDisabled,
               ]}
               accessibilityRole="button"
               accessibilityLabel="Next month"
             >
-              <Text style={styles.monthNavArrow} maxFontSizeMultiplier={1.3}>›</Text>
+              <Text
+                style={[styles.monthNavArrow, { color: colors.textPrimary }]}
+                maxFontSizeMultiplier={1.3}
+              >
+                ›
+              </Text>
             </TouchableOpacity>
           </View>
         ) : (
-          <Text style={styles.singleMonthLabelText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+          <Text
+            style={[
+              styles.singleMonthLabelText,
+              {
+                color: colors.textSecondary,
+                fontFamily: typography.fontFamilies.semiBold,
+              },
+            ]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.3}
+          >
             {monthView.monthLabel}
           </Text>
         )}
       </View>
 
-      {/* Neutral Legend (No punishing/red colors) */}
-      <View style={styles.legendContainer}>
+      {/* 4-Accent Legend */}
+      <View style={[styles.legendContainer, { borderBottomColor: colors.border }]}>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, styles.legendLogged]} />
-          <Text style={styles.legendText} numberOfLines={1} maxFontSizeMultiplier={1.3}>Logged</Text>
+          <View style={[styles.legendDot, { backgroundColor: colors.lime }]} />
+          <Text style={[styles.legendText, { color: colors.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            Logged
+          </Text>
         </View>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, styles.legendToday]} />
-          <Text style={styles.legendText} numberOfLines={1} maxFontSizeMultiplier={1.3}>Today</Text>
+          <View style={[styles.legendDot, { backgroundColor: colors.blue }]} />
+          <Text style={[styles.legendText, { color: colors.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            Today
+          </Text>
         </View>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, styles.legendMissed]} />
-          <Text style={styles.legendText} numberOfLines={1} maxFontSizeMultiplier={1.3}>Missed</Text>
+          <View style={[styles.legendDot, { backgroundColor: colors.coral }]} />
+          <Text style={[styles.legendText, { color: colors.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            Missed
+          </Text>
         </View>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, styles.legendUpcoming]} />
-          <Text style={styles.legendText} numberOfLines={1} maxFontSizeMultiplier={1.3}>Upcoming</Text>
+          <View style={[styles.legendDot, { backgroundColor: colors.surfaceTint, borderColor: colors.border, borderWidth: 1 }]} />
+          <Text style={[styles.legendText, { color: colors.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            Upcoming
+          </Text>
         </View>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, styles.legendOutside]} />
-          <Text style={styles.legendText} numberOfLines={1} maxFontSizeMultiplier={1.3}>Outside</Text>
+          <View style={[styles.legendDot, { backgroundColor: colors.border }]} />
+          <Text style={[styles.legendText, { color: colors.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            Outside
+          </Text>
         </View>
       </View>
 
@@ -190,7 +260,11 @@ export function ChallengeCalendarGrid({
       <View style={styles.daysOfWeekRow}>
         {monthView.daysOfWeek.map((dayName, idx) => (
           <View key={idx} style={styles.dayOfWeekCol}>
-            <Text style={styles.dayOfWeekText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[styles.dayOfWeekText, { color: colors.textTertiary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
+            >
               {dayName.slice(0, 1)}
             </Text>
           </View>
@@ -216,11 +290,32 @@ export function ChallengeCalendarGrid({
                   activeOpacity={isLogged ? 0.7 : 1}
                   style={[
                     styles.dayCell,
-                    isLogged && styles.cellLogged,
-                    isToday && styles.cellToday,
-                    isMissed && styles.cellMissed,
-                    isUpcoming && styles.cellUpcoming,
-                    isOutside && styles.cellOutside,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
+                    isLogged && {
+                      backgroundColor: colors.limeSoft,
+                      borderColor: colors.lime,
+                    },
+                    isToday && {
+                      backgroundColor: colors.blueSoft,
+                      borderColor: colors.blue,
+                      borderWidth: 2,
+                    },
+                    isMissed && {
+                      backgroundColor: colors.surfaceTint,
+                      borderColor: colors.border,
+                    },
+                    isUpcoming && {
+                      backgroundColor: colors.surfaceTint,
+                      borderColor: colors.border,
+                    },
+                    isOutside && {
+                      backgroundColor: 'transparent',
+                      borderColor: 'transparent',
+                      opacity: 0.25,
+                    },
                   ]}
                   accessibilityRole={isLogged ? 'button' : 'text'}
                   accessibilityLabel={cell.accessibleLabel}
@@ -233,11 +328,24 @@ export function ChallengeCalendarGrid({
                     maxFontSizeMultiplier={1.3}
                     style={[
                       styles.dayNumberText,
-                      isLogged && styles.textLogged,
-                      isToday && styles.textToday,
-                      isMissed && styles.textMissed,
-                      isUpcoming && styles.textUpcoming,
-                      isOutside && styles.textOutside,
+                      { color: colors.textPrimary },
+                      isLogged && {
+                        color: isDark ? colors.lime : '#2D6B10',
+                        fontWeight: '700',
+                      },
+                      isToday && {
+                        color: isDark ? colors.blue : '#1D4ED8',
+                        fontWeight: '700',
+                      },
+                      isMissed && {
+                        color: colors.textSecondary,
+                      },
+                      isUpcoming && {
+                        color: colors.textTertiary,
+                      },
+                      isOutside && {
+                        color: colors.textTertiary,
+                      },
                     ]}
                   >
                     {cell.dayOfMonth}
@@ -246,14 +354,37 @@ export function ChallengeCalendarGrid({
                   {/* Indicator Icon / Subscript */}
                   <View style={styles.cellSubscriptWrap}>
                     {isLogged ? (
-                      <Text style={styles.checkmarkIcon} maxFontSizeMultiplier={1.3}>✓</Text>
+                      <Text
+                        style={[
+                          styles.checkmarkIcon,
+                          { color: isDark ? colors.lime : '#2D6B10' },
+                        ]}
+                        maxFontSizeMultiplier={1.3}
+                      >
+                        ✓
+                      </Text>
                     ) : isToday ? (
-                      <View style={styles.todayIndicatorDot} />
+                      <View
+                        style={[
+                          styles.todayIndicatorDot,
+                          { backgroundColor: colors.blue },
+                        ]}
+                      />
                     ) : isMissed ? (
-                      // Neutral subtle dot for missed days (never red or punishing)
-                      <View style={styles.missedNeutralDot} />
+                      // Subtle Coral dot for missed challenge days
+                      <View
+                        style={[
+                          styles.missedNeutralDot,
+                          { backgroundColor: colors.coral },
+                        ]}
+                      />
                     ) : isUpcoming ? (
-                      <Text style={styles.upcomingDot} maxFontSizeMultiplier={1.3}>·</Text>
+                      <Text
+                        style={[styles.upcomingDot, { color: colors.textTertiary }]}
+                        maxFontSizeMultiplier={1.3}
+                      >
+                        ·
+                      </Text>
                     ) : null}
                   </View>
                 </TouchableOpacity>
@@ -270,28 +401,86 @@ export function ChallengeCalendarGrid({
         animationType="fade"
         onRequestClose={closeModal}
       >
-        <Pressable style={styles.modalOverlay} onPress={closeModal}>
-          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={[
+            styles.modalOverlay,
+            {
+              backgroundColor: isDark ? 'rgba(0, 0, 0, 0.75)' : 'rgba(15, 23, 42, 0.6)',
+            },
+          ]}
+          onPress={closeModal}
+        >
+          <Pressable
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+            onPress={(e) => e.stopPropagation()}
+          >
             {selectedCell && selectedCell.log ? (
               <ScrollView contentContainerStyle={styles.modalScrollContent}>
                 {/* Modal Header */}
-                <View style={styles.modalHeader}>
+                <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
                   <View style={styles.modalHeaderTitleCol}>
                     <View style={styles.modalBadgeRow}>
-                      <View style={styles.dayBadge}>
-                        <Text style={styles.dayBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      <View
+                        style={[
+                          styles.dayBadge,
+                          {
+                            backgroundColor: colors.limeSoft,
+                            borderColor: colors.lime,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.dayBadgeText,
+                            { color: isDark ? colors.lime : '#2D6B10' },
+                          ]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.3}
+                        >
                           Day {selectedCell.dayNumber} of {durationDays}
                         </Text>
                       </View>
                       {selectedCell.log.minutes_spent ? (
-                        <View style={styles.minutesBadge}>
-                          <Text style={styles.minutesBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                            ⏱ {selectedCell.log.minutes_spent} min
+                        <View
+                          style={[
+                            styles.minutesBadge,
+                            {
+                              backgroundColor: colors.surfaceTint,
+                              borderColor: colors.border,
+                            },
+                          ]}
+                        >
+                          <Feather name="clock" size={11} color={colors.textSecondary} />
+                          <Text
+                            style={[
+                              styles.minutesBadgeText,
+                              { color: colors.textSecondary },
+                            ]}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.3}
+                          >
+                            {selectedCell.log.minutes_spent} min
                           </Text>
                         </View>
                       ) : null}
                     </View>
-                    <Text style={styles.modalDateTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                    <Text
+                      style={[
+                        styles.modalDateTitle,
+                        {
+                          color: colors.textPrimary,
+                          fontFamily: typography.fontFamilies.bold,
+                        },
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.3}
+                    >
                       {formatDisplayDate(selectedCell.date)}
                     </Text>
                   </View>
@@ -302,17 +491,38 @@ export function ChallengeCalendarGrid({
                     accessibilityRole="button"
                     accessibilityLabel="Close Details Modal"
                   >
-                    <Text style={styles.closeButtonText} maxFontSizeMultiplier={1.3}>✕</Text>
+                    <Feather name="x" size={20} color={colors.textSecondary} />
                   </TouchableOpacity>
                 </View>
 
                 {/* What Was Completed */}
                 <View style={styles.detailSection}>
-                  <Text style={styles.detailSectionLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                  <Text
+                    style={[
+                      styles.detailSectionLabel,
+                      { color: colors.textSecondary },
+                    ]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.3}
+                  >
                     WHAT WAS ACCOMPLISHED
                   </Text>
-                  <View style={styles.completedTextBox}>
-                    <Text style={styles.completedText} maxFontSizeMultiplier={1.3}>
+                  <View
+                    style={[
+                      styles.completedTextBox,
+                      {
+                        backgroundColor: colors.limeSoft,
+                        borderColor: colors.lime,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.completedText,
+                        { color: colors.textPrimary },
+                      ]}
+                      maxFontSizeMultiplier={1.3}
+                    >
                       {selectedCell.log.what_completed}
                     </Text>
                   </View>
@@ -321,11 +531,32 @@ export function ChallengeCalendarGrid({
                 {/* Blockers */}
                 {selectedCell.log.blockers ? (
                   <View style={styles.detailSection}>
-                    <Text style={styles.detailSectionLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                    <Text
+                      style={[
+                        styles.detailSectionLabel,
+                        { color: colors.coral },
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.3}
+                    >
                       BLOCKERS & ROADBLOCKS
                     </Text>
-                    <View style={styles.blockersTextBox}>
-                      <Text style={styles.blockersText} maxFontSizeMultiplier={1.3}>
+                    <View
+                      style={[
+                        styles.blockersTextBox,
+                        {
+                          backgroundColor: colors.coralSoft,
+                          borderColor: colors.coral,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.blockersText,
+                          { color: colors.textPrimary },
+                        ]}
+                        maxFontSizeMultiplier={1.3}
+                      >
                         {selectedCell.log.blockers}
                       </Text>
                     </View>
@@ -335,11 +566,32 @@ export function ChallengeCalendarGrid({
                 {/* Next Step */}
                 {selectedCell.log.next_step ? (
                   <View style={styles.detailSection}>
-                    <Text style={styles.detailSectionLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                    <Text
+                      style={[
+                        styles.detailSectionLabel,
+                        { color: isDark ? colors.blue : '#1D4ED8' },
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.3}
+                    >
                       NEXT STEP PLANNED
                     </Text>
-                    <View style={styles.nextStepTextBox}>
-                      <Text style={styles.nextStepText} maxFontSizeMultiplier={1.3}>
+                    <View
+                      style={[
+                        styles.nextStepTextBox,
+                        {
+                          backgroundColor: colors.blueSoft,
+                          borderColor: colors.blue,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.nextStepText,
+                          { color: colors.textPrimary },
+                        ]}
+                        maxFontSizeMultiplier={1.3}
+                      >
                         {selectedCell.log.next_step}
                       </Text>
                     </View>
@@ -349,10 +601,27 @@ export function ChallengeCalendarGrid({
                 {/* Close Button */}
                 <TouchableOpacity
                   onPress={closeModal}
-                  style={styles.modalCloseBtn}
+                  style={[
+                    styles.modalCloseBtn,
+                    {
+                      backgroundColor: colors.surfaceTint,
+                      borderColor: colors.border,
+                    },
+                  ]}
                   activeOpacity={0.8}
                 >
-                  <Text style={styles.modalCloseBtnText} maxFontSizeMultiplier={1.3}>Close</Text>
+                  <Text
+                    style={[
+                      styles.modalCloseBtnText,
+                      {
+                        color: colors.textPrimary,
+                        fontFamily: typography.fontFamilies.semiBold,
+                      },
+                    ]}
+                    maxFontSizeMultiplier={1.3}
+                  >
+                    Close
+                  </Text>
                 </TouchableOpacity>
               </ScrollView>
             ) : null}
@@ -365,12 +634,10 @@ export function ChallengeCalendarGrid({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.md,
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 16,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
@@ -382,9 +649,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     flexWrap: 'wrap',
-    columnGap: theme.spacing.sm,
-    rowGap: theme.spacing.xs,
-    marginBottom: theme.spacing.sm,
+    columnGap: 12,
+    rowGap: 6,
+    marginBottom: 10,
   },
   headerTextGroup: {
     flexGrow: 1,
@@ -392,14 +659,13 @@ const styles = StyleSheet.create({
     minWidth: 160,
   },
   headerTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    flexWrap: 'wrap',
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.3,
   },
   headerSubtitle: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 16,
     marginTop: 2,
   },
   monthNavRow: {
@@ -409,10 +675,10 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   monthNavBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.surfaceMuted,
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -421,19 +687,16 @@ const styles = StyleSheet.create({
   },
   monthNavArrow: {
     fontSize: 16,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontWeight: '700',
     lineHeight: 18,
   },
   monthLabelText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 12,
+    lineHeight: 16,
   },
   singleMonthLabelText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 16,
     flexShrink: 0,
   },
   legendContainer: {
@@ -442,10 +705,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: 6,
-    paddingVertical: theme.spacing.xs,
+    paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderSubtle,
-    marginBottom: theme.spacing.sm,
+    marginBottom: 10,
   },
   legendItem: {
     flexDirection: 'row',
@@ -454,33 +716,18 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   legendDot: {
-    width: 7,
-    height: 7,
-    borderRadius: theme.borderRadius.full,
-  },
-  legendLogged: {
-    backgroundColor: theme.colors.success,
-  },
-  legendToday: {
-    backgroundColor: theme.colors.primary,
-  },
-  legendMissed: {
-    backgroundColor: theme.colors.textMuted,
-  },
-  legendUpcoming: {
-    backgroundColor: theme.colors.border,
-  },
-  legendOutside: {
-    backgroundColor: theme.colors.surfaceMuted,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   legendText: {
     fontSize: 10,
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.medium,
+    lineHeight: 13,
+    fontWeight: '600',
   },
   daysOfWeekRow: {
     flexDirection: 'row',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   dayOfWeekCol: {
     flex: 1,
@@ -489,8 +736,7 @@ const styles = StyleSheet.create({
   },
   dayOfWeekText: {
     fontSize: 11,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textMuted,
+    fontWeight: '700',
   },
   weeksContainer: {
     gap: 6,
@@ -503,57 +749,15 @@ const styles = StyleSheet.create({
     flex: 1,
     flexShrink: 1,
     aspectRatio: 1,
-    borderRadius: theme.borderRadius.md,
+    borderRadius: 8,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 2,
-    backgroundColor: theme.colors.surface,
-  },
-  cellLogged: {
-    backgroundColor: theme.colors.successBg,
-    borderColor: theme.colors.successBorder,
-  },
-  cellToday: {
-    backgroundColor: theme.colors.primarySubtle,
-    borderColor: theme.colors.primary,
-    borderWidth: 2,
-  },
-  // Neutral missed styling (no red, non-punishing)
-  cellMissed: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderColor: theme.colors.borderSubtle,
-  },
-  cellUpcoming: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
-  },
-  cellOutside: {
-    backgroundColor: 'transparent',
-    borderColor: 'transparent',
-    opacity: 0.25,
   },
   dayNumberText: {
     fontSize: 12,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.text,
-  },
-  textLogged: {
-    color: theme.colors.successText,
-    fontWeight: theme.fontWeight.bold,
-  },
-  textToday: {
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.bold,
-  },
-  textMissed: {
-    color: theme.colors.textSecondary,
-  },
-  textUpcoming: {
-    color: theme.colors.textMuted,
-  },
-  textOutside: {
-    color: theme.colors.textMuted,
+    fontWeight: '600',
   },
   cellSubscriptWrap: {
     height: 10,
@@ -563,38 +767,32 @@ const styles = StyleSheet.create({
   },
   checkmarkIcon: {
     fontSize: 9,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.successText,
+    fontWeight: '800',
   },
   todayIndicatorDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: theme.colors.primary,
   },
-  // Neutral subtle dot for missed days (slate/neutral)
   missedNeutralDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: theme.colors.textMuted,
+    width: 3.5,
+    height: 3.5,
+    borderRadius: 2,
   },
   upcomingDot: {
     fontSize: 10,
-    color: theme.colors.textMuted,
     lineHeight: 10,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: theme.spacing.lg,
+    padding: 20,
   },
   modalCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
     width: '100%',
     maxHeight: '80%',
     shadowColor: '#000',
@@ -604,16 +802,15 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   modalScrollContent: {
-    paddingBottom: theme.spacing.sm,
+    paddingBottom: 8,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: theme.spacing.md,
+    marginBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderSubtle,
-    paddingBottom: theme.spacing.sm,
+    paddingBottom: 10,
   },
   modalHeaderTitleCol: {
     flex: 1,
@@ -622,107 +819,86 @@ const styles = StyleSheet.create({
   modalBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.xs + 2,
-    marginBottom: 4,
+    gap: 8,
+    marginBottom: 6,
     flexWrap: 'wrap',
   },
   dayBadge: {
-    backgroundColor: theme.colors.successBg,
-    borderColor: theme.colors.successBorder,
     borderWidth: 1,
-    paddingHorizontal: theme.spacing.sm,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 999,
   },
   dayBadgeText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.successText,
+    fontSize: 11,
+    fontWeight: '700',
   },
   minutesBadge: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderColor: theme.colors.borderSubtle,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderWidth: 1,
-    paddingHorizontal: theme.spacing.sm,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 999,
   },
   minutesBadgeText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
   },
   modalDateTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 18,
+    lineHeight: 24,
   },
   closeButton: {
-    padding: theme.spacing.xs,
-    marginLeft: theme.spacing.sm,
-  },
-  closeButtonText: {
-    fontSize: theme.fontSize.lg,
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.bold,
+    padding: 4,
+    marginLeft: 8,
   },
   detailSection: {
-    marginBottom: theme.spacing.md,
+    marginBottom: 14,
   },
   detailSectionLabel: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textMuted,
+    fontSize: 10,
+    fontWeight: '700',
     letterSpacing: 0.5,
-    marginBottom: theme.spacing.xs,
+    marginBottom: 6,
   },
   completedTextBox: {
-    backgroundColor: theme.colors.successBg,
-    borderColor: theme.colors.successBorder,
     borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
+    borderRadius: 14,
+    padding: 14,
   },
   completedText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.text,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
   },
   blockersTextBox: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderColor: theme.colors.borderSubtle,
     borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
+    borderRadius: 14,
+    padding: 14,
   },
   blockersText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
   },
   nextStepTextBox: {
-    backgroundColor: theme.colors.primarySubtle,
-    borderColor: theme.colors.primaryLight,
     borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
+    borderRadius: 14,
+    padding: 14,
   },
   nextStepText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.infoText,
-    lineHeight: 20,
-    fontWeight: theme.fontWeight.medium,
+    fontSize: 13,
+    lineHeight: 18,
   },
   modalCloseBtn: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.borderRadius.lg,
-    paddingVertical: theme.spacing.sm + 2,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingVertical: 12,
     alignItems: 'center',
-    marginTop: theme.spacing.sm,
+    marginTop: 8,
   },
   modalCloseBtnText: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.text,
+    fontSize: 14,
+    lineHeight: 18,
   },
 });

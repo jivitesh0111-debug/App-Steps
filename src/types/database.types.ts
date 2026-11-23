@@ -383,6 +383,10 @@ export interface Database {
         Args: { p_group_id: string };
         Returns: { success: boolean };
       };
+      delete_closed_group: {
+        Args: { p_group_id: string };
+        Returns: { success: boolean; group_id: string };
+      };
       get_group_leaderboard: {
         Args: { p_group_id: string };
         Returns: {
@@ -496,6 +500,10 @@ export interface Database {
           total_milestones: number;
           completed_at: string;
         };
+      };
+      update_display_name: {
+        Args: { p_display_name: string };
+        Returns: string;
       };
     };
     Enums: {

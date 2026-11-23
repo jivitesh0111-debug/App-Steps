@@ -1,3 +1,14 @@
+/**
+ * app/(auth)/sign-in.tsx
+ * Production Sign-In screen for App Steps:
+ * - 24dp horizontal padding with clean vertical rhythm.
+ * - AppInput (56dp minHeight, 16dp radii, focus/error states, password toggle).
+ * - AppButton (Acid Lime #C6F36B with #242424 Ink text).
+ * - Official GoogleIcon and GitHubIcon SVGs.
+ * - Zero emojis anywhere.
+ * - Entrance animation (fade + 12dp slide over 320ms, respecting reduceMotion).
+ */
+
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
@@ -6,18 +17,24 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  TouchableOpacity,
+  Pressable,
+  Animated,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Button, Input } from '../../src/components/ui';
+import { Feather } from '@expo/vector-icons';
+import { AppButton, AppInput, GoogleIcon, GitHubIcon } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { signInWithOAuth } from '../../src/lib/oauth';
 import { GOOGLE_LOGIN_ENABLED } from '../../src/config';
-import { theme } from '../../src/theme';
+import { useTheme } from '../../src/context/ThemeContext';
 
 export default function SignInScreen() {
   const router = useRouter();
+  const { colors, typography, isDark, reduceMotion } = useTheme();
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+
   const params = useLocalSearchParams<{ email?: string; accountDeleted?: string }>();
   const initialEmail = typeof params.email === 'string' ? params.email : '';
   const isAccountDeleted = params.accountDeleted === 'true';
@@ -28,6 +45,26 @@ export default function SignInScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<'google' | 'github' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [fadeAnim] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
+  const [slideAnim] = useState(() => new Animated.Value(reduceMotion ? 0 : 12));
+
+  useEffect(() => {
+    if (reduceMotion) return;
+
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 320,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 320,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [fadeAnim, slideAnim, reduceMotion]);
 
   const showError = (msg: string | null) => {
     setErrorMessage(msg);
@@ -111,224 +148,313 @@ export default function SignInScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.keyboardView}
-    >
-      <ScrollView ref={scrollViewRef} contentContainerStyle={styles.container}>
-        <Text style={styles.title}>Welcome Back</Text>
-        <Text style={styles.subtitle}>
-          Sign in to access your challenge projects, daily logs, and momentum.
-        </Text>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['bottom', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.keyboardView}
+      >
+        <ScrollView
+          ref={scrollViewRef}
+          contentContainerStyle={styles.scrollContainer}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <Animated.View
+            style={[
+              styles.animatedContent,
+              {
+                opacity: fadeAnim,
+                transform: [{ translateY: slideAnim }],
+              },
+            ]}
+          >
+            {/* Header */}
+            <View style={styles.headerSection}>
+              <Text
+                style={[
+                  typography.h1,
+                  styles.title,
+                  { color: colors.textPrimary },
+                ]}
+                maxFontSizeMultiplier={1.2}
+              >
+                Welcome back
+              </Text>
+              <Text
+                style={[
+                  typography.bodyL,
+                  styles.subtitle,
+                  { color: colors.textSecondary },
+                ]}
+                maxFontSizeMultiplier={1.2}
+              >
+                Sign in to continue your challenge projects, daily logs, and momentum.
+              </Text>
+            </View>
 
-        {isAccountDeleted ? (
-          <View style={styles.successBox}>
-            <Text style={styles.successText}>
-              Your account and all associated project data have been permanently deleted.
-            </Text>
-          </View>
-        ) : null}
+            {/* Account Deleted Banner */}
+            {isAccountDeleted ? (
+              <View style={[styles.infoBanner, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}>
+                <Text style={[typography.bodyS, { color: colors.textPrimary }]}>
+                  Your account and all associated project data have been permanently deleted.
+                </Text>
+              </View>
+            ) : null}
 
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{errorMessage}</Text>
-          </View>
-        ) : null}
+            {/* Error Banner with Monochrome Feather Icon */}
+            {errorMessage ? (
+              <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+                <Feather name="alert-circle" size={16} color={colors.coral} style={styles.errorIcon} />
+                <Text style={[typography.bodyS, styles.errorBannerText, { color: colors.coral }]}>
+                  {errorMessage}
+                </Text>
+              </View>
+            ) : null}
 
-        <Input
-          label="Email Address"
-          placeholder="name@example.com"
-          value={email}
-          onChangeText={setEmail}
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
+            {/* Input Fields */}
+            <View style={styles.formSection}>
+              <AppInput
+                label="Email Address"
+                placeholder="name@example.com"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoComplete="email"
+              />
 
-        <Input
-          label="Password"
-          placeholder="Enter your password"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-        />
+              <AppInput
+                label="Password"
+                placeholder="Enter your password"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                showPasswordToggle
+                autoCapitalize="none"
+              />
 
-        <View style={styles.forgotPasswordContainer}>
-          <TouchableOpacity onPress={() => router.push('/(auth)/forgot-password')}>
-            <Text style={styles.forgotPasswordText}>Forgot password?</Text>
-          </TouchableOpacity>
-        </View>
+              <View style={styles.forgotPasswordRow}>
+                <Pressable
+                  onPress={() => router.push('/(auth)/forgot-password')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Forgot password?"
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  style={styles.forgotPasswordBtn}
+                >
+                  <Text style={[typography.caption, { color: colors.blue }]}>
+                    Forgot password?
+                  </Text>
+                </Pressable>
+              </View>
 
-        <Button
-          title="Sign In"
-          variant="primary"
-          onPress={handleSignIn}
-          isLoading={isLoading}
-          disabled={isLoading || !!oauthLoadingProvider}
-          style={styles.submitBtn}
-        />
+              <AppButton
+                title="Sign In"
+                variant="primary"
+                size="lg"
+                onPress={handleSignIn}
+                isLoading={isLoading}
+                disabled={isLoading || !!oauthLoadingProvider}
+                style={styles.submitBtn}
+              />
+            </View>
 
-        <View style={styles.dividerContainer}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>or continue with</Text>
-          <View style={styles.dividerLine} />
-        </View>
+            {/* Divider */}
+            <View style={styles.dividerRow}>
+              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+              <Text style={[typography.caption, styles.dividerText, { color: colors.textTertiary }]}>
+                or continue with
+              </Text>
+              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+            </View>
 
-        <View style={styles.oauthContainer}>
-          {GOOGLE_LOGIN_ENABLED ? (
-            <Button
-              title="Continue with Google"
-              variant="outline"
-              onPress={() => handleOAuth('google')}
-              isLoading={oauthLoadingProvider === 'google'}
-              disabled={isLoading || !!oauthLoadingProvider}
-              style={styles.oauthBtn}
-            />
-          ) : null}
+            {/* Social Auth Buttons with Official Vector SVGs */}
+            <View style={styles.oauthSection}>
+              {GOOGLE_LOGIN_ENABLED ? (
+                <AppButton
+                  title="Continue with Google"
+                  variant="secondary"
+                  size="md"
+                  onPress={() => handleOAuth('google')}
+                  isLoading={oauthLoadingProvider === 'google'}
+                  disabled={isLoading || !!oauthLoadingProvider}
+                  leftIcon={<GoogleIcon size={18} />}
+                  style={styles.oauthBtn}
+                />
+              ) : null}
 
-          <Button
-            title="Continue with GitHub"
-            variant="outline"
-            onPress={() => handleOAuth('github')}
-            isLoading={oauthLoadingProvider === 'github'}
-            disabled={isLoading || !!oauthLoadingProvider}
-            style={styles.oauthBtn}
-          />
-        </View>
+              <AppButton
+                title="Continue with GitHub"
+                variant="secondary"
+                size="md"
+                onPress={() => handleOAuth('github')}
+                isLoading={oauthLoadingProvider === 'github'}
+                disabled={isLoading || !!oauthLoadingProvider}
+                leftIcon={<GitHubIcon size={18} />}
+                style={styles.oauthBtn}
+              />
+            </View>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Don&apos;t have an account? </Text>
-          <TouchableOpacity onPress={() => router.replace('/(auth)/sign-up')}>
-            <Text style={styles.footerLink}>Create Account</Text>
-          </TouchableOpacity>
-        </View>
+            {/* Footer Navigation */}
+            <View style={styles.footerSection}>
+              <View style={styles.signUpLinkRow}>
+                <Text style={[typography.body, { color: colors.textSecondary }]}>
+                  Don&rsquo;t have an account?{' '}
+                </Text>
+                <Pressable
+                  onPress={() => router.replace('/(auth)/sign-up')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Create Account"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text style={[typography.body, { color: colors.blue, fontWeight: '600' }]}>
+                    Create Account
+                  </Text>
+                </Pressable>
+              </View>
 
-        <View style={styles.legalFooter}>
-          <TouchableOpacity onPress={() => router.push('/terms')}>
-            <Text style={styles.legalFooterLink}>Terms of Service</Text>
-          </TouchableOpacity>
-          <Text style={styles.legalFooterDot}>•</Text>
-          <TouchableOpacity onPress={() => router.push('/privacy')}>
-            <Text style={styles.legalFooterLink}>Privacy Policy</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+              <View style={styles.legalRow}>
+                <Pressable
+                  onPress={() => router.push('/terms')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Terms of Service"
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  style={styles.legalBtn}
+                >
+                  <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                    Terms of Service
+                  </Text>
+                </Pressable>
+                <Text style={[styles.legalDot, { color: colors.textTertiary }]}>·</Text>
+                <Pressable
+                  onPress={() => router.push('/privacy')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Privacy Policy"
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  style={styles.legalBtn}
+                >
+                  <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                    Privacy Policy
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </Animated.View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
   keyboardView: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
-  container: {
-    paddingHorizontal: theme.spacing.xxl,
-    paddingVertical: theme.spacing.xxxl,
+  scrollContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+  },
+  animatedContent: {
+    flex: 1,
+  },
+  headerSection: {
+    marginBottom: 20,
+    marginTop: 8,
   },
   title: {
-    fontSize: theme.fontSize.title,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.sm - 2,
+    letterSpacing: -0.6,
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.xxl,
     lineHeight: 22,
   },
-  errorBox: {
-    backgroundColor: theme.colors.errorBg,
+  infoBanner: {
     borderWidth: 1,
-    borderColor: theme.colors.errorBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
   },
-  errorText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.md,
-    lineHeight: 20,
-  },
-  forgotPasswordContainer: {
-    alignItems: 'flex-end',
-    marginBottom: theme.spacing.lg,
-    marginTop: theme.spacing.xs,
-  },
-  forgotPasswordText: {
-    fontSize: theme.fontSize.md,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  submitBtn: {
-    marginTop: theme.spacing.sm,
-  },
-  dividerContainer: {
+  errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: theme.spacing.xl,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    gap: 10,
+  },
+  errorIcon: {
+    marginTop: 1,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontWeight: '500',
+  },
+  formSection: {
+    marginBottom: 16,
+  },
+  forgotPasswordRow: {
+    alignItems: 'flex-end',
+    marginTop: 2,
+    marginBottom: 14,
+  },
+  forgotPasswordBtn: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingVertical: 4,
+  },
+  submitBtn: {
+    marginTop: 4,
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 20,
+    gap: 12,
   },
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: theme.colors.borderSubtle,
   },
   dividerText: {
-    paddingHorizontal: theme.spacing.md,
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.medium,
-    textTransform: 'uppercase',
+    fontWeight: '500',
   },
-  oauthContainer: {
-    gap: theme.spacing.sm + 2,
+  oauthSection: {
+    gap: 10,
+    marginBottom: 24,
   },
   oauthBtn: {
-    marginVertical: 0,
+    width: '100%',
   },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
+  footerSection: {
+    marginTop: 'auto',
     alignItems: 'center',
-    marginTop: theme.spacing.xxl,
+    paddingTop: 8,
+    paddingBottom: 16,
   },
-  footerText: {
-    fontSize: theme.fontSize.md,
-    color: theme.colors.textSecondary,
-  },
-  footerLink: {
-    fontSize: theme.fontSize.md,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  successBox: {
-    backgroundColor: theme.colors.successBg,
-    borderWidth: 1,
-    borderColor: theme.colors.successBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-  },
-  successText: {
-    color: theme.colors.successText,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
-    fontWeight: theme.fontWeight.medium,
-  },
-  legalFooter: {
+  signUpLinkRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: theme.spacing.lg,
-    gap: theme.spacing.sm,
+    justifyContent: 'center',
+    minHeight: 48,
   },
-  legalFooterLink: {
-    fontSize: theme.fontSize.xs + 1,
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.medium,
+  legalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
   },
-  legalFooterDot: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
+  legalBtn: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  legalDot: {
+    fontSize: 10,
   },
 });

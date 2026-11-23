@@ -2,13 +2,23 @@ import React, { useEffect } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
+import { Feather } from '@expo/vector-icons';
+import {
+  useFonts,
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import { AuthProvider, useAuth } from '../src/features/auth';
-import { Button } from '../src/components/ui';
-import { OfflineBanner } from '../src/components';
-import { theme } from '../src/theme';
+import { ThemeProvider, useTheme } from '../src/context/ThemeContext';
+import { AppButton } from '../src/components/ui/AppButton';
+import { OfflineBanner, LaunchTransition } from '../src/components';
 
-// Keep the native splash screen visible while initial session and route determination runs
+// Keep native splash screen visible while fonts, session, and route determination run
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootLayoutNav() {
@@ -25,8 +35,20 @@ function RootLayoutNav() {
     refreshProfile,
     signOut,
   } = useAuth();
+  const { isDark, colors, typography } = useTheme();
   const segments = useSegments();
   const router = useRouter();
+
+  // Load Plus Jakarta Sans font weights
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+
+  const fontsReady = fontsLoaded || Boolean(fontError);
 
   useEffect(() => {
     // Do NOT allow route guards to evaluate until initial auth check has resolved.
@@ -79,23 +101,24 @@ function RootLayoutNav() {
     router,
   ]);
 
-  // Once initial route/auth state is determined, smoothly hide the native splash screen
-  useEffect(() => {
-    const isReady =
-      !isAuthLoading &&
-      !(session && !profile && isProfileLoading && !isProfileOffline && profileState === 'loading');
+  const isAppReady =
+    fontsReady &&
+    !isAuthLoading &&
+    !(session && !profile && isProfileLoading && !isProfileOffline && profileState === 'loading');
 
-    if (isReady) {
+  // Once fonts are ready, smoothly hide the native splash screen so LaunchTransition takes over
+  useEffect(() => {
+    if (fontsReady) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [isAuthLoading, session, profile, isProfileLoading, isProfileOffline, profileState]);
+  }, [fontsReady]);
 
-  // Only render initial full-screen splash before stored session check finishes
-  // or during initial cold uncached profile fetch.
-  if (isAuthLoading || (session && !profile && isProfileLoading && !isProfileOffline && profileState === 'loading')) {
+  // Loading state before fonts or initial auth resolve
+  if (!fontsReady) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
+      <View style={[styles.loadingContainer, { backgroundColor: colors.bg }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <ActivityIndicator size="large" color={colors.blue} />
       </View>
     );
   }
@@ -103,7 +126,8 @@ function RootLayoutNav() {
   // Cold offline boot: session exists, no cached profile, and live fetch failed with network/timeout error
   if (session && !profile && (isProfileOffline || profileState === 'offline_error')) {
     return (
-      <SafeAreaView style={styles.offlineSafeArea}>
+      <SafeAreaView style={[styles.offlineSafeArea, { backgroundColor: colors.bg }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <OfflineBanner
           isOffline={true}
           hasCachedData={false}
@@ -112,67 +136,97 @@ function RootLayoutNav() {
           style={styles.offlineBannerTop}
         />
         <View style={styles.offlineCenter}>
-          <Text style={styles.offlineEmoji}>📡</Text>
-          <Text style={styles.offlineTitle} maxFontSizeMultiplier={1.3}>
+          <Feather name="wifi-off" size={48} color={colors.textSecondary} style={{ marginBottom: 16 }} />
+          <Text
+            style={[
+              styles.offlineTitle,
+              typography.h2,
+              { color: colors.textPrimary },
+            ]}
+            maxFontSizeMultiplier={1.3}
+          >
             Unable to Connect
           </Text>
-          <Text style={styles.offlineDesc} maxFontSizeMultiplier={1.3}>
+          <Text
+            style={[
+              styles.offlineDesc,
+              typography.bodyL,
+              { color: colors.textSecondary },
+            ]}
+            maxFontSizeMultiplier={1.3}
+          >
             We couldn&rsquo;t connect to the server to load your account. Check your connection and try again.
           </Text>
-          <Button
+          <AppButton
             title={isProfileLoading ? 'Retrying...' : 'Retry Connection'}
             variant="primary"
             onPress={refreshProfile}
             style={styles.offlineBtn}
           />
-          <Button
+          <AppButton
             title="Sign Out"
-            variant="outline"
+            variant="secondary"
             onPress={signOut}
             style={styles.offlineBtn}
           />
         </View>
+        <LaunchTransition isReady={true} />
       </SafeAreaView>
     );
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="index" options={{ animation: 'fade' }} />
-      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-      <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
-      <Stack.Screen name="account" options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="terms" options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="privacy" options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="projects/new" options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="projects/[id]/index" options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="projects/[id]/edit" options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="projects/[id]/log" options={{ animation: 'slide_from_bottom' }} />
-      <Stack.Screen name="groups/create" options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="groups/join" options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="groups/[id]" options={{ animation: 'slide_from_right' }} />
-    </Stack>
+    <View style={[styles.rootContainer, { backgroundColor: colors.bg }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.bg },
+          animation: 'fade',
+        }}
+      >
+        <Stack.Screen name="index" options={{ animation: 'fade' }} />
+        <Stack.Screen name="projects/index" options={{ animation: 'fade' }} />
+        <Stack.Screen name="groups/index" options={{ animation: 'fade' }} />
+        <Stack.Screen name="account" options={{ animation: 'fade' }} />
+        <Stack.Screen name="(auth)" options={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="auth/callback" options={{ animation: 'none', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="terms" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="privacy" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="projects/new" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="projects/[id]/index" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="projects/[id]/edit" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="projects/[id]/log" options={{ animation: 'slide_from_bottom', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="groups/create" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="groups/join" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="groups/[id]" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
+      </Stack>
+      <LaunchTransition isReady={isAppReady} />
+    </View>
   );
 }
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <RootLayoutNav />
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <RootLayoutNav />
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  rootContainer: {
+    flex: 1,
+  },
   loadingContainer: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   offlineSafeArea: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
   },
   offlineBannerTop: {
     width: '100%',
@@ -185,29 +239,24 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: theme.spacing.xl,
+    padding: 24,
   },
   offlineEmoji: {
     fontSize: 48,
-    marginBottom: theme.spacing.md,
+    marginBottom: 16,
   },
   offlineTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.sm,
+    marginBottom: 8,
     textAlign: 'center',
   },
   offlineDesc: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: theme.spacing.xl,
+    lineHeight: 24,
+    marginBottom: 24,
     maxWidth: 320,
   },
   offlineBtn: {
     minWidth: 220,
-    marginBottom: theme.spacing.sm,
+    marginBottom: 12,
   },
 });

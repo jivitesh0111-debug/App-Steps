@@ -1,3 +1,18 @@
+/**
+ * app/(auth)/forgot-password.tsx
+ * Production Forgot / Reset Password flow for App Steps:
+ * - App Steps Hybrid system: colors.bg, 24dp horizontal padding.
+ * - Coral (#FF805D / coralSoft) distinct recovery accent.
+ * - Subtle coralSoft squircle icon container with Feather "key" or "shield" icon.
+ * - Coral input focus rings across all text inputs.
+ * - 6-box dedicated OtpInput with centered numbers and crisp Coral active box highlight.
+ * - High-contrast Coral primary AppButton ("Send reset code" / "Update password") with #242424 Ink text.
+ * - Step 1: "Reset password" -> AppInput for Email -> "Send reset code".
+ * - Step 2: "Set a new password" -> 6-box OtpInput + New Password + Confirm New Password -> "Update password".
+ * - Resend code with 60s cooldown timer.
+ * - Zero emojis anywhere.
+ */
+
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -6,15 +21,19 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
-import { Button, Input } from '../../src/components/ui';
+import { Feather } from '@expo/vector-icons';
+import { AppButton, AppInput, OtpInput } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
-import { theme } from '../../src/theme';
+import { useTheme } from '../../src/context/ThemeContext';
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
+  const { colors, typography, isDark } = useTheme();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [email, setEmail] = useState('');
@@ -118,7 +137,7 @@ export default function ForgotPasswordScreen() {
     }
   };
 
-  // Step 3: Verify OTP and Reset Password
+  // Step 2 Completion: Verify OTP and Reset Password
   const handleResetPassword = async () => {
     setErrorMessage(null);
     setPasswordError(null);
@@ -193,94 +212,143 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['bottom', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
-        <ScrollView contentContainerStyle={styles.container}>
-          <View style={styles.iconContainer}>
-            <Text style={styles.icon}>{step === 1 ? '🔒' : '🔑'}</Text>
+        <ScrollView
+          contentContainerStyle={styles.scrollContainer}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header Section with Coral Squircle Icon */}
+          <View style={styles.headerSection}>
+            <View
+              style={[
+                styles.iconSquircle,
+                {
+                  backgroundColor: colors.coralSoft,
+                  borderColor: isDark ? colors.coral : 'rgba(255, 128, 93, 0.5)',
+                },
+              ]}
+            >
+              <Feather name={step === 1 ? 'key' : 'shield'} size={24} color={colors.coral} />
+            </View>
+
+            <Text
+              style={[
+                typography.h1,
+                styles.title,
+                { color: colors.textPrimary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              {step === 1 ? 'Reset password' : 'Set a new password'}
+            </Text>
+            <Text
+              style={[
+                typography.bodyL,
+                styles.subtitle,
+                { color: colors.textSecondary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              {step === 1
+                ? "Enter your registered email address and we'll send you a 6-digit reset code."
+                : `Enter the 6-digit code sent to ${email.trim().toLowerCase()} and your new password.`}
+            </Text>
           </View>
 
-          <Text style={styles.title}>
-            {step === 1 ? 'Reset Password' : 'Create New Password'}
-          </Text>
-
-          <Text style={styles.subtitle}>
-            {step === 1
-              ? 'Enter your registered email address and we will send you a 6-digit reset code.'
-              : 'Enter the 6-digit code sent to your email along with your new password.'}
-          </Text>
-
+          {/* Info Banner */}
           {infoMessage ? (
-            <View style={styles.infoBox}>
-              <Text style={styles.infoText}>{infoMessage}</Text>
+            <View style={[styles.infoBanner, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}>
+              <Feather name="info" size={16} color={colors.textPrimary} style={styles.bannerIcon} />
+              <Text style={[typography.bodyS, { color: colors.textPrimary, flex: 1 }]}>
+                {infoMessage}
+              </Text>
             </View>
           ) : null}
 
+          {/* Success Banner */}
           {statusMessage ? (
-            <View style={styles.successBox}>
-              <Text style={styles.successText}>{statusMessage}</Text>
+            <View style={[styles.successBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <Feather name="check-circle" size={16} color={colors.coral} style={styles.bannerIcon} />
+              <Text style={[typography.bodyS, { color: colors.textPrimary, flex: 1, fontWeight: '600' }]}>
+                {statusMessage}
+              </Text>
             </View>
           ) : null}
 
+          {/* Error Banner */}
           {errorMessage ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{errorMessage}</Text>
+            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <Feather name="alert-circle" size={16} color={colors.coral} style={styles.bannerIcon} />
+              <Text style={[typography.bodyS, { color: colors.coral, flex: 1, fontWeight: '500' }]}>
+                {errorMessage}
+              </Text>
             </View>
           ) : null}
 
           {step === 1 ? (
             /* STEP 1: Email Entry */
-            <View style={styles.stepContainer}>
-              <Input
+            <View style={styles.formSection}>
+              <AppInput
                 label="Email Address"
                 placeholder="name@example.com"
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
-              />
-
-              <View style={styles.buttonStack}>
-                <Button
-                  title="Send Reset Code"
-                  variant="primary"
-                  onPress={handleSendResetCode}
-                  isLoading={isLoading}
-                  style={styles.actionBtn}
-                />
-
-                <Button
-                  title="Back to Sign In"
-                  variant="outline"
-                  onPress={() => router.back()}
-                  disabled={isLoading}
-                  style={styles.actionBtn}
-                />
-              </View>
-            </View>
-          ) : (
-            /* STEP 2: 6-Digit OTP + New Password */
-            <View style={styles.stepContainer}>
-              <View style={styles.emailBadge}>
-                <Text style={styles.emailBadgeLabel}>Sent to: </Text>
-                <Text style={styles.emailBadgeValue}>{email.trim().toLowerCase()}</Text>
-              </View>
-
-              <Input
-                label="6-Digit Reset Code"
-                placeholder="123456"
-                value={otpCode}
-                onChangeText={(text) => setOtpCode(text.replace(/[^0-9]/g, ''))}
-                keyboardType="number-pad"
-                maxLength={6}
-                style={styles.otpInput}
+                autoComplete="email"
+                focusAccent="coral"
                 autoFocus
               />
 
-              <Input
+              <AppButton
+                title="Send reset code"
+                variant="coral"
+                size="lg"
+                onPress={handleSendResetCode}
+                isLoading={isLoading}
+                style={styles.submitBtn}
+              />
+
+              <Pressable
+                onPress={() => router.replace('/(auth)/sign-in')}
+                accessibilityRole="button"
+                accessibilityLabel="Back to Sign In"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={styles.backLinkBtn}
+              >
+                <Text style={[typography.button, { color: colors.textSecondary }]}>
+                  Back to Sign In
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            /* STEP 2: 6-Digit OtpInput + Set New Password */
+            <View style={styles.formSection}>
+              <Text
+                style={[
+                  typography.bodyS,
+                  styles.inputLabel,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                6-Digit Reset Code
+              </Text>
+
+              <OtpInput
+                value={otpCode}
+                onChangeText={setOtpCode}
+                accent="coral"
+                error={Boolean(errorMessage && !passwordError)}
+                autoFocus
+              />
+
+              <AppInput
                 label="New Password"
                 placeholder="At least 8 characters"
                 value={newPassword}
@@ -298,50 +366,52 @@ export default function ForgotPasswordScreen() {
                 }}
                 error={passwordError}
                 secureTextEntry
+                showPasswordToggle
+                autoCapitalize="none"
+                focusAccent="coral"
               />
 
-              <Input
+              <AppInput
                 label="Confirm New Password"
                 placeholder="Re-enter new password"
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
                 secureTextEntry
+                showPasswordToggle
+                autoCapitalize="none"
+                focusAccent="coral"
               />
 
-              <View style={styles.buttonStack}>
-                <Button
-                  title="Reset Password"
-                  variant="primary"
-                  onPress={handleResetPassword}
-                  isLoading={isLoading}
-                  disabled={isLoading || otpCode.trim().length !== 6}
-                  style={styles.actionBtn}
-                />
+              <AppButton
+                title="Update password"
+                variant="coral"
+                size="lg"
+                onPress={handleResetPassword}
+                isLoading={isLoading}
+                disabled={isLoading || otpCode.trim().length !== 6}
+                style={styles.submitBtn}
+              />
 
-                <Button
-                  title={cooldown > 0 ? `Resend Code (${cooldown}s)` : 'Resend Code'}
-                  variant="outline"
-                  onPress={handleResendCode}
-                  disabled={isResending || cooldown > 0}
-                  isLoading={isResending}
-                  style={styles.actionBtn}
-                />
+              <AppButton
+                title={isResending ? 'Sending...' : cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
+                variant="secondary"
+                size="md"
+                onPress={handleResendCode}
+                disabled={cooldown > 0 || isResending}
+                style={styles.resendBtn}
+              />
 
-                <Button
-                  title="Change Email"
-                  variant="secondary"
-                  onPress={() => {
-                    setStep(1);
-                    setOtpCode('');
-                    setNewPassword('');
-                    setConfirmPassword('');
-                    setErrorMessage(null);
-                    setInfoMessage(null);
-                  }}
-                  disabled={isLoading || isResending}
-                  style={styles.actionBtn}
-                />
-              </View>
+              <Pressable
+                onPress={() => router.replace('/(auth)/sign-in')}
+                accessibilityRole="button"
+                accessibilityLabel="Back to Sign In"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={styles.backLinkBtn}
+              >
+                <Text style={[typography.button, { color: colors.textSecondary }]}>
+                  Back to Sign In
+                </Text>
+              </Pressable>
             </View>
           )}
         </ScrollView>
@@ -353,119 +423,82 @@ export default function ForgotPasswordScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
   keyboardView: {
     flex: 1,
   },
-  container: {
-    paddingHorizontal: theme.spacing.xxl,
-    paddingVertical: theme.spacing.xxxl,
+  scrollContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
   },
-  iconContainer: {
-    width: 72,
-    height: 72,
-    borderRadius: theme.borderRadius.round,
-    backgroundColor: theme.colors.primarySubtle,
+  headerSection: {
+    marginBottom: 20,
+    marginTop: 8,
+  },
+  iconSquircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: theme.spacing.xl,
-    alignSelf: 'center',
-  },
-  icon: {
-    fontSize: 34,
+    marginBottom: 16,
   },
   title: {
-    fontSize: theme.fontSize.title,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.sm - 2,
-    textAlign: 'center',
+    letterSpacing: -0.6,
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.xl,
     lineHeight: 22,
-    textAlign: 'center',
   },
-  stepContainer: {
-    width: '100%',
-  },
-  emailBadge: {
+  infoBanner: {
     flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: theme.colors.surfaceSecondary,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.borderRadius.md,
-    paddingVertical: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    gap: 10,
   },
-  emailBadgeLabel: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-  },
-  emailBadgeValue: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
-  },
-  otpInput: {
-    textAlign: 'center',
-    fontSize: theme.fontSize.title,
-    fontWeight: theme.fontWeight.bold,
-    letterSpacing: 8,
-    height: 56,
-  },
-  buttonStack: {
-    marginTop: theme.spacing.md,
-    gap: theme.spacing.sm + 2,
-  },
-  actionBtn: {
-    width: '100%',
-    marginVertical: 0,
-  },
-  infoBox: {
-    backgroundColor: theme.colors.infoBg,
+  successBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: theme.colors.infoBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    gap: 10,
   },
-  infoText: {
-    color: theme.colors.infoText,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
-  },
-  successBox: {
-    backgroundColor: theme.colors.successBg,
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: theme.colors.successBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    gap: 10,
   },
-  successText: {
-    color: theme.colors.successText,
-    fontSize: theme.fontSize.md,
-    textAlign: 'center',
-    lineHeight: 20,
+  bannerIcon: {
+    marginTop: 1,
   },
-  errorBox: {
-    backgroundColor: theme.colors.errorBg,
-    borderWidth: 1,
-    borderColor: theme.colors.errorBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+  formSection: {
+    gap: 8,
   },
-  errorText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.md,
-    lineHeight: 20,
+  inputLabel: {
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  submitBtn: {
+    marginTop: 8,
+  },
+  resendBtn: {
+    marginTop: 4,
+  },
+  backLinkBtn: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
   },
 });

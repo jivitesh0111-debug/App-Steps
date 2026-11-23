@@ -8,7 +8,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -24,7 +23,8 @@ import {
   isOfflineOrNetworkError,
   OFFLINE_ERROR_MESSAGE,
 } from '../../../src/lib/rpc-errors';
-import { Button, Input } from '../../../src/components/ui';
+import { Button, Input, ConfirmModal } from '../../../src/components/ui';
+import { Feather } from '@expo/vector-icons';
 import { theme } from '../../../src/theme';
 import { Project, ProjectCategory, ProjectStatus } from '../../../src/types';
 
@@ -61,6 +61,7 @@ export default function EditProjectScreen() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isAbandonModalVisible, setIsAbandonModalVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const scrollToField = (key: string) => {
@@ -157,7 +158,7 @@ export default function EditProjectScreen() {
     };
   }, [id]);
 
-  const handleSave = async () => {
+  const handleSave = async (confirmedAbandon = false) => {
     if (!project) return;
     setErrorMessage(null);
     setNameError(null);
@@ -196,40 +197,30 @@ export default function EditProjectScreen() {
       return;
     }
 
-    const performUpdate = async () => {
-      setIsSaving(true);
-      try {
-        const { project: updated, error } = await updateProject(project.id, {
-          name: trimmedName,
-          description: encodedDescription,
-          category,
-          status,
-        });
+    if (status === 'abandoned' && project.status !== 'abandoned' && !confirmedAbandon) {
+      setIsAbandonModalVisible(true);
+      return;
+    }
 
-        if (error || !updated) {
-          setErrorMessage(getFriendlyErrorMessage(error));
-          setIsSaving(false);
-          return;
-        }
+    setIsSaving(true);
+    try {
+      const { project: updated, error } = await updateProject(project.id, {
+        name: trimmedName,
+        description: encodedDescription,
+        category,
+        status,
+      });
 
-        router.replace(`/projects/${project.id}`);
-      } catch (err: unknown) {
-        setErrorMessage(getFriendlyErrorMessage(err));
+      if (error || !updated) {
+        setErrorMessage(getFriendlyErrorMessage(error));
         setIsSaving(false);
+        return;
       }
-    };
 
-    if (status === 'abandoned' && project.status !== 'abandoned') {
-      Alert.alert(
-        'Abandon Project Permanently?',
-        'Once you abandon this project, you cannot reopen or reuse it. Are you sure?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Abandon', style: 'destructive', onPress: performUpdate },
-        ]
-      );
-    } else {
-      performUpdate();
+      router.replace(`/projects/${project.id}`);
+    } catch (err: unknown) {
+      setErrorMessage(getFriendlyErrorMessage(err));
+      setIsSaving(false);
     }
   };
 
@@ -271,7 +262,7 @@ export default function EditProjectScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
-          <Text style={styles.statusEmoji}>🏆</Text>
+          <Feather name="award" size={40} color={theme.colors.primary} style={{ marginBottom: 12 }} />
           <Text style={styles.statusScreenTitle} maxFontSizeMultiplier={1.3}>Challenge Completed</Text>
           <Text style={styles.statusScreenDesc} maxFontSizeMultiplier={1.3}>
             This project has been completed and locked. Completed challenges cannot be edited.
@@ -286,7 +277,7 @@ export default function EditProjectScreen() {
             style={styles.backLink}
             onPress={() => router.replace(`/projects/${project.id}`)}
           >
-            <Text style={styles.backLinkText} maxFontSizeMultiplier={1.3}>← Back to Project Details</Text>
+            <Text style={styles.backLinkText} maxFontSizeMultiplier={1.3}>Back to Project Details</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -297,7 +288,7 @@ export default function EditProjectScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
-          <Text style={styles.statusEmoji}>🛑</Text>
+          <Feather name="x-circle" size={40} color={theme.colors.error} style={{ marginBottom: 12 }} />
           <Text style={styles.statusScreenTitle} maxFontSizeMultiplier={1.3}>Challenge Abandoned</Text>
           <Text style={styles.statusScreenDesc} maxFontSizeMultiplier={1.3}>
             This project was abandoned and is permanently locked. It cannot be edited.
@@ -392,8 +383,9 @@ export default function EditProjectScreen() {
               error={descriptionError}
             />
             <View style={styles.specificityTipBox}>
+              <Feather name="info" size={14} color={theme.colors.textSecondary} style={{ marginRight: 6, marginTop: 2 }} />
               <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
-                💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
+                Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
               </Text>
             </View>
           </View>
@@ -451,8 +443,9 @@ export default function EditProjectScreen() {
                   autoFocus
                 />
                 <View style={styles.specificityTipBox}>
+                  <Feather name="info" size={14} color={theme.colors.textSecondary} style={{ marginRight: 6, marginTop: 2 }} />
                   <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
-                    💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
+                    Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
                   </Text>
                 </View>
               </View>
@@ -498,8 +491,9 @@ export default function EditProjectScreen() {
             {/* Permanent Abandonment Warning Note when abandoned is selected */}
             {status === 'abandoned' ? (
               <View style={styles.abandonWarningBox}>
+                <Feather name="alert-triangle" size={16} color={theme.colors.error} style={{ marginTop: 2 }} />
                 <Text style={styles.abandonWarningText} maxFontSizeMultiplier={1.3}>
-                  ⚠️ Warning: Abandoning a project is permanent. Once abandoned, this challenge is locked and cannot be reopened, resumed, or reused.
+                  Warning: Abandoning a project is permanent. Once abandoned, this challenge is locked and cannot be reopened, resumed, or reused.
                 </Text>
               </View>
             ) : null}
@@ -509,13 +503,28 @@ export default function EditProjectScreen() {
           <View style={styles.actionContainer}>
             <Button
               title="Save Changes"
-              onPress={handleSave}
+              onPress={() => handleSave(false)}
               isLoading={isSaving}
               variant="primary"
             />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Abandon Project Themed Confirmation Modal */}
+      <ConfirmModal
+        visible={isAbandonModalVisible}
+        title="Abandon Project Permanently?"
+        description="Once you abandon this project, you cannot reopen or reuse it. Are you sure?"
+        confirmText="Abandon Project"
+        confirmVariant="destructive"
+        isLoading={isSaving}
+        onCancel={() => setIsAbandonModalVisible(false)}
+        onConfirm={async () => {
+          setIsAbandonModalVisible(false);
+          await handleSave(true);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -705,6 +714,8 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.md,
   },
   specificityTipBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     backgroundColor: theme.colors.surfaceSecondary,
     borderColor: theme.colors.borderSubtle,
     borderWidth: 1,
@@ -714,11 +725,15 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing.sm,
   },
   specificityTipText: {
+    flex: 1,
     fontSize: theme.fontSize.xs,
     color: theme.colors.textSecondary,
     lineHeight: 17,
   },
   abandonWarningBox: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'flex-start',
     backgroundColor: '#FEF2F2',
     borderColor: '#F87171',
     borderWidth: 1,
@@ -727,6 +742,7 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.sm,
   },
   abandonWarningText: {
+    flex: 1,
     fontSize: theme.fontSize.xs,
     fontWeight: theme.fontWeight.semiBold,
     color: '#991B1B',

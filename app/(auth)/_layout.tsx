@@ -1,18 +1,32 @@
+/**
+ * app/(auth)/_layout.tsx
+ * Auth stack layout with dynamic theme integration (Light, Pure-Black Dark, System).
+ */
+
+import React from 'react';
 import { Stack } from 'expo-router';
+import { useTheme } from '../../src/context/ThemeContext';
 
 export default function AuthLayout() {
+  const { colors, typography } = useTheme();
+
   return (
     <Stack
       screenOptions={{
         headerShown: true,
         headerStyle: {
-          backgroundColor: '#ffffff',
+          backgroundColor: colors.bg,
         },
-        headerTintColor: '#0f172a',
+        headerTintColor: colors.textPrimary,
         headerTitleStyle: {
-          fontWeight: '600',
+          fontFamily: typography.fontFamilies.semiBold,
+          fontSize: 18,
+          color: colors.textPrimary,
         },
         headerShadowVisible: false,
+        contentStyle: {
+          backgroundColor: colors.bg,
+        },
       }}
     >
       <Stack.Screen

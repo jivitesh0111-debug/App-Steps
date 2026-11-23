@@ -1,19 +1,33 @@
-import React, { useState, useCallback } from 'react';
+/**
+ * app/index.tsx
+ * Production Home (Sprint Overview) Screen for App Steps:
+ * - Adheres to App Steps Design Rules (Sections 1, 4, 5, 6, 8, 11, 12, 14, 15):
+ *   - ~90% neutral canvas (#F5F5F0 Light / #000000 Pure-Black Dark) and ~10% purposeful color accents.
+ *   - Grounded header surface with subtle atmospheric border accent.
+ *   - Purposeful distribution of all 4 accent colors:
+ *     - Acid Lime (#C6F36B): Primary sprint progress bar, Active badge, primary CTA button.
+ *     - Code Blue (#82B8FF): Soft category pills, "See all" interactive links.
+ *     - Coral (#FF805D): Urgency / days-remaining countdown pills, Stride AI quick-action tile.
+ *     - Lilac (#C5A5FF): 42x42dp squircle on groups, X/10 members pill, streak callouts.
+ *   - Zero emojis anywhere. PRD data fidelity only.
+ */
+
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
-  TouchableOpacity,
-  RefreshControl,
-  Alert,
+  Animated,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter, useFocusEffect } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
 import { useAuth } from '../src/features/auth';
 import { listUserProjects, parseProjectDescription } from '../src/features/projects';
 import { supabase } from '../src/lib/supabase';
-import { getRandomQuote, getAdaptiveQuote, Quote } from '../src/lib/quotes';
 import {
   getProjectTodayDate,
   getChallengeDayInfo,
@@ -28,9 +42,16 @@ import {
   OFFLINE_ERROR_MESSAGE,
 } from '../src/lib/rpc-errors';
 import { getCachedData, setCachedData, isNetworkError } from '../src/lib/offlineCache';
-import { Button } from '../src/components/ui';
-import { StrideAiSidePill, OfflineBanner, SkeletonCard } from '../src/components';
-import { theme } from '../src/theme';
+import { useTheme } from '../src/context/ThemeContext';
+import { AppButton, AppCard, ThemedRefreshControl, ConfirmModal } from '../src/components/ui';
+import { getAdaptiveQuote, Quote } from '../src/lib/quotes';
+import {
+  OfflineBanner,
+  SkeletonCard,
+  BottomNav,
+  StrideAiSidePill,
+  StrideAiSidePillRef,
+} from '../src/components';
 import { Project, DailyLog, GroupListItem } from '../src/types';
 import { listMyGroups } from '../src/services/groups.service';
 
@@ -45,6 +66,8 @@ export interface ProjectWithStats extends Project {
   currentStreak: number;
   bestStreak: number;
 }
+
+const QUOTE_ACCENT_COLORS = ['#C6F36B', '#FF805D', '#82B8FF', '#C5A5FF'] as const;
 
 async function fetchDashboardProjects(): Promise<{
   projects: ProjectWithStats[];
@@ -112,25 +135,192 @@ async function fetchDashboardProjects(): Promise<{
   }
 }
 
+function getTimeOfDayGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning,';
+  if (hour < 18) return 'Good afternoon,';
+  return 'Good evening,';
+}
+
+interface SquircleTileProps {
+  label: string;
+  icon: keyof typeof Feather.glyphMap;
+  iconColor: string;
+  bgColor: string;
+  subLabel?: string;
+  onPress: () => void;
+  reduceMotion: boolean;
+  labelFontFamily?: string;
+  labelColor: string;
+  subLabelColor?: string;
+}
+
+function SquircleTile({
+  label,
+  icon,
+  iconColor,
+  bgColor,
+  subLabel,
+  onPress,
+  reduceMotion,
+  labelFontFamily,
+  labelColor,
+  subLabelColor,
+}: SquircleTileProps) {
+  const [scaleAnim] = useState(() => new Animated.Value(1));
+
+  const handlePressIn = () => {
+    if (!reduceMotion) {
+      Animated.timing(scaleAnim, {
+        toValue: 0.97,
+        duration: 110,
+        useNativeDriver: true,
+      }).start();
+    }
+  };
+
+  const handlePressOut = () => {
+    if (!reduceMotion) {
+      Animated.timing(scaleAnim, {
+        toValue: 1,
+        duration: 110,
+        useNativeDriver: true,
+      }).start();
+    }
+  };
+
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={styles.actionTilePressable}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+    >
+      <Animated.View
+        style={[
+          styles.actionTileSquircle,
+          {
+            backgroundColor: bgColor,
+            transform: [{ scale: scaleAnim }],
+          },
+        ]}
+      >
+        <Feather name={icon} size={22} color={iconColor} />
+      </Animated.View>
+      <Text
+        style={[
+          styles.actionTileLabel,
+          {
+            color: labelColor,
+            fontFamily: labelFontFamily,
+          },
+        ]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+      {subLabel ? (
+        <Text
+          style={[
+            styles.actionTileSubLabel,
+            {
+              color: subLabelColor,
+            },
+          ]}
+          numberOfLines={1}
+        >
+          {subLabel}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
 export default function DashboardScreen() {
   const router = useRouter();
-  const { user, profile, signOut } = useAuth();
+  const { user, profile } = useAuth();
+  const { colors, typography, isDark, reduceMotion } = useTheme();
+  const strideAiRef = useRef<StrideAiSidePillRef>(null);
 
   const [projectsWithStats, setProjectsWithStats] = useState<ProjectWithStats[]>([]);
   const [groups, setGroups] = useState<GroupListItem[]>([]);
-  const [dailyQuote, setDailyQuote] = useState<Quote>(() => getRandomQuote());
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(false);
+  const [offlineAlertVisible, setOfflineAlertVisible] = useState(false);
+
+  // Section 7 Screen entrance animation (320ms fade + 10dp upward slide)
+  const [fadeAnim] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
+  const [slideAnim] = useState(() => new Animated.Value(reduceMotion ? 0 : 10));
+
+  // Smooth animated progress bar for primary active sprint (500ms)
+  const [progressAnim] = useState(() => new Animated.Value(0));
+
+  // Dynamic 4-Accent Motivational Quote State & Smooth Fade Transition
+  const [quoteIndex, setQuoteIndex] = useState(0);
+  const [customQuote, setCustomQuote] = useState<Quote | null>(null);
+  const [quoteFadeAnim] = useState(() => new Animated.Value(1));
+  const isQuoteFadingRef = useRef(false);
+
+  const currentQuote = useMemo(() => {
+    if (customQuote) return customQuote;
+    return getAdaptiveQuote(projectsWithStats);
+  }, [customQuote, projectsWithStats]);
+
+  const cycleQuote = useCallback(() => {
+    if (isQuoteFadingRef.current) return;
+    if (reduceMotion) {
+      setQuoteIndex((prev) => (prev + 1) % QUOTE_ACCENT_COLORS.length);
+      setCustomQuote(getAdaptiveQuote(projectsWithStats, currentQuote.text));
+      return;
+    }
+
+    isQuoteFadingRef.current = true;
+    Animated.timing(quoteFadeAnim, {
+      toValue: 0.1,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => {
+      setQuoteIndex((prev) => (prev + 1) % QUOTE_ACCENT_COLORS.length);
+      setCustomQuote(getAdaptiveQuote(projectsWithStats, currentQuote.text));
+      Animated.timing(quoteFadeAnim, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }).start(() => {
+        isQuoteFadingRef.current = false;
+      });
+    });
+  }, [projectsWithStats, currentQuote.text, reduceMotion, quoteFadeAnim]);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      fadeAnim.setValue(1);
+      slideAnim.setValue(0);
+      return;
+    }
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 320,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 320,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [reduceMotion, fadeAnim, slideAnim]);
 
   const guardOfflineWrite = useCallback(
     (action: () => void) => {
       if (isOffline) {
-        Alert.alert(
-          "You're offline",
-          "Connect to the internet to log progress or manage groups."
-        );
+        setOfflineAlertVisible(true);
         return;
       }
       action();
@@ -144,7 +334,6 @@ export default function DashboardScreen() {
       const cacheKey = `dashboard_${user?.id || 'anonymous'}`;
 
       async function load() {
-        // 1. Immediately hydrate from offline cache if available
         const cached = await getCachedData<{
           projects: ProjectWithStats[];
           groups: GroupListItem[];
@@ -154,11 +343,9 @@ export default function DashboardScreen() {
         if (cached && isSubscribed) {
           setProjectsWithStats(cached.data.projects || []);
           setGroups(cached.data.groups || []);
-          setDailyQuote((prev) => getAdaptiveQuote(cached.data.projects || [], prev?.text));
           setIsLoading(false);
         }
 
-        // 2. Fetch fresh live data from Supabase in background
         try {
           const [{ projects, error }, { groups: userGroups, error: grpError }] =
             await Promise.all([fetchDashboardProjects(), listMyGroups()]);
@@ -187,7 +374,6 @@ export default function DashboardScreen() {
             }
             setProjectsWithStats(projects);
             setGroups(userGroups);
-            setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
 
             const loggedTodayMap: Record<string, boolean> = {};
             projects.forEach((p) => {
@@ -229,6 +415,7 @@ export default function DashboardScreen() {
 
   const onRefresh = async () => {
     setIsRefreshing(true);
+    cycleQuote();
     const cacheKey = `dashboard_${user?.id || 'anonymous'}`;
     try {
       const [{ projects, error }, { groups: userGroups, error: grpError }] = await Promise.all([
@@ -253,7 +440,6 @@ export default function DashboardScreen() {
         }
         setProjectsWithStats(projects);
         setGroups(userGroups);
-        setDailyQuote((prev) => getAdaptiveQuote(projects, prev?.text));
 
         const loggedTodayMap: Record<string, boolean> = {};
         projects.forEach((p) => {
@@ -279,685 +465,688 @@ export default function DashboardScreen() {
 
   const displayName =
     profile?.display_name || user?.user_metadata?.display_name || 'Builder';
-  const profileTimezone = profile?.timezone_name || 'UTC';
 
   const activeProjects = projectsWithStats.filter((p) => p.status === 'active');
-  const completedProjects = projectsWithStats.filter((p) => p.status === 'completed');
-  const otherProjects = projectsWithStats.filter(
-    (p) => p.status === 'paused' || p.status === 'abandoned'
-  );
+  const primaryProject = activeProjects[0] || null;
+  const otherActiveProjects = activeProjects.slice(1);
 
-  if (isLoading && projectsWithStats.length === 0 && groups.length === 0) {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
-          <View style={styles.headerRow}>
-            <View style={styles.greetingGroup}>
-              <Text style={styles.greetingText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                Welcome back,
-              </Text>
-              <Text style={styles.displayName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                {displayName}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              Active Challenges
-            </Text>
-          </View>
-          <SkeletonCard count={2} />
-        </ScrollView>
-      </SafeAreaView>
-    );
-  }
+  // Animate primary project progress bar
+  useEffect(() => {
+    const targetPct = primaryProject?.progressPct || 0;
+    if (reduceMotion) {
+      progressAnim.setValue(targetPct);
+    } else {
+      Animated.timing(progressAnim, {
+        toValue: targetPct,
+        duration: 500,
+        useNativeDriver: false,
+      }).start();
+    }
+  }, [primaryProject?.progressPct, reduceMotion, progressAnim]);
 
-  if (projectsWithStats.length === 0 && groups.length === 0 && errorMessage) {
-    const isOfflineErr = isOffline || isOfflineOrNetworkError(errorMessage) || isNetworkError(errorMessage);
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.centerContainer}>
-          <OfflineBanner
-            isOffline={isOfflineErr}
-            hasCachedData={false}
-            onRetry={onRefresh}
-            isRetrying={isRefreshing}
-            style={{ width: '100%', marginBottom: theme.spacing.lg }}
-          />
-          <Text style={styles.offlineEmoji}>{isOfflineErr ? '📡' : '⚠️'}</Text>
-          <Text style={styles.offlineTitle} maxFontSizeMultiplier={1.3}>
-            {isOfflineErr ? 'Connection Issue' : 'Unable to Load Challenges'}
-          </Text>
-          <Text style={styles.offlineText} maxFontSizeMultiplier={1.3}>
-            {isOfflineErr ? OFFLINE_ERROR_MESSAGE : errorMessage}
-          </Text>
-          <Button
-            title="Retry"
-            onPress={onRefresh}
-            style={styles.retryBtnLarge}
-          />
-        </View>
-      </SafeAreaView>
-    );
-  }
+  const progressWidth = progressAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+
+  const daysLeft = primaryProject
+    ? primaryProject.dayInfo.isCompleted
+      ? 0
+      : primaryProject.dayInfo.isUpcoming
+      ? primaryProject.duration_days
+      : Math.max(0, primaryProject.duration_days - primaryProject.dayInfo.dayNumber)
+    : 0;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={onRefresh}
-            colors={[theme.colors.primary]}
-          />
-        }
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+
+      {/* Pinned Offline Status Banner */}
+      <OfflineBanner
+        isOffline={isOffline}
+        hasCachedData={projectsWithStats.length > 0 || groups.length > 0}
+        onRetry={onRefresh}
+        isRetrying={isRefreshing}
+      />
+
+      <Animated.View
+        style={[
+          styles.mainContentWrapper,
+          {
+            opacity: fadeAnim,
+            transform: [{ translateY: slideAnim }],
+          },
+        ]}
       >
-        {/* Top App Header */}
-        <View style={styles.headerRow}>
-          <View style={styles.greetingGroup}>
-            <Text style={styles.greetingText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              Welcome back,
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <ThemedRefreshControl
+              refreshing={isRefreshing}
+              onRefresh={onRefresh}
+            />
+          }
+        >
+          {/* 1. Grounded Greeting rendered directly on canvas */}
+          <View style={styles.greetingContainer}>
+            <Text
+              style={[
+                styles.greetingTimeText,
+                {
+                  color: colors.textSecondary,
+                  fontFamily: typography.fontFamilies.medium,
+                },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              {getTimeOfDayGreeting()}{' '}
             </Text>
-            <Text style={styles.displayName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[
+                styles.greetingDisplayName,
+                {
+                  color: colors.textPrimary,
+                  fontFamily: typography.fontFamilies.bold,
+                },
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
               {displayName}
             </Text>
           </View>
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              style={styles.accountHeaderBtn}
-              onPress={() => router.push('/account')}
+
+          {/* Dynamic 4-Accent Motivational Quote Box (Smooth Fade Transition) */}
+          <Animated.View style={{ opacity: quoteFadeAnim }}>
+            <Pressable
+              onPress={cycleQuote}
+              style={[
+                styles.quoteCard,
+                { backgroundColor: QUOTE_ACCENT_COLORS[quoteIndex] },
+              ]}
               accessibilityRole="button"
-              accessibilityLabel="Manage Account"
+              accessibilityLabel={`Motivational quote: "${currentQuote.text}" by ${currentQuote.author}. Tap to view next quote.`}
+              accessibilityHint="Tap to cycle to the next motivational quote and accent color"
             >
-              <Text style={styles.accountHeaderText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                Account
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.signOutHeaderBtn}
-              onPress={signOut}
-              accessibilityRole="button"
-              accessibilityLabel="Sign Out"
-            >
-              <Text style={styles.signOutHeaderText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                Sign Out
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Timezone / Status Pill */}
-        <View style={styles.subHeaderRow}>
-          <View style={styles.tzBadge}>
-            <Text style={styles.tzBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              Timezone: {profileTimezone}
-            </Text>
-          </View>
-        </View>
-
-        {/* Offline Status Banner */}
-        <OfflineBanner
-          isOffline={isOffline}
-          hasCachedData={projectsWithStats.length > 0 || groups.length > 0}
-          onRetry={onRefresh}
-          isRetrying={isRefreshing}
-        />
-
-        {/* Fresh Motivational Quote Card */}
-        <View style={styles.quoteCard}>
-          <View style={styles.quoteTopRow}>
-            <Text style={styles.quoteBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              {dailyQuote.category === 'universal'
-                ? 'DAILY INSPIRATION'
-                : `${dailyQuote.category.replace('_', ' ').toUpperCase()} INSPIRATION`}
-            </Text>
-          </View>
-          <Text style={styles.quoteText} maxFontSizeMultiplier={1.3}>
-            &ldquo;{dailyQuote.text}&rdquo;
-          </Text>
-          <Text style={styles.quoteAuthor} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-            — {dailyQuote.author}
-          </Text>
-        </View>
-
-        {/* Error Banner */}
-        {errorMessage && !isOffline ? (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>
-              {errorMessage}
-            </Text>
-            <TouchableOpacity onPress={onRefresh} style={styles.retryLink}>
-              <Text style={styles.retryLinkText} maxFontSizeMultiplier={1.3}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        ) : null}
-
-        {/* Create Project Action Row */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-            Active Challenges
-          </Text>
-          <TouchableOpacity
-            style={styles.createProjectBtn}
-            onPress={() => guardOfflineWrite(() => router.push('/projects/new'))}
-            accessibilityRole="button"
-            accessibilityLabel="Create New Project"
-          >
-            <Text style={styles.createProjectBtnText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              + New Project
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Active Projects List */}
-        {isLoading && activeProjects.length === 0 ? (
-          <SkeletonCard count={2} />
-        ) : activeProjects.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              No active challenges yet
-            </Text>
-            <Text style={styles.emptyDesc} maxFontSizeMultiplier={1.3}>
-              Pick a 15-day or 30-day challenge, log a step every day, and build consistent momentum.
-            </Text>
-            <Button
-              title="Create Your First Project"
-              variant="primary"
-              onPress={() => guardOfflineWrite(() => router.push('/projects/new'))}
-              style={styles.emptyActionBtn}
-            />
-          </View>
-        ) : (
-          activeProjects.map((project) => (
-            <View key={project.id} style={styles.projectCard}>
-              <TouchableOpacity
-                onPress={() => router.push(`/projects/${project.id}`)}
-                activeOpacity={0.8}
+              <Text
+                style={[
+                  styles.quoteText,
+                  {
+                    fontFamily: typography.fontFamilies.semiBold,
+                  },
+                ]}
               >
-                {/* Meta Row: Category, Current Streak, Best Streak */}
-                <View style={styles.cardMetaRow}>
-                  <View style={styles.metaLeftGroup}>
-                    <View style={styles.categoryBadge}>
-                      <Text style={styles.categoryText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        {project.displayCategory.toUpperCase()}
-                      </Text>
-                    </View>
-                    {project.currentStreak >= 2 ? (
-                      <View style={styles.streakBadge}>
-                        <Text style={styles.streakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          🔥 {project.currentStreak}d streak
-                        </Text>
-                      </View>
-                    ) : null}
-                    {project.bestStreak >= 2 ? (
-                      <View style={styles.bestStreakBadge}>
-                        <Text style={styles.bestStreakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          🏆 {project.bestStreak}d best
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text style={styles.durationBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                    {project.duration_days}-Day Sprint
-                  </Text>
-                </View>
-
-                {/* Project Title & Description */}
-                <Text style={styles.cardTitle} numberOfLines={2} maxFontSizeMultiplier={1.3}>
-                  {project.name}
-                </Text>
-                {project.cleanDescription ? (
-                  <Text style={styles.cardDesc} numberOfLines={2} maxFontSizeMultiplier={1.3}>
-                    {project.cleanDescription}
-                  </Text>
-                ) : null}
-
-                {/* "X of N days logged" + Progress Bar */}
-                <View style={styles.progressRow}>
-                  <Text style={styles.progressDaysText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                    {project.daysLogged} of {project.duration_days} days logged
-                  </Text>
-                  <Text style={styles.progressPctText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                    {project.progressPct}%
-                  </Text>
-                </View>
-
-                <View style={styles.progressBarTrack}>
-                  <View
-                    style={[
-                      styles.progressBarFill,
-                      { width: `${project.progressPct}%` },
-                    ]}
-                  />
-                </View>
-
-                <View style={styles.cardFooterInfo}>
-                  <Text style={styles.challengeDayText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                    {project.dayInfo.isUpcoming
-                      ? `Starts ${formatDisplayDate(project.start_date)}`
-                      : project.dayInfo.isCompleted
-                      ? 'Challenge window ended'
-                      : `Day ${project.dayInfo.dayNumber} of ${project.duration_days}`}
-                  </Text>
-                </View>
-
-                {/* Latest Next Step */}
-                {project.latestNextStep ? (
-                  <View style={styles.nextStepBox}>
-                    <Text style={styles.nextStepLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      Latest Next Step:
-                    </Text>
-                    <Text style={styles.nextStepValue} numberOfLines={2} maxFontSizeMultiplier={1.3}>
-                      &ldquo;{project.latestNextStep}&rdquo;
-                    </Text>
-                  </View>
-                ) : null}
-              </TouchableOpacity>
-
-              {/* Quick Log Action or Challenge Window Status */}
-              <View style={styles.cardActionsRow}>
-                {project.dayInfo.isUpcoming ? (
-                  <View style={styles.cardWindowNotice}>
-                    <Text style={styles.cardWindowNoticeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      Starts on {formatDisplayDate(project.start_date)}
-                    </Text>
-                  </View>
-                ) : project.dayInfo.isCompleted ? (
-                  <View style={styles.cardWindowNoticeEnded}>
-                    <Text style={styles.cardWindowNoticeEndedText} numberOfLines={2} maxFontSizeMultiplier={1.3}>
-                      Challenge ended. Finish your project to see your summary.
-                    </Text>
-                    <Button
-                      title="Finish Project"
-                      variant="primary"
-                      onPress={() => guardOfflineWrite(() => router.push(`/projects/${project.id}`))}
-                      style={styles.cardActionBtn}
-                    />
-                  </View>
-                ) : project.isLoggedToday ? (
-                  <View style={styles.loggedTodayContainer}>
-                    <Text style={styles.loggedTodayBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      ✓ Logged today
-                    </Text>
-                    <Button
-                      title="Update Today's Progress"
-                      variant="outline"
-                      onPress={() => guardOfflineWrite(() => router.push(`/projects/${project.id}/log`))}
-                      style={styles.cardActionBtn}
-                    />
-                  </View>
-                ) : (
-                  <Button
-                    title="Log Today's Progress"
-                    variant="primary"
-                    onPress={() => guardOfflineWrite(() => router.push(`/projects/${project.id}/log`))}
-                    style={styles.cardActionBtnFull}
-                  />
-                )}
-              </View>
-            </View>
-          ))
-        )}
-
-        {/* Challenge Groups Section */}
-        <View style={styles.groupsSection}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              Challenge Groups
-            </Text>
-            <View style={styles.sectionHeaderActions}>
-              <TouchableOpacity
-                style={styles.groupActionBtnOutline}
-                onPress={() => guardOfflineWrite(() => router.push('/groups/join'))}
-                accessibilityRole="button"
-                accessibilityLabel="Join Group with Code"
-              >
-                <Text style={styles.groupActionBtnOutlineText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                  Join with Code
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.groupActionBtnFilled}
-                onPress={() => guardOfflineWrite(() => router.push('/groups/create'))}
-                accessibilityRole="button"
-                accessibilityLabel="Create Challenge Group"
-              >
-                <Text style={styles.groupActionBtnFilledText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                  + Create Group
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {isLoading && groups.length === 0 ? (
-            <SkeletonCard count={1} />
-          ) : groups.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                No challenge groups yet
+                &ldquo;{currentQuote.text}&rdquo;
               </Text>
-              <Text style={styles.emptyDesc} maxFontSizeMultiplier={1.3}>
-                Team up with peers for a 15-day or 30-day challenge sprint. Stay consistent together and compare milestones on the shared leaderboard.
+              <Text
+                style={[
+                  styles.quoteAuthor,
+                  {
+                    fontFamily: typography.fontFamilies.medium,
+                  },
+                ]}
+              >
+                — {currentQuote.author}
               </Text>
-              <View style={styles.groupEmptyActions}>
-                <Button
-                  title="+ Create Group"
-                  variant="primary"
-                  onPress={() => guardOfflineWrite(() => router.push('/groups/create'))}
-                  style={styles.emptyActionBtn}
-                />
-                <Button
-                  title="Join with Code"
-                  variant="outline"
-                  onPress={() => guardOfflineWrite(() => router.push('/groups/join'))}
-                  style={styles.emptyActionBtn}
-                />
-              </View>
+            </Pressable>
+          </Animated.View>
+
+          {/* Error Banner (Non-offline live error) */}
+          {errorMessage && !isOffline ? (
+            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <Feather name="alert-circle" size={16} color={colors.coral} />
+              <Text style={[typography.bodyS, { color: colors.coral, flex: 1 }]}>
+                {errorMessage}
+              </Text>
+              <Pressable onPress={onRefresh} hitSlop={8}>
+                <Text style={[typography.button, { color: colors.coral, fontSize: 13 }]}>Retry</Text>
+              </Pressable>
             </View>
+          ) : null}
+
+          {/* Cold Fetch Loading State */}
+          {isLoading && projectsWithStats.length === 0 && groups.length === 0 ? (
+            <SkeletonCard count={2} />
           ) : (
-            groups.map((grp) => {
-              const statusStyle =
-                grp.status === 'upcoming'
-                  ? styles.statusBadgeUpcoming
-                  : grp.status === 'active'
-                  ? styles.statusBadgeActive
-                  : grp.status === 'completed'
-                  ? styles.statusBadgeCompleted
-                  : styles.statusBadgeClosed;
-
-              const statusTextStyle =
-                grp.status === 'upcoming'
-                  ? styles.statusBadgeUpcomingText
-                  : grp.status === 'active'
-                  ? styles.statusBadgeActiveText
-                  : grp.status === 'completed'
-                  ? styles.statusBadgeCompletedText
-                  : styles.statusBadgeClosedText;
-
-              return (
-                <TouchableOpacity
-                  key={grp.group_id}
-                  style={styles.groupCard}
-                  onPress={() => router.push(`/groups/${grp.group_id}`)}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Challenge Group: ${grp.name}`}
-                >
-                  <View style={styles.cardMetaRow}>
-                    <View style={styles.metaLeftGroup}>
-                      <View style={statusStyle}>
-                        <Text style={statusTextStyle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          {grp.status.toUpperCase()}
-                        </Text>
-                      </View>
-                      {grp.my_role === 'owner' ? (
-                        <View style={styles.ownerBadgePill}>
-                          <Text style={styles.ownerBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                            👑 Owner
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={styles.memberBadgePill}>
-                          <Text style={styles.memberBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                            Member
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text style={styles.durationBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      {grp.duration_days}-Day Sprint
-                    </Text>
-                  </View>
-
-                  <Text style={styles.cardTitle} numberOfLines={2} maxFontSizeMultiplier={1.3}>
-                    {grp.name}
-                  </Text>
-
-                  <View style={styles.groupDatesRow}>
-                    <Text style={styles.groupDatesText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      📅 {formatDisplayDate(grp.start_date)} – {formatDisplayDate(grp.end_date)}
-                    </Text>
-                    <Text style={styles.groupMembersText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      👥 {grp.member_count} / 10 members
-                    </Text>
-                  </View>
-
-                  <View style={styles.groupStatsRow}>
-                    <Text style={styles.groupStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      Status: <Text style={styles.groupStatHighlight}>{grp.final_rank != null ? `Rank #${grp.final_rank}` : (grp.status === 'upcoming' ? 'Upcoming Sprint' : 'Active Challenge')}</Text>
-                    </Text>
-                    <Text style={styles.groupStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      Progress: <Text style={styles.groupStatHighlight}>{grp.final_days_logged != null ? `${grp.final_days_logged} / ${grp.duration_days} days` : `${grp.member_count} members`}</Text>
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })
-          )}
-        </View>
-
-        {/* Dedicated Completed Challenges Section */}
-        {completedProjects.length > 0 ? (
-          <View style={styles.completedSection}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                Completed ({completedProjects.length})
-              </Text>
-            </View>
-            {completedProjects.map((project) => (
-              <View key={project.id} style={styles.completedProjectCard}>
-                <TouchableOpacity
-                  onPress={() => router.push(`/projects/${project.id}/summary`)}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.cardMetaRow}>
-                    <View style={styles.metaLeftGroup}>
-                      <View style={styles.completedBadgePill}>
-                        <Text style={styles.completedBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          🏆 COMPLETED
-                        </Text>
-                      </View>
-                      <View style={styles.categoryBadge}>
-                        <Text style={styles.categoryText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          {project.displayCategory.toUpperCase()}
-                        </Text>
-                      </View>
-                    </View>
-                    <Text style={styles.durationBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      {project.duration_days}-Day Sprint
-                    </Text>
-                  </View>
-
-                  <Text style={styles.cardTitle} numberOfLines={2} maxFontSizeMultiplier={1.3}>
-                    {project.name}
-                  </Text>
-                  {project.cleanDescription ? (
-                    <Text style={styles.cardDesc} numberOfLines={2} maxFontSizeMultiplier={1.3}>
-                      {project.cleanDescription}
-                    </Text>
-                  ) : null}
-
-                  {/* All 3 Streak Metrics */}
-                  <View style={styles.completedStatsRow}>
-                    <View style={styles.completedStatItem}>
-                      <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        TOTAL DAYS
-                      </Text>
-                      <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        {project.daysLogged} of {project.duration_days}
+            <>
+              {/* 2. Primary Active Sprint Card (Balancing Acid Lime, Code Blue, Coral & Lilac) */}
+              {primaryProject ? (
+                <AppCard style={styles.primarySprintCard}>
+                  {/* Top Row: Understated Neutral Category Pill + Acid Lime Active Badge */}
+                  <View style={styles.cardTopRow}>
+                    <View
+                      style={[
+                        styles.categoryPill,
+                        {
+                          backgroundColor: colors.surfaceTint,
+                          borderColor: colors.border,
+                          borderWidth: 1,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.categoryPillText, { color: colors.textSecondary }]}>
+                        {primaryProject.displayCategory.toUpperCase()} · {primaryProject.duration_days}-DAY
                       </Text>
                     </View>
-                    {project.currentStreak >= 2 ? (
-                      <View style={styles.completedStatItem}>
-                        <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          CURRENT STREAK
-                        </Text>
-                        <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          🔥 {project.currentStreak}d
-                        </Text>
-                      </View>
-                    ) : null}
-                    {project.bestStreak >= 2 ? (
-                      <View style={styles.completedStatItem}>
-                        <Text style={styles.completedStatLabel} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          BEST STREAK
-                        </Text>
-                        <Text style={styles.completedStatValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          🏆 {project.bestStreak}d
-                        </Text>
-                      </View>
-                    ) : null}
+                    <View style={styles.activePillBadge}>
+                      <Text
+                        style={[
+                          styles.activePillText,
+                          { fontFamily: typography.fontFamilies.semiBold },
+                        ]}
+                      >
+                        Active
+                      </Text>
+                    </View>
                   </View>
-                </TouchableOpacity>
 
-                <View style={styles.completedActionsRow}>
-                  <Button
-                    title="View Summary"
-                    variant="outline"
-                    onPress={() => router.push(`/projects/${project.id}/summary`)}
-                    style={styles.cardActionBtnFull}
-                  />
-                </View>
-              </View>
-            ))}
-          </View>
-        ) : null}
+                  {/* Project Title */}
+                  <Pressable
+                    style={styles.cardTitlePressable}
+                    onPress={() => router.push(`/projects/${primaryProject.id}`)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Project: ${primaryProject.name}`}
+                  >
+                    <Text
+                      style={[
+                        styles.primaryProjectTitle,
+                        {
+                          color: colors.textPrimary,
+                          fontFamily: typography.fontFamilies.bold,
+                        },
+                      ]}
+                      numberOfLines={2}
+                      maxFontSizeMultiplier={1.2}
+                    >
+                      {primaryProject.name}
+                    </Text>
+                  </Pressable>
 
-        {/* Other Projects Section (Paused, Abandoned) */}
-        {otherProjects.length > 0 ? (
-          <View style={styles.otherProjectsSection}>
-            <Text style={styles.subHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              Other Projects ({otherProjects.length})
-            </Text>
-            {otherProjects.map((project) => (
-              <TouchableOpacity
-                key={project.id}
-                style={styles.otherProjectCard}
-                onPress={() => router.push(`/projects/${project.id}`)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.otherHeaderRow}>
-                  <Text style={styles.otherProjectTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                    {project.name}
-                  </Text>
+                  {/* Middle Row: 8dp Progress Track + Bold XX% */}
+                  <View style={styles.progressRow}>
+                    <View
+                      style={[
+                        styles.progressTrack,
+                        { backgroundColor: isDark ? '#262626' : '#E5E5DE' },
+                      ]}
+                    >
+                      <Animated.View
+                        style={[
+                          styles.progressFill,
+                          {
+                            width: progressWidth,
+                            backgroundColor: colors.lime,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <Text
+                      style={[
+                        styles.progressPctText,
+                        {
+                          color: colors.textPrimary,
+                          fontFamily: typography.fontFamilies.bold,
+                        },
+                      ]}
+                    >
+                      {primaryProject.progressPct}%
+                    </Text>
+                  </View>
+
+                  {/* Sub-caption Row: Days Logged + Soft Coral Urgency Pill & Soft Lilac Streak */}
+                  <View style={styles.subCaptionRow}>
+                    <Text
+                      style={[
+                        styles.subCaptionText,
+                        { color: colors.textSecondary },
+                      ]}
+                    >
+                      {primaryProject.daysLogged} of {primaryProject.duration_days} days logged
+                    </Text>
+                    <View style={styles.badgesInlineGroup}>
+                      {primaryProject.currentStreak >= 2 ? (
+                        <View style={[styles.streakBadge, { backgroundColor: colors.lilacSoft }]}>
+                          <Feather name="zap" size={11} color={isDark ? colors.lilac : '#5B21B6'} />
+                          <Text style={[styles.streakText, { color: isDark ? colors.lilac : '#5B21B6' }]}>
+                            {primaryProject.currentStreak}d streak
+                          </Text>
+                        </View>
+                      ) : null}
+                      <View style={[styles.coralUrgencyPill, { backgroundColor: colors.coralSoft }]}>
+                        <Feather name="clock" size={11} color={isDark ? colors.coral : '#C2410C'} />
+                        <Text style={[styles.coralUrgencyText, { color: isDark ? colors.coral : '#C2410C' }]}>
+                          {primaryProject.dayInfo.isCompleted ? 'Ended' : `${daysLeft} days left`}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* Action Button: Compact 48dp Acid Lime Primary Button */}
+                  <View style={styles.ctaRow}>
+                    {primaryProject.dayInfo.isUpcoming ? (
+                      <View style={[styles.windowNoticeBox, { backgroundColor: colors.surfaceTint }]}>
+                        <Text style={[typography.bodyS, { color: colors.textSecondary }]}>
+                          Challenge starts on {formatDisplayDate(primaryProject.start_date)}
+                        </Text>
+                      </View>
+                    ) : primaryProject.dayInfo.isCompleted ? (
+                      <AppButton
+                        title="Finish Project"
+                        variant="primary"
+                        onPress={() => guardOfflineWrite(() => router.push(`/projects/${primaryProject.id}`))}
+                        style={styles.actionBtn}
+                      />
+                    ) : primaryProject.isLoggedToday ? (
+                      <AppButton
+                        title="Update Today's Progress"
+                        variant="secondary"
+                        leftIcon={<Feather name="check" size={16} color={colors.textPrimary} style={{ marginRight: 6 }} />}
+                        onPress={() => guardOfflineWrite(() => router.push(`/projects/${primaryProject.id}/log`))}
+                        style={styles.actionBtn}
+                      />
+                    ) : (
+                      <AppButton
+                        title="Log Today's Progress"
+                        variant="primary"
+                        onPress={() => guardOfflineWrite(() => router.push(`/projects/${primaryProject.id}/log`))}
+                        style={styles.actionBtn}
+                      />
+                    )}
+                  </View>
+                </AppCard>
+              ) : (
+                /* Compact Empty Active Challenge State Card */
+                <AppCard style={styles.emptyPrimaryCard}>
                   <View
                     style={[
-                      styles.otherStatusBadge,
-                      project.status === 'paused'
-                        ? styles.pausedBadge
-                        : styles.abandonedBadge,
+                      styles.emptyIconSquircle,
+                      {
+                        backgroundColor: isDark ? '#232E14' : '#E7F8C4',
+                      },
                     ]}
                   >
-                    <Text style={styles.otherStatusText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      {project.status.toUpperCase()}
-                    </Text>
+                    <Feather name="target" size={24} color={isDark ? colors.lime : '#242424'} />
                   </View>
-                </View>
-
-                {/* Prominent Status Callout for Paused and Abandoned */}
-                {project.status === 'paused' ? (
-                  <View style={styles.otherCalloutCardPaused}>
-                    <Text style={styles.otherCalloutEmoji}>⏸️</Text>
-                    <Text style={styles.otherCalloutText} maxFontSizeMultiplier={1.3}>
-                      Project Paused — Take a breath and resume when ready
-                    </Text>
-                  </View>
-                ) : null}
-
-                {project.status === 'abandoned' ? (
-                  <View style={styles.otherCalloutCardAbandoned}>
-                    <Text style={styles.otherCalloutEmoji}>🛑</Text>
-                    <Text style={styles.otherCalloutText} maxFontSizeMultiplier={1.3}>
-                      Challenge Abandoned — Every attempt builds experience
-                    </Text>
-                  </View>
-                ) : null}
-
-                {project.cleanDescription ? (
-                  <Text style={styles.otherProjectDesc} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                    {project.cleanDescription}
+                  <Text
+                    style={[
+                      styles.emptyCardTitle,
+                      {
+                        color: colors.textPrimary,
+                        fontFamily: typography.fontFamilies.bold,
+                      },
+                    ]}
+                    maxFontSizeMultiplier={1.2}
+                  >
+                    No active challenges
                   </Text>
-                ) : null}
+                  <Text
+                    style={[
+                      styles.emptyCardSubtitle,
+                      {
+                        color: colors.textSecondary,
+                        fontFamily: typography.fontFamilies.regular,
+                      },
+                    ]}
+                    maxFontSizeMultiplier={1.2}
+                  >
+                    Start a focused 15-day or 30-day challenge project, log a small step every day, and build momentum.
+                  </Text>
+                  <AppButton
+                    title="+ Start a Challenge Project"
+                    variant="primary"
+                    onPress={() => guardOfflineWrite(() => router.push('/projects/new'))}
+                    style={styles.actionBtn}
+                  />
+                </AppCard>
+              )}
 
-                <View style={styles.otherFooterRow}>
-                  <View style={styles.otherMetaLeft}>
-                    <View style={styles.otherCategoryBadge}>
-                      <Text style={styles.otherCategoryText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                        {project.displayCategory.toUpperCase()}
+              {/* 3. 4 Quick Action Squircle Tiles */}
+              <View style={styles.quickActionsRow}>
+                {/* Tile 1: Log today */}
+                <SquircleTile
+                  label="Log today"
+                  icon="check-square"
+                  iconColor={isDark ? '#C6F36B' : '#242424'}
+                  bgColor={isDark ? '#232E14' : '#E7F8C4'}
+                  onPress={() =>
+                    guardOfflineWrite(() => {
+                      if (primaryProject) {
+                        router.push(`/projects/${primaryProject.id}/log`);
+                      } else {
+                        router.push('/projects/new');
+                      }
+                    })
+                  }
+                  reduceMotion={reduceMotion}
+                  labelFontFamily={typography.fontFamilies.semiBold}
+                  labelColor={colors.textPrimary}
+                />
+
+                {/* Tile 2: New project */}
+                <SquircleTile
+                  label="New project"
+                  icon="plus"
+                  iconColor={isDark ? '#82B8FF' : '#1E40AF'}
+                  bgColor={isDark ? '#152538' : '#E2EEFF'}
+                  onPress={() => guardOfflineWrite(() => router.push('/projects/new'))}
+                  reduceMotion={reduceMotion}
+                  labelFontFamily={typography.fontFamilies.semiBold}
+                  labelColor={colors.textPrimary}
+                />
+
+                {/* Tile 3: Groups */}
+                <SquircleTile
+                  label="Groups"
+                  icon="users"
+                  iconColor={isDark ? '#C5A5FF' : '#5B21B6'}
+                  bgColor={isDark ? '#251D36' : '#EFE7FF'}
+                  onPress={() => router.push('/groups')}
+                  reduceMotion={reduceMotion}
+                  labelFontFamily={typography.fontFamilies.semiBold}
+                  labelColor={colors.textPrimary}
+                />
+
+                {/* Tile 4: Stride AI */}
+                <SquircleTile
+                  label="Stride AI"
+                  icon="zap"
+                  iconColor={isDark ? '#FF805D' : '#9A3412'}
+                  bgColor={isDark ? '#331B14' : '#FFE7DF'}
+                  subLabel="Sample"
+                  onPress={() => strideAiRef.current?.open()}
+                  reduceMotion={reduceMotion}
+                  labelFontFamily={typography.fontFamilies.semiBold}
+                  labelColor={colors.textPrimary}
+                  subLabelColor={colors.textSecondary}
+                />
+              </View>
+
+              {/* 4. Other Active Challenges & Groups Overview */}
+              {otherActiveProjects.length > 0 && (
+                <View style={styles.sectionContainer}>
+                  <Text
+                    style={[
+                      styles.sectionHeading,
+                      {
+                        color: colors.textPrimary,
+                        fontFamily: typography.fontFamilies.bold,
+                      },
+                    ]}
+                    maxFontSizeMultiplier={1.2}
+                  >
+                    Other Active Challenges
+                  </Text>
+
+                  {otherActiveProjects.map((project) => (
+                    <AppCard
+                      key={project.id}
+                      style={styles.otherProjectCard}
+                      onPress={() => router.push(`/projects/${project.id}`)}
+                    >
+                      <View style={styles.otherCardTopRow}>
+                        <View
+                          style={[
+                            styles.categoryPillSmall,
+                            {
+                              backgroundColor: colors.surfaceTint,
+                              borderColor: colors.border,
+                              borderWidth: 1,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.categoryPillSmallText, { color: colors.textSecondary }]}>
+                            {project.displayCategory.toUpperCase()} · {project.duration_days}-DAY
+                          </Text>
+                        </View>
+                        {project.isLoggedToday ? (
+                          <View style={styles.loggedSmallBadge}>
+                            <Feather name="check" size={11} color={isDark ? colors.lime : '#2D6B10'} />
+                            <Text
+                              style={[
+                                styles.loggedSmallText,
+                                { color: isDark ? colors.lime : '#2D6B10' },
+                              ]}
+                            >
+                              Logged today
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <Text
+                        style={[
+                          styles.otherProjectTitle,
+                          {
+                            color: colors.textPrimary,
+                            fontFamily: typography.fontFamilies.bold,
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {project.name}
                       </Text>
-                    </View>
-                    {project.bestStreak >= 2 ? (
-                      <View style={styles.otherStreakBadge}>
-                        <Text style={styles.otherStreakBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          🔥 {project.bestStreak}d best
+
+                      <View style={styles.otherProgressRow}>
+                        <Text style={[styles.otherDaysText, { color: colors.textSecondary }]}>
+                          {project.daysLogged} of {project.duration_days} days
+                        </Text>
+                        <Text
+                          style={[
+                            styles.otherPctText,
+                            {
+                              color: colors.textPrimary,
+                              fontFamily: typography.fontFamilies.bold,
+                            },
+                          ]}
+                        >
+                          {project.progressPct}%
                         </Text>
                       </View>
-                    ) : null}
-                  </View>
-                  <Text style={styles.otherProgressText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                    {project.daysLogged} of {project.duration_days} days logged ({project.progressPct}%)
-                  </Text>
+
+                      <View style={[styles.progressTrackSlim, { backgroundColor: isDark ? '#262626' : '#E5E5DE' }]}>
+                        <View
+                          style={[
+                            styles.progressFill,
+                            {
+                              width: `${project.progressPct}%`,
+                              backgroundColor: colors.lime,
+                            },
+                          ]}
+                        />
+                      </View>
+                    </AppCard>
+                  ))}
                 </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        ) : null}
+              )}
 
-        {/* Account & Privacy Footer */}
-        <View style={styles.dashboardFooter}>
-          <Text style={styles.dashboardFooterEmail} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-            Signed in as {user?.email || 'Active Member'}
-          </Text>
-          <View style={styles.dashboardFooterLinksRow}>
-            <TouchableOpacity
-              onPress={() => router.push('/account')}
-              accessibilityRole="button"
-              accessibilityLabel="Manage Account"
-            >
-              <Text style={styles.dashboardFooterLink} maxFontSizeMultiplier={1.3}>
-                Manage Account
-              </Text>
-            </TouchableOpacity>
-            <Text style={styles.dashboardFooterDot}>•</Text>
-            <TouchableOpacity
-              onPress={() => router.push('/terms')}
-              accessibilityRole="button"
-              accessibilityLabel="Terms of Service"
-            >
-              <Text style={styles.dashboardFooterLink} maxFontSizeMultiplier={1.3}>
-                Terms
-              </Text>
-            </TouchableOpacity>
-            <Text style={styles.dashboardFooterDot}>•</Text>
-            <TouchableOpacity
-              onPress={() => router.push('/privacy')}
-              accessibilityRole="button"
-              accessibilityLabel="Privacy Policy"
-            >
-              <Text style={styles.dashboardFooterLink} maxFontSizeMultiplier={1.3}>
-                Privacy
-              </Text>
-            </TouchableOpacity>
-            <Text style={styles.dashboardFooterDot}>•</Text>
-            <TouchableOpacity
-              onPress={signOut}
-              accessibilityRole="button"
-              accessibilityLabel="Sign Out"
-            >
-              <Text style={styles.dashboardFooterLink} maxFontSizeMultiplier={1.3}>
-                Sign Out
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </ScrollView>
+              {/* Challenge Groups Overview with 42x42dp Lilac squircle */}
+              <View style={styles.sectionContainer}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text
+                    style={[
+                      styles.sectionHeading,
+                      {
+                        color: colors.textPrimary,
+                        fontFamily: typography.fontFamilies.bold,
+                      },
+                    ]}
+                    maxFontSizeMultiplier={1.2}
+                  >
+                    Challenge Groups
+                  </Text>
+                  <Pressable
+                    onPress={() => router.push('/groups')}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="View All Challenge Groups"
+                  >
+                    <Text
+                      style={[
+                        styles.seeAllLink,
+                        {
+                          color: isDark ? colors.blue : '#2563EB',
+                          fontFamily: typography.fontFamilies.semiBold,
+                        },
+                      ]}
+                    >
+                      See all
+                    </Text>
+                  </Pressable>
+                </View>
 
-      {/* Floating Stride AI Preview Pill */}
+                {groups.length === 0 ? (
+                  <AppCard style={styles.emptyGroupsCard}>
+                    <Text
+                      style={[
+                        styles.emptyGroupsTitle,
+                        {
+                          color: colors.textPrimary,
+                          fontFamily: typography.fontFamilies.bold,
+                        },
+                      ]}
+                      maxFontSizeMultiplier={1.2}
+                    >
+                      Sprint with peers
+                    </Text>
+                    <Text
+                      style={[
+                        typography.bodyS,
+                        styles.emptyGroupsDesc,
+                        { color: colors.textSecondary },
+                      ]}
+                      maxFontSizeMultiplier={1.2}
+                    >
+                      Join an accountability group or create one with an invite code to compare daily milestones.
+                    </Text>
+                    <View style={styles.emptyGroupsActions}>
+                      <AppButton
+                        title="+ Create Group"
+                        variant="primary"
+                        size="sm"
+                        onPress={() => guardOfflineWrite(() => router.push('/groups/create'))}
+                        style={styles.emptyGroupBtn}
+                      />
+                      <AppButton
+                        title="Join with Code"
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => guardOfflineWrite(() => router.push('/groups/join'))}
+                        style={styles.emptyGroupBtn}
+                      />
+                    </View>
+                  </AppCard>
+                ) : (
+                  groups.slice(0, 3).map((grp) => {
+                    const statusLabel =
+                      grp.status === 'active'
+                        ? 'Active'
+                        : grp.status === 'upcoming'
+                        ? 'Upcoming'
+                        : grp.status === 'completed'
+                        ? 'Completed'
+                        : 'Closed';
+
+                    return (
+                      <AppCard
+                        key={grp.group_id}
+                        style={styles.groupOverviewCard}
+                        onPress={() => router.push(`/groups/${grp.group_id}`)}
+                      >
+                        <View style={styles.groupCardContent}>
+                          {/* 42x42dp Lilac soft-tinted squircle icon */}
+                          <View
+                            style={[
+                              styles.groupIconSquircle,
+                              { backgroundColor: colors.lilacSoft },
+                            ]}
+                          >
+                            <Feather name="users" size={20} color={isDark ? colors.lilac : '#5B21B6'} />
+                          </View>
+
+                          <View style={styles.groupMainInfo}>
+                            <View style={styles.groupTagsRow}>
+                              <View
+                                style={[
+                                  styles.groupStatusPill,
+                                  {
+                                    backgroundColor: grp.status === 'active' ? colors.lime : colors.surfaceTint,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.groupStatusText,
+                                    {
+                                      color: grp.status === 'active' ? '#242424' : colors.textSecondary,
+                                      fontFamily: typography.fontFamilies.semiBold,
+                                    },
+                                  ]}
+                                >
+                                  {statusLabel}
+                                </Text>
+                              </View>
+                              {/* Member count pill in soft Lilac */}
+                              <View style={[styles.memberPill, { backgroundColor: colors.lilacSoft }]}>
+                                <Text style={[styles.memberPillText, { color: isDark ? colors.lilac : '#5B21B6' }]}>
+                                  {grp.member_count}/10 members
+                                </Text>
+                              </View>
+                            </View>
+
+                            <Text
+                              style={[
+                                styles.groupNameText,
+                                {
+                                  color: colors.textPrimary,
+                                  fontFamily: typography.fontFamilies.bold,
+                                },
+                              ]}
+                              numberOfLines={1}
+                              maxFontSizeMultiplier={1.2}
+                            >
+                              {grp.name}
+                            </Text>
+
+                            <View style={styles.groupMetaRow}>
+                              <Feather name="calendar" size={12} color={colors.textTertiary} />
+                              <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+                                {formatDisplayDate(grp.start_date)} – {formatDisplayDate(grp.end_date)} · {grp.duration_days}-Day
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+                      </AppCard>
+                    );
+                  })
+                )}
+              </View>
+            </>
+          )}
+        </ScrollView>
+      </Animated.View>
+
+      {/* Pinned 4-Tab Bottom Navigation */}
+      <BottomNav activeTab="home" />
+
+      {/* Stride AI Preview Modal (Triggered via Quick Action squircle ref; floating pill suppressed on Home) */}
       <StrideAiSidePill
+        ref={strideAiRef}
+        showFloatingPill={false}
         category={activeProjects[0]?.displayCategory}
         projectName={activeProjects[0]?.name}
+      />
+
+      {/* Offline Guard Themed Confirmation Modal */}
+      <ConfirmModal
+        visible={offlineAlertVisible}
+        title="You're offline"
+        description="Connect to the internet to log progress or manage challenges."
+        confirmText="OK"
+        cancelText="Dismiss"
+        onConfirm={() => setOfflineAlertVisible(false)}
+        onCancel={() => setOfflineAlertVisible(false)}
       />
     </SafeAreaView>
   );
@@ -966,779 +1155,382 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
-  centerContainer: {
+  mainContentWrapper: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   scrollContent: {
-    paddingHorizontal: theme.spacing.lg,
-    paddingTop: theme.spacing.md,
-    paddingBottom: 110,
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 28,
+    gap: 20,
   },
-  headerRow: {
+  greetingContainer: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: theme.spacing.xs,
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+    paddingTop: 4,
+    marginBottom: -4,
+  },
+  greetingTimeText: {
+    fontSize: 18,
+    lineHeight: 26,
+  },
+  greetingDisplayName: {
+    fontSize: 24,
+    lineHeight: 32,
+    letterSpacing: -0.5,
+  },
+  quoteCard: {
+    borderRadius: 20,
+    padding: 18,
     gap: 8,
   },
-  greetingGroup: {
-    flex: 1,
-    flexShrink: 1,
-  },
-  greetingText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-  },
-  displayName: {
-    fontSize: theme.fontSize.xxl,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  accountHeaderBtn: {
-    paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.sm,
-    backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.borderRadius.sm,
-  },
-  accountHeaderText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  signOutHeaderBtn: {
-    paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.sm,
-    flexShrink: 0,
-  },
-  signOutHeaderText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.medium,
-  },
-  subHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: theme.spacing.lg,
-  },
-  tzBadge: {
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  tzBadgeText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  errorBanner: {
-    backgroundColor: theme.colors.errorBg,
-    borderColor: theme.colors.errorBorder,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.md,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  errorBannerText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.sm,
-    flex: 1,
-    flexShrink: 1,
-  },
-  retryLink: {
-    marginLeft: theme.spacing.sm,
-    padding: theme.spacing.xs,
-    flexShrink: 0,
-  },
-  retryLinkText: {
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.bold,
-    fontSize: theme.fontSize.sm,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: theme.spacing.md,
-    gap: 8,
-  },
-  sectionHeading: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    flex: 1,
-    flexShrink: 1,
-  },
-  createProjectBtn: {
-    backgroundColor: theme.colors.primaryLight,
-    paddingVertical: theme.spacing.xs + 2,
-    paddingHorizontal: theme.spacing.md,
-    borderRadius: theme.borderRadius.full,
-    flexShrink: 0,
-  },
-  createProjectBtnText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-  },
-  emptyCard: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.xl,
-    alignItems: 'center',
-    marginVertical: theme.spacing.md,
-  },
-  emptyTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  emptyDesc: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
+  quoteText: {
+    fontSize: 14,
     lineHeight: 20,
-    marginBottom: theme.spacing.lg,
+    color: '#242424',
   },
-  emptyActionBtn: {
-    width: '100%',
+  quoteAuthor: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: 'rgba(36, 36, 36, 0.78)',
   },
-  projectCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.lg,
+  primarySprintCard: {
+    borderRadius: 20,
+    padding: 18,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
+    gap: 12,
   },
-  cardMetaRow: {
+  cardTopRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: theme.spacing.xs,
-    marginBottom: theme.spacing.xs + 2,
+    gap: 10,
   },
-  metaLeftGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: theme.spacing.xs + 2,
+  categoryPill: {
+    alignSelf: 'flex-start',
     flexShrink: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
-  streakBadge: {
-    backgroundColor: '#fff7ed',
-    borderColor: '#fed7aa',
-    borderWidth: 1,
-    paddingHorizontal: theme.spacing.sm,
+  categoryPillText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  categoryPillSmall: {
+    alignSelf: 'flex-start',
+    flexShrink: 1,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 6,
   },
-  streakBadgeText: {
-    fontSize: theme.fontSize.xs,
-    color: '#ea580c',
-    fontWeight: theme.fontWeight.bold,
+  categoryPillSmallText: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '700',
+    letterSpacing: 0.4,
   },
-  categoryBadge: {
-    backgroundColor: theme.colors.primarySubtle,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  categoryText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-  },
-  durationBadge: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.medium,
+  activePillBadge: {
+    backgroundColor: '#C6F36B',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 999,
     flexShrink: 0,
   },
-  cardTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: 4,
-    flexShrink: 1,
+  activePillText: {
+    color: '#242424',
+    fontSize: 12,
+    lineHeight: 16,
   },
-  cardDesc: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    lineHeight: 18,
-    marginBottom: theme.spacing.sm,
+  cardTitlePressable: {
+    marginTop: -2,
+  },
+  primaryProjectTitle: {
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.4,
   },
   progressRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 4,
-    marginTop: theme.spacing.xs,
-    marginBottom: 4,
+    justifyContent: 'space-between',
   },
-  progressDaysText: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    flexShrink: 1,
+  progressTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: 4,
+    overflow: 'hidden',
+    marginRight: 12,
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 4,
   },
   progressPctText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
-    flexShrink: 0,
+    fontSize: 16,
+    lineHeight: 20,
   },
-  progressBarTrack: {
-    height: 8,
-    backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.borderRadius.full,
-    overflow: 'hidden',
-    marginBottom: 4,
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.borderRadius.full,
-  },
-  cardFooterInfo: {
+  subCaptionRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: theme.spacing.sm,
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  challengeDayText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-    flexShrink: 1,
+  subCaptionText: {
+    fontSize: 13,
+    lineHeight: 18,
   },
-  nextStepBox: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.sm,
-    marginVertical: theme.spacing.xs,
-  },
-  nextStepLabel: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textSecondary,
-    marginBottom: 2,
-  },
-  nextStepValue: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.infoText,
-    fontStyle: 'italic',
-  },
-  cardActionsRow: {
-    marginTop: theme.spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.borderSubtle,
-    paddingTop: theme.spacing.sm,
-  },
-  loggedTodayContainer: {
+  badgesInlineGroup: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
-    flexWrap: 'wrap',
   },
-  loggedTodayBadge: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.successText,
-    flexShrink: 1,
-  },
-  cardActionBtn: {
-    height: 38,
-    paddingHorizontal: theme.spacing.md,
-    marginVertical: 0,
-    flexShrink: 0,
-  },
-  cardActionBtnFull: {
-    height: 42,
-    marginVertical: 0,
-  },
-  otherProjectsSection: {
-    marginTop: theme.spacing.lg,
-  },
-  subHeading: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.sm,
-  },
-  otherProjectCard: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-  },
-  otherHeaderRow: {
+  coralUrgencyPill: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 4,
-    marginBottom: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
-  otherProjectTitle: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    flex: 1,
-    flexShrink: 1,
+  coralUrgencyText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
   },
-  otherStatusBadge: {
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.sm,
-    flexShrink: 0,
-  },
-  pausedBadge: {
-    backgroundColor: theme.colors.surfaceMuted,
-  },
-  completedBadge: {
-    backgroundColor: theme.colors.primarySubtle,
-  },
-  abandonedBadge: {
-    backgroundColor: theme.colors.errorBg,
-  },
-  otherStatusText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textSecondary,
-  },
-  otherProgressText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-    flexShrink: 1,
-  },
-  quoteCard: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    borderLeftColor: theme.colors.primary,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-  },
-  quoteTopRow: {
-    marginBottom: theme.spacing.xs,
-  },
-  quoteBadge: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
-    letterSpacing: 0.8,
-  },
-  quoteText: {
-    fontSize: theme.fontSize.sm,
-    fontStyle: 'italic',
-    color: theme.colors.text,
-    lineHeight: 20,
-    marginBottom: 4,
-  },
-  quoteAuthor: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.textSecondary,
-    textAlign: 'right',
-  },
-  otherCalloutCardPaused: {
+  streakBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: theme.colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.borderRadius.md,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 6,
-    marginVertical: theme.spacing.xs,
-  },
-  otherCalloutCardAbandoned: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.colors.errorBg,
-    borderWidth: 1,
-    borderColor: theme.colors.errorBorder,
-    borderRadius: theme.borderRadius.md,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 6,
-    marginVertical: theme.spacing.xs,
-  },
-  otherCalloutEmoji: {
-    fontSize: theme.fontSize.sm,
-    marginRight: 6,
-  },
-  otherCalloutText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
-    flex: 1,
-    flexShrink: 1,
-  },
-  otherProjectDesc: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.xs,
-  },
-  otherFooterRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 4,
-    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
-  otherCategoryBadge: {
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 1,
-    borderRadius: theme.borderRadius.sm,
+  streakText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
   },
-  otherCategoryText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textSecondary,
+  ctaRow: {
+    marginTop: 2,
   },
-  otherMetaLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: theme.spacing.xs,
-    flexShrink: 1,
-  },
-  otherStreakBadge: {
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 1,
-    borderRadius: theme.borderRadius.sm,
-  },
-  otherStreakBadgeText: {
-    fontSize: 10,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.bold,
-  },
-  bestStreakBadge: {
-    backgroundColor: '#fef3c7',
-    borderColor: '#fde68a',
-    borderWidth: 1,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  bestStreakBadgeText: {
-    fontSize: theme.fontSize.xs,
-    color: '#d97706',
-    fontWeight: theme.fontWeight.bold,
-  },
-  cardWindowNotice: {
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingVertical: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
+  windowNoticeBox: {
+    padding: 12,
+    borderRadius: 14,
     alignItems: 'center',
   },
-  cardWindowNoticeText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.semiBold,
+  actionBtn: {
+    width: '100%',
+    height: 48,
+    borderRadius: 14,
   },
-  cardWindowNoticeEnded: {
-    backgroundColor: theme.colors.primarySubtle,
-    padding: theme.spacing.sm,
-    borderRadius: theme.borderRadius.md,
-    gap: theme.spacing.xs,
-  },
-  cardWindowNoticeEndedText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.primaryHover,
-    fontWeight: theme.fontWeight.semiBold,
-    marginBottom: 4,
-  },
-  completedSection: {
-    marginTop: theme.spacing.xl,
-  },
-  completedProjectCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  completedBadgePill: {
-    backgroundColor: theme.colors.primarySubtle,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  completedBadgePillText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
-  },
-  completedStatsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  emptyPrimaryCard: {
+    borderRadius: 20,
+    padding: 20,
     alignItems: 'center',
-    backgroundColor: theme.colors.surfaceSecondary,
-    padding: theme.spacing.sm,
-    borderRadius: theme.borderRadius.md,
-    marginVertical: theme.spacing.sm,
-    gap: 4,
+    gap: 10,
   },
-  completedStatItem: {
+  emptyIconSquircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
     alignItems: 'center',
-    flex: 1,
-    flexShrink: 1,
-  },
-  completedStatLabel: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textMuted,
+    justifyContent: 'center',
     marginBottom: 2,
   },
-  completedStatValue: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  completedActionsRow: {
-    marginTop: theme.spacing.xs,
-  },
-  offlineEmoji: {
-    fontSize: 36,
-    marginBottom: theme.spacing.sm,
-  },
-  offlineTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  offlineText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
+  emptyCardTitle: {
+    fontSize: 20,
+    lineHeight: 26,
     textAlign: 'center',
-    marginBottom: theme.spacing.lg,
+  },
+  emptyCardSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    maxWidth: 300,
+  },
+  quickActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  actionTilePressable: {
+    flex: 1,
+    alignItems: 'center',
+    minHeight: 82,
+    gap: 6,
+  },
+  actionTileSquircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionTileLabel: {
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: 'center',
+  },
+  actionTileSubLabel: {
+    fontSize: 10,
+    lineHeight: 14,
+    textAlign: 'center',
+    marginTop: -2,
+  },
+  sectionContainer: {
+    gap: 12,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sectionHeading: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
+  },
+  seeAllLink: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  otherProjectCard: {
+    borderRadius: 18,
+    padding: 16,
+    gap: 8,
+  },
+  otherCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  otherProjectTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+    flex: 1,
+    marginRight: 8,
+  },
+  loggedSmallBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  loggedSmallText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  otherProgressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  otherDaysText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  otherPctText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  progressTrackSlim: {
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  emptyGroupsCard: {
+    borderRadius: 18,
+    padding: 18,
+    gap: 8,
+  },
+  emptyGroupsTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+  },
+  emptyGroupsDesc: {
     lineHeight: 20,
   },
-  retryBtnLarge: {
-    minWidth: 160,
+  emptyGroupsActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
   },
-  dashboardFooter: {
-    marginTop: theme.spacing.xl,
-    paddingTop: theme.spacing.lg,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.borderSubtle,
-    alignItems: 'center',
-    gap: theme.spacing.sm,
+  emptyGroupBtn: {
+    flex: 1,
   },
-  dashboardFooterEmail: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
+  groupOverviewCard: {
+    borderRadius: 18,
+    padding: 16,
   },
-  dashboardFooterLinksRow: {
+  groupCardContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.sm,
-    flexWrap: 'wrap',
+    gap: 14,
+  },
+  groupIconSquircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  dashboardFooterLink: {
-    fontSize: theme.fontSize.xs + 1,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  dashboardFooterDot: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-  },
-  groupsSection: {
-    marginTop: theme.spacing.xl,
-  },
-  sectionHeaderActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.xs,
-  },
-  groupActionBtnOutline: {
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: theme.spacing.xs + 2,
-    borderRadius: theme.borderRadius.full,
-    borderWidth: 1,
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.surface,
-  },
-  groupActionBtnOutlineText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  groupActionBtnFilled: {
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: theme.spacing.xs + 2,
-    borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.primary,
-  },
-  groupActionBtnFilledText: {
-    color: theme.colors.textLight,
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  groupCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    marginBottom: theme.spacing.md,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  statusBadgeUpcoming: {
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusBadgeUpcomingText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primaryHover,
-  },
-  statusBadgeActive: {
-    backgroundColor: theme.colors.successBg,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusBadgeActiveText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.successText,
-  },
-  statusBadgeCompleted: {
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusBadgeCompletedText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.secondary,
-  },
-  statusBadgeClosed: {
-    backgroundColor: theme.colors.errorBg,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusBadgeClosedText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.errorText,
-  },
-  ownerBadgePill: {
-    backgroundColor: '#fef3c7',
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  ownerBadgePillText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: '#92400e',
-  },
-  memberBadgePill: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  memberBadgePillText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.textSecondary,
-  },
-  groupDatesRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginVertical: theme.spacing.xs,
-    flexWrap: 'wrap',
+  groupMainInfo: {
+    flex: 1,
     gap: 4,
   },
-  groupDatesText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-  },
-  groupMembersText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  groupStatsRow: {
+  groupTagsRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: theme.colors.surfaceSecondary,
-    padding: theme.spacing.sm,
-    borderRadius: theme.borderRadius.md,
-    marginTop: theme.spacing.xs,
-    flexWrap: 'wrap',
-    gap: theme.spacing.xs,
+    gap: 8,
   },
-  groupStatLabel: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
+  groupStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
   },
-  groupStatHighlight: {
-    color: theme.colors.text,
-    fontWeight: theme.fontWeight.bold,
+  groupStatusText: {
+    fontSize: 11,
+    lineHeight: 14,
   },
-  groupEmptyActions: {
+  memberPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  memberPillText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+  },
+  groupNameText: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+  },
+  groupMetaRow: {
     flexDirection: 'row',
-    gap: theme.spacing.sm,
-    marginTop: theme.spacing.md,
-    justifyContent: 'center',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 5,
+  },
+  metaText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
   },
 });

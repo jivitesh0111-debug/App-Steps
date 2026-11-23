@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
 import { useAuth } from '../../../src/features/auth';
 import {
   getProjectById,
@@ -33,7 +34,7 @@ import { Project, DailyLog, Milestone, UserAchievement, AchievementKey } from '.
 
 interface AchievementDefinition {
   key: AchievementKey;
-  emoji: string;
+  iconName: keyof typeof Feather.glyphMap;
   title: string;
   description: string;
 }
@@ -41,25 +42,25 @@ interface AchievementDefinition {
 const STATIC_ACHIEVEMENTS: AchievementDefinition[] = [
   {
     key: 'first_project_completed',
-    emoji: '🏆',
+    iconName: 'award',
     title: 'First Project Completed',
     description: 'Finished and delivered your structured challenge.',
   },
   {
     key: 'first_log',
-    emoji: '📝',
+    iconName: 'file-text',
     title: 'First Meaningful Log',
     description: 'Submitted your first daily log with meaningful progress.',
   },
   {
     key: 'first_milestone',
-    emoji: '🎯',
+    iconName: 'target',
     title: 'First Milestone',
     description: 'Completed your first key project checkpoint.',
   },
   {
     key: 'seven_days_logged',
-    emoji: '⚡',
+    iconName: 'zap',
     title: 'Seven Days Logged',
     description: 'Built 7 distinct days of momentum.',
   },
@@ -188,7 +189,7 @@ export default function ProjectSummaryScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerContainer}>
-          <Text style={styles.offlineIcon}>📡</Text>
+          <Feather name="wifi-off" size={36} color={theme.colors.textSecondary} style={{ marginBottom: 12 }} />
           <Text style={styles.errorTitle}>Connection Issue</Text>
           <Text style={styles.errorText}>{errorMessage}</Text>
           <Button
@@ -310,7 +311,7 @@ export default function ProjectSummaryScreen() {
               </View>
             </View>
             <View style={styles.neutralFinishedTitleRow}>
-              <Text style={styles.neutralFinishedEmoji}>🏁</Text>
+              <Feather name="flag" size={20} color={theme.colors.textSecondary} style={{ marginRight: 8 }} />
               <Text style={styles.neutralFinishedTitle}>Project finished</Text>
             </View>
             <Text style={styles.neutralFinishedSubtitle}>
@@ -408,7 +409,11 @@ export default function ProjectSummaryScreen() {
                   ]}
                 >
                   <View style={styles.achievementEmojiBox}>
-                    <Text style={styles.achievementEmoji}>{ach.emoji}</Text>
+                    <Feather
+                      name={ach.iconName}
+                      size={20}
+                      color={isEarned ? theme.colors.primary : theme.colors.textMuted}
+                    />
                   </View>
 
                   <View style={styles.achievementTextWrap}>

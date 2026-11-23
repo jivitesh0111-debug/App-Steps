@@ -115,6 +115,7 @@ export const GROUP_ERROR_MAP: Record<string, string> = {
     'The selected project was not found or is not owned by you.',
   PROJECT_MUST_BE_ACTIVE: 'The selected project must be active.',
   UNAUTHENTICATED: 'You must be signed in to perform this action.',
+  CANNOT_DELETE_NON_CLOSED_GROUP: 'Only closed challenge groups can be deleted.',
 };
 
 /**
@@ -475,7 +476,31 @@ export async function closeGroup(
 }
 
 /**
- * 12. setShareMilestones
+ * 12. deleteClosedGroup
+ * Permanently deletes a closed challenge group and its member records.
+ * Only the group owner can delete a closed group.
+ */
+export async function deleteClosedGroup(
+  groupId: string
+): Promise<{ success: boolean; error: string | null }> {
+  try {
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('delete_closed_group', {
+      p_group_id: groupId,
+    });
+
+    if (error) {
+      return { success: false, error: parseGroupError(error) };
+    }
+
+    return { success: (data as { success: boolean })?.success ?? true, error: null };
+  } catch (err: unknown) {
+    return { success: false, error: parseGroupError(err) };
+  }
+}
+
+/**
+ * 13. setShareMilestones
  * Updates public.group_members setting share_milestones for the caller's own membership row.
  */
 export async function setShareMilestones(

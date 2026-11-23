@@ -1,3 +1,14 @@
+/**
+ * app/(auth)/sign-up.tsx
+ * Production Sign-Up screen for App Steps:
+ * - 24dp horizontal padding with clean vertical rhythm.
+ * - AppInput (56dp minHeight, 16dp radii, focus/error states, password toggle).
+ * - AppCheckbox (accessible >= 48dp interactive rows, Acid Lime #C6F36B checked state).
+ * - Official GoogleIcon & GitHubIcon SVGs.
+ * - Zero emojis, clean production attestation copy (stripped beta wording).
+ * - AppButton (Acid Lime #C6F36B with #242424 Ink text).
+ */
+
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
@@ -6,18 +17,23 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  TouchableOpacity,
+  Pressable,
+  Animated,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
-import { Button, Input } from '../../src/components/ui';
+import { Feather } from '@expo/vector-icons';
+import { AppButton, AppInput, AppCheckbox, GoogleIcon, GitHubIcon } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { signInWithOAuth } from '../../src/lib/oauth';
 import { setPendingOAuthConsent, clearPendingOAuthConsent } from '../../src/lib/consent-storage';
 import { GOOGLE_LOGIN_ENABLED } from '../../src/config';
-import { theme } from '../../src/theme';
+import { useTheme } from '../../src/context/ThemeContext';
 
 export default function SignUpScreen() {
   const router = useRouter();
+  const { colors, typography, isDark, reduceMotion } = useTheme();
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const [displayName, setDisplayName] = useState('');
@@ -35,6 +51,26 @@ export default function SignUpScreen() {
   const [existingAccountEmail, setExistingAccountEmail] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<'google' | 'github' | null>(null);
+
+  const [fadeAnim] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
+  const [slideAnim] = useState(() => new Animated.Value(reduceMotion ? 0 : 12));
+
+  useEffect(() => {
+    if (reduceMotion) return;
+
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 320,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 320,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [fadeAnim, slideAnim, reduceMotion]);
 
   const showError = (msg: string | null) => {
     setErrorMessage(msg);
@@ -172,332 +208,360 @@ export default function SignUpScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.keyboardView}
-    >
-      <ScrollView ref={scrollViewRef} contentContainerStyle={styles.container}>
-        <Text style={styles.title}>Join App Steps</Text>
-        <Text style={styles.subtitle}>
-          Create an account to start tracking your 15-day or 30-day challenge.
-        </Text>
-
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{errorMessage}</Text>
-            {existingAccountEmail ? (
-              <TouchableOpacity
-                style={styles.signInLinkButton}
-                activeOpacity={0.7}
-                onPress={() => {
-                  router.replace({
-                    pathname: '/(auth)/sign-in',
-                    params: { email: existingAccountEmail },
-                  });
-                }}
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['bottom', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.keyboardView}
+      >
+        <ScrollView
+          ref={scrollViewRef}
+          contentContainerStyle={styles.scrollContainer}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <Animated.View
+            style={[
+              styles.animatedContent,
+              {
+                opacity: fadeAnim,
+                transform: [{ translateY: slideAnim }],
+              },
+            ]}
+          >
+            {/* Header */}
+            <View style={styles.headerSection}>
+              <Text
+                style={[
+                  typography.h1,
+                  styles.title,
+                  { color: colors.textPrimary },
+                ]}
+                maxFontSizeMultiplier={1.2}
               >
-                <Text style={styles.signInLinkText}>Go to Sign In →</Text>
-              </TouchableOpacity>
+                Join App Steps
+              </Text>
+              <Text
+                style={[
+                  typography.bodyL,
+                  styles.subtitle,
+                  { color: colors.textSecondary },
+                ]}
+                maxFontSizeMultiplier={1.2}
+              >
+                Create an account to start tracking your 15-day or 30-day challenge.
+              </Text>
+            </View>
+
+            {/* Error Banner */}
+            {errorMessage ? (
+              <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+                <Feather name="alert-circle" size={16} color={colors.coral} style={styles.errorIcon} />
+                <View style={styles.errorTextCol}>
+                  <Text style={[typography.bodyS, { color: colors.coral, fontWeight: '500' }]}>
+                    {errorMessage}
+                  </Text>
+                  {existingAccountEmail ? (
+                    <Pressable
+                      style={styles.signInLinkButton}
+                      onPress={() => {
+                        router.replace({
+                          pathname: '/(auth)/sign-in',
+                          params: { email: existingAccountEmail },
+                        });
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Go to Sign In"
+                    >
+                      <Text style={[typography.caption, { color: colors.blue, fontWeight: '700' }]}>
+                        Go to Sign In →
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
             ) : null}
-          </View>
-        ) : null}
 
-        <Input
-          label="Display Name"
-          placeholder="e.g. Alex B."
-          value={displayName}
-          onChangeText={setDisplayName}
-          maxLength={32}
-          helperText="Your profile name displayed across your dashboard and challenges (2-32 chars)."
-        />
+            {/* Inputs */}
+            <View style={styles.formSection}>
+              <AppInput
+                label="Display Name"
+                placeholder="e.g. Alex B."
+                value={displayName}
+                onChangeText={setDisplayName}
+                maxLength={32}
+                helperText="Displayed across your dashboard and challenges (2-32 chars)."
+                autoCapitalize="words"
+              />
 
-        <Input
-          label="Email Address"
-          placeholder="name@example.com"
-          value={email}
-          onChangeText={(text) => {
-            setEmail(text);
-            if (existingAccountEmail) {
-              setExistingAccountEmail(null);
-            }
-          }}
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
+              <AppInput
+                label="Email Address"
+                placeholder="name@example.com"
+                value={email}
+                onChangeText={(text) => {
+                  setEmail(text);
+                  if (existingAccountEmail) setExistingAccountEmail(null);
+                }}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoComplete="email"
+              />
 
-        <Input
-          label="Password"
-          placeholder="At least 8 characters"
-          value={password}
-          onChangeText={(text) => {
-            setPassword(text);
-            if (passwordError) {
-              if (/\s/.test(text)) {
-                setPasswordError('Password cannot contain spaces.');
-              } else if (text.length < 8) {
-                setPasswordError('Password must be at least 8 characters long.');
-              } else {
-                setPasswordError(null);
-              }
-            }
-          }}
-          error={passwordError}
-          secureTextEntry
-        />
+              <AppInput
+                label="Password"
+                placeholder="At least 8 characters"
+                value={password}
+                onChangeText={(text) => {
+                  setPassword(text);
+                  if (passwordError) {
+                    if (/\s/.test(text)) {
+                      setPasswordError('Password cannot contain spaces.');
+                    } else if (text.length < 8) {
+                      setPasswordError('Password must be at least 8 characters long.');
+                    } else {
+                      setPasswordError(null);
+                    }
+                  }
+                }}
+                error={passwordError}
+                secureTextEntry
+                showPasswordToggle
+                autoCapitalize="none"
+              />
 
-        <Input
-          label="Confirm Password"
-          placeholder="Re-enter password"
-          value={confirmPassword}
-          onChangeText={(text) => {
-            setConfirmPassword(text);
-            if (confirmPasswordError) {
-              if (text !== password) {
-                setConfirmPasswordError('Passwords do not match.');
-              } else {
-                setConfirmPasswordError(null);
-              }
-            }
-          }}
-          error={confirmPasswordError}
-          secureTextEntry
-        />
+              <AppInput
+                label="Confirm Password"
+                placeholder="Re-enter password"
+                value={confirmPassword}
+                onChangeText={(text) => {
+                  setConfirmPassword(text);
+                  if (confirmPasswordError) {
+                    if (text !== password) {
+                      setConfirmPasswordError('Passwords do not match.');
+                    } else {
+                      setConfirmPasswordError(null);
+                    }
+                  }
+                }}
+                error={confirmPasswordError}
+                secureTextEntry
+                showPasswordToggle
+                autoCapitalize="none"
+              />
+            </View>
 
-        {/* 18+ Attestation Checkbox */}
-        <TouchableOpacity
-          style={styles.checkboxContainer}
-          activeOpacity={0.7}
-          onPress={() => setAdultAttested(!adultAttested)}
-        >
-          <View style={[styles.checkbox, adultAttested && styles.checkboxChecked]}>
-            {adultAttested ? <Text style={styles.checkmark}>✓</Text> : null}
-          </View>
-          <Text style={styles.checkboxLabel}>
-            I attest that I am 18 years of age or older. (Required for beta participation)
-          </Text>
-        </TouchableOpacity>
+            {/* Accessible Checkbox Rows (Zero Emojis, No Beta Text) */}
+            <View style={styles.checkboxSection}>
+              <AppCheckbox
+                checked={adultAttested}
+                onPress={() => setAdultAttested(!adultAttested)}
+                label="I attest that I am 18 years of age or older."
+              />
 
-        {/* Terms & Privacy Checkbox */}
-        <TouchableOpacity
-          style={styles.checkboxContainer}
-          activeOpacity={0.7}
-          onPress={() => setTermsAccepted(!termsAccepted)}
-        >
-          <View style={[styles.checkbox, termsAccepted && styles.checkboxChecked]}>
-            {termsAccepted ? <Text style={styles.checkmark}>✓</Text> : null}
-          </View>
-          <Text style={styles.checkboxLabel}>
-            I accept the Terms of Service and Privacy Notice.
-          </Text>
-        </TouchableOpacity>
+              <AppCheckbox
+                checked={termsAccepted}
+                onPress={() => setTermsAccepted(!termsAccepted)}
+                label="I accept the Terms of Service and Privacy Notice."
+              />
 
-        <View style={styles.policyLinksRow}>
-          <TouchableOpacity
-            style={styles.policyLink}
-            onPress={() => router.push('/terms')}
-            accessibilityRole="button"
-            accessibilityLabel="Read Terms of Service"
-          >
-            <Text style={styles.policyLinkText}>Terms of Service</Text>
-          </TouchableOpacity>
-          <Text style={styles.policyLinkDot}>•</Text>
-          <TouchableOpacity
-            style={styles.policyLink}
-            onPress={() => router.push('/privacy')}
-            accessibilityRole="button"
-            accessibilityLabel="Read Privacy Policy"
-          >
-            <Text style={styles.policyLinkText}>Privacy Policy</Text>
-          </TouchableOpacity>
-        </View>
+              {/* Policy Links Row */}
+              <View style={styles.policyRow}>
+                <Pressable
+                  onPress={() => router.push('/terms')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Read Terms of Service"
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  style={styles.policyBtn}
+                >
+                  <Text style={[typography.caption, { color: colors.blue }]}>
+                    Terms of Service
+                  </Text>
+                </Pressable>
+                <Text style={[styles.policyDot, { color: colors.textTertiary }]}>·</Text>
+                <Pressable
+                  onPress={() => router.push('/privacy')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Read Privacy Policy"
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  style={styles.policyBtn}
+                >
+                  <Text style={[typography.caption, { color: colors.blue }]}>
+                    Privacy Policy
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
 
-        <Button
-          title="Create Account"
-          variant="primary"
-          onPress={handleSignUp}
-          isLoading={isLoading}
-          disabled={!canProceed || isLoading || !!oauthLoadingProvider}
-          style={styles.submitBtn}
-        />
-
-        <View style={styles.dividerContainer}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>or continue with</Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        <View style={styles.oauthContainer}>
-          {GOOGLE_LOGIN_ENABLED ? (
-            <Button
-              title="Continue with Google"
-              variant="outline"
-              onPress={() => handleOAuth('google')}
-              isLoading={oauthLoadingProvider === 'google'}
+            {/* Submit Action */}
+            <AppButton
+              title="Create Account"
+              variant="primary"
+              size="lg"
+              onPress={handleSignUp}
+              isLoading={isLoading}
               disabled={!canProceed || isLoading || !!oauthLoadingProvider}
-              style={styles.oauthBtn}
+              style={styles.submitBtn}
             />
-          ) : null}
 
-          <Button
-            title="Continue with GitHub"
-            variant="outline"
-            onPress={() => handleOAuth('github')}
-            isLoading={oauthLoadingProvider === 'github'}
-            disabled={!canProceed || isLoading || !!oauthLoadingProvider}
-            style={styles.oauthBtn}
-          />
-        </View>
+            {/* Divider */}
+            <View style={styles.dividerRow}>
+              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+              <Text style={[typography.caption, styles.dividerText, { color: colors.textTertiary }]}>
+                or continue with
+              </Text>
+              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+            </View>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Already have an account? </Text>
-          <TouchableOpacity onPress={() => router.replace('/(auth)/sign-in')}>
-            <Text style={styles.footerLink}>Sign In</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+            {/* Social Registration with Official SVGs */}
+            <View style={styles.oauthSection}>
+              {GOOGLE_LOGIN_ENABLED ? (
+                <AppButton
+                  title="Continue with Google"
+                  variant="secondary"
+                  size="md"
+                  onPress={() => handleOAuth('google')}
+                  isLoading={oauthLoadingProvider === 'google'}
+                  disabled={!canProceed || isLoading || !!oauthLoadingProvider}
+                  leftIcon={<GoogleIcon size={18} />}
+                  style={styles.oauthBtn}
+                />
+              ) : null}
+
+              <AppButton
+                title="Continue with GitHub"
+                variant="secondary"
+                size="md"
+                onPress={() => handleOAuth('github')}
+                isLoading={oauthLoadingProvider === 'github'}
+                disabled={!canProceed || isLoading || !!oauthLoadingProvider}
+                leftIcon={<GitHubIcon size={18} />}
+                style={styles.oauthBtn}
+              />
+            </View>
+
+            {/* Footer Navigation */}
+            <View style={styles.footerSection}>
+              <View style={styles.signInLinkRow}>
+                <Text style={[typography.body, { color: colors.textSecondary }]}>
+                  Already have an account?{' '}
+                </Text>
+                <Pressable
+                  onPress={() => router.replace('/(auth)/sign-in')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Sign In"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text style={[typography.body, { color: colors.blue, fontWeight: '600' }]}>
+                    Sign In
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </Animated.View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
   keyboardView: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
-  container: {
-    paddingHorizontal: theme.spacing.xxl,
-    paddingVertical: theme.spacing.xxxl,
+  scrollContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+  },
+  animatedContent: {
+    flex: 1,
+  },
+  headerSection: {
+    marginBottom: 20,
+    marginTop: 8,
   },
   title: {
-    fontSize: theme.fontSize.title,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.sm - 2,
+    letterSpacing: -0.6,
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.xxl,
     lineHeight: 22,
   },
-  errorBox: {
-    backgroundColor: theme.colors.errorBg,
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     borderWidth: 1,
-    borderColor: theme.colors.errorBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    gap: 10,
   },
-  errorText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.md,
-    lineHeight: 20,
+  errorIcon: {
+    marginTop: 2,
+  },
+  errorTextCol: {
+    flex: 1,
   },
   signInLinkButton: {
-    marginTop: theme.spacing.sm + 2,
-    paddingVertical: theme.spacing.xs + 2,
-    paddingHorizontal: theme.spacing.md,
-    backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.errorBorder,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.sm,
+    marginTop: 6,
     alignSelf: 'flex-start',
   },
-  signInLinkText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.semiBold,
+  formSection: {
+    marginBottom: 12,
   },
-  checkboxContainer: {
+  checkboxSection: {
+    marginVertical: 10,
+  },
+  policyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: theme.spacing.sm + 2,
+    paddingLeft: 36,
+    gap: 8,
+    marginTop: 2,
+    marginBottom: 16,
   },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderWidth: 2,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.sm - 2,
-    alignItems: 'center',
+  policyBtn: {
+    minHeight: 32,
     justifyContent: 'center',
-    marginRight: theme.spacing.md - 2,
-    backgroundColor: theme.colors.surface,
   },
-  checkboxChecked: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
-  },
-  checkmark: {
-    color: theme.colors.textLight,
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-  },
-  checkboxLabel: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.secondary,
-    flex: 1,
-    lineHeight: 18,
+  policyDot: {
+    fontSize: 10,
   },
   submitBtn: {
-    marginTop: theme.spacing.lg,
+    marginTop: 8,
   },
-  policyLinksRow: {
+  dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.sm,
-    marginTop: -theme.spacing.sm,
-    marginBottom: theme.spacing.md,
-  },
-  policyLink: {
-    paddingVertical: 4,
-  },
-  policyLinkText: {
-    fontSize: theme.fontSize.xs + 1,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  policyLinkDot: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-  },
-  dividerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: theme.spacing.xl,
+    marginVertical: 20,
+    gap: 12,
   },
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: theme.colors.borderSubtle,
   },
   dividerText: {
-    paddingHorizontal: theme.spacing.md,
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.medium,
-    textTransform: 'uppercase',
+    fontWeight: '500',
   },
-  oauthContainer: {
-    gap: theme.spacing.sm + 2,
+  oauthSection: {
+    gap: 10,
+    marginBottom: 24,
   },
   oauthBtn: {
-    marginVertical: 0,
+    width: '100%',
   },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
+  footerSection: {
+    marginTop: 'auto',
     alignItems: 'center',
-    marginTop: theme.spacing.xxl,
-    marginBottom: theme.spacing.xl,
+    paddingBottom: 16,
   },
-  footerText: {
-    fontSize: theme.fontSize.md,
-    color: theme.colors.textSecondary,
-  },
-  footerLink: {
-    fontSize: theme.fontSize.md,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
+  signInLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 48,
   },
 });

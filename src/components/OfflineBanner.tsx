@@ -1,3 +1,10 @@
+/**
+ * src/components/OfflineBanner.tsx
+ * Offline status banner adhering to App Steps Design Rules:
+ * - Uses useTheme() tokens for seamless Light, Pure-Black Dark, and System modes.
+ * - Accessible alert role, polite live region, and high-contrast retry action.
+ */
+
 import React from 'react';
 import {
   StyleSheet,
@@ -8,7 +15,8 @@ import {
   StyleProp,
   ViewStyle,
 } from 'react-native';
-import { theme } from '../theme';
+import { Feather } from '@expo/vector-icons';
+import { useTheme } from '../context/ThemeContext';
 
 export interface OfflineBannerProps {
   isOffline: boolean;
@@ -25,6 +33,8 @@ export function OfflineBanner({
   isRetrying = false,
   style,
 }: OfflineBannerProps) {
+  const { colors, typography, radii, isDark } = useTheme();
+
   if (!isOffline) return null;
 
   const message = hasCachedData
@@ -33,19 +43,44 @@ export function OfflineBanner({
 
   return (
     <View
-      style={[styles.bannerContainer, style]}
+      style={[
+        styles.bannerContainer,
+        {
+          backgroundColor: isDark ? colors.surface : colors.surfaceTint,
+          borderColor: colors.border,
+          borderRadius: radii.button,
+          shadowOpacity: isDark ? 0 : 0.04,
+        },
+        style,
+      ]}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
     >
       <View style={styles.textContainer}>
-        <Text style={styles.icon}>📡</Text>
-        <Text style={styles.bannerText} maxFontSizeMultiplier={1.3}>
+        <Feather name="wifi-off" size={15} color={colors.textSecondary} style={{ marginRight: 6 }} />
+        <Text
+          style={[
+            styles.bannerText,
+            {
+              color: colors.textSecondary,
+              fontFamily: typography.fontFamilies.medium,
+            },
+          ]}
+          maxFontSizeMultiplier={1.3}
+        >
           {message}
         </Text>
       </View>
       {onRetry ? (
         <TouchableOpacity
-          style={styles.retryButton}
+          style={[
+            styles.retryButton,
+            {
+              backgroundColor: isDark ? colors.elevated : colors.surface,
+              borderColor: colors.border,
+              borderRadius: radii.pill,
+            },
+          ]}
           onPress={onRetry}
           disabled={isRetrying}
           accessibilityRole="button"
@@ -53,9 +88,18 @@ export function OfflineBanner({
           activeOpacity={0.7}
         >
           {isRetrying ? (
-            <ActivityIndicator size="small" color={theme.colors.primary} />
+            <ActivityIndicator size="small" color={colors.blue} />
           ) : (
-            <Text style={styles.retryText} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[
+                styles.retryText,
+                {
+                  color: isDark ? colors.blue : colors.textPrimary,
+                  fontFamily: typography.fontFamilies.semiBold,
+                },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
               Retry
             </Text>
           )}
@@ -70,17 +114,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: theme.colors.surfaceSecondary,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.borderRadius.lg,
-    paddingVertical: theme.spacing.sm + 2,
-    paddingHorizontal: theme.spacing.md,
-    marginBottom: theme.spacing.md,
-    gap: theme.spacing.sm,
-    shadowColor: '#000',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    marginBottom: 16,
+    gap: 8,
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
     shadowRadius: 2,
     elevation: 1,
   },
@@ -88,32 +128,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    gap: theme.spacing.sm,
+    gap: 8,
   },
   icon: {
     fontSize: 16,
   },
   bannerText: {
-    fontSize: theme.fontSize.xs + 1,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
+    fontSize: 13,
     flex: 1,
     lineHeight: 18,
   },
   retryButton: {
-    backgroundColor: theme.colors.surface,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.full,
-    paddingVertical: 5,
-    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    minHeight: 36,
     flexShrink: 0,
   },
   retryText: {
-    fontSize: theme.fontSize.xs + 1,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

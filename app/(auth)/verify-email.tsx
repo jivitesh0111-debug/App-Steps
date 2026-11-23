@@ -1,3 +1,16 @@
+/**
+ * app/(auth)/verify-email.tsx
+ * Production Verification Code entry screen for App Steps:
+ * - App Steps Hybrid system: colors.bg, 24dp horizontal padding.
+ * - Lilac (#C5A5FF / lilacSoft) verification accent.
+ * - Subtle lilacSoft squircle icon container with Feather "mail" outline icon.
+ * - 6-box dedicated OtpInput with centered numbers and crisp Lilac active box highlight.
+ * - Lilac primary AppButton ("Verify code") with #242424 Ink text.
+ * - Bordered neutral Secondary AppButton ("Resend code" with cooldown).
+ * - Minimal text link ("Back to Sign In").
+ * - Zero emojis.
+ */
+
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -6,18 +19,22 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Button, Input } from '../../src/components/ui';
+import { Feather } from '@expo/vector-icons';
+import { AppButton, OtpInput } from '../../src/components/ui';
 import { useAuth } from '../../src/features/auth';
 import { supabase } from '../../src/lib/supabase';
-import { theme } from '../../src/theme';
+import { useTheme } from '../../src/context/ThemeContext';
 
 export default function VerifyEmailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ email?: string }>();
   const { user } = useAuth();
+  const { colors, typography, isDark } = useTheme();
 
   const emailParam = typeof params.email === 'string' ? params.email.trim().toLowerCase() : '';
   const targetEmail = emailParam || (user?.email ? user.email.trim().toLowerCase() : '');
@@ -98,9 +115,9 @@ export default function VerifyEmailScreen() {
 
     if (cooldown > 0) return;
 
-    setIsResending(true);
-    setStatusMessage(null);
     setErrorMessage(null);
+    setStatusMessage(null);
+    setIsResending(true);
 
     try {
       const { error } = await supabase.auth.resend({
@@ -111,101 +128,145 @@ export default function VerifyEmailScreen() {
       if (error) {
         const lowerMsg = error.message.toLowerCase();
         if (lowerMsg.includes('rate') || lowerMsg.includes('security') || error.status === 429) {
-          setErrorMessage('Please wait a moment before requesting another verification code.');
+          setErrorMessage('Please wait a moment before requesting another code.');
         } else {
           setErrorMessage(error.message);
         }
       } else {
         setCooldown(60);
-        setStatusMessage(`Verification code sent to ${targetEmail}`);
+        setStatusMessage(`A new 6-digit confirmation code has been sent to ${targetEmail}`);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error resending verification code.';
+      const msg = err instanceof Error ? err.message : 'Failed to resend confirmation code.';
       setErrorMessage(msg);
     } finally {
       setIsResending(false);
     }
   };
 
-  const handleBackToSignIn = () => {
-    router.replace({
-      pathname: '/(auth)/sign-in',
-      params: targetEmail ? { email: targetEmail } : {},
-    });
-  };
-
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['bottom', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
-        <ScrollView contentContainerStyle={styles.container}>
-          <View style={styles.iconContainer}>
-            <Text style={styles.icon}>✉️</Text>
+        <ScrollView
+          contentContainerStyle={styles.scrollContainer}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header */}
+          <View style={styles.headerSection}>
+            {/* Lilac Accent Icon Squircle */}
+            <View
+              style={[
+                styles.iconSquircle,
+                {
+                  backgroundColor: colors.lilacSoft,
+                  borderColor: isDark ? colors.lilac : 'rgba(197, 165, 255, 0.5)',
+                },
+              ]}
+            >
+              <Feather name="mail" size={24} color={isDark ? colors.lilac : '#7239EA'} />
+            </View>
+
+            <Text
+              style={[
+                typography.h1,
+                styles.title,
+                { color: colors.textPrimary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              Enter verification code
+            </Text>
+            <Text
+              style={[
+                typography.bodyL,
+                styles.subtitle,
+                { color: colors.textSecondary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              We sent a 6-digit confirmation code to{' '}
+              <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>
+                {targetEmail || 'your email'}
+              </Text>
+              . Enter it below to activate your account.
+            </Text>
           </View>
 
-          <Text style={styles.title}>Enter Verification Code</Text>
-          <Text style={styles.subtitle}>
-            We sent a 6-digit confirmation code to:
-          </Text>
-          <Text style={styles.emailText}>{targetEmail || 'your email'}</Text>
-
-          <Text style={styles.instructions}>
-            Enter the 6-digit code below to confirm your account and get started.
-          </Text>
-
+          {/* Status Feedback */}
           {statusMessage ? (
-            <View style={styles.successBox}>
-              <Text style={styles.successText}>{statusMessage}</Text>
+            <View style={[styles.successBanner, { backgroundColor: colors.lilacSoft, borderColor: colors.lilac }]}>
+              <Feather name="check-circle" size={16} color={isDark ? colors.lilac : '#7239EA'} style={styles.bannerIcon} />
+              <Text style={[typography.bodyS, { color: colors.textPrimary, flex: 1, fontWeight: '600' }]}>
+                {statusMessage}
+              </Text>
             </View>
           ) : null}
 
+          {/* Error Feedback */}
           {errorMessage ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{errorMessage}</Text>
+            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <Feather name="alert-circle" size={16} color={colors.coral} style={styles.bannerIcon} />
+              <Text style={[typography.bodyS, { color: colors.coral, flex: 1, fontWeight: '500' }]}>
+                {errorMessage}
+              </Text>
             </View>
           ) : null}
 
-          <View style={styles.otpInputContainer}>
-            <Input
-              label="6-Digit Code"
-              placeholder="123456"
+          {/* Code Input & Actions */}
+          <View style={styles.formSection}>
+            <Text
+              style={[
+                typography.bodyS,
+                styles.inputLabel,
+                { color: colors.textSecondary },
+              ]}
+            >
+              6-Digit Verification Code
+            </Text>
+
+            <OtpInput
               value={otpCode}
-              onChangeText={(text) => setOtpCode(text.replace(/[^0-9]/g, ''))}
-              keyboardType="number-pad"
-              maxLength={6}
-              style={styles.otpInput}
+              onChangeText={setOtpCode}
+              accent="lilac"
+              error={Boolean(errorMessage)}
               autoFocus
             />
-          </View>
 
-          <View style={styles.actions}>
-            <Button
-              title="Verify Code"
-              variant="primary"
+            <AppButton
+              title="Verify code"
+              variant="lilac"
+              size="lg"
               onPress={handleVerifyOtp}
               isLoading={isVerifying}
-              disabled={otpCode.trim().length !== 6 || isVerifying}
-              style={styles.actionBtn}
+              disabled={isVerifying || otpCode.trim().length !== 6}
+              style={styles.submitBtn}
             />
 
-            <Button
-              title={cooldown > 0 ? `Resend Code (${cooldown}s)` : 'Resend Code'}
-              variant="outline"
-              onPress={handleResendCode}
-              disabled={isResending || cooldown > 0 || !targetEmail}
-              isLoading={isResending}
-              style={styles.actionBtn}
-            />
-
-            <Button
-              title="Back to Sign In"
+            <AppButton
+              title={isResending ? 'Sending...' : cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
               variant="secondary"
-              onPress={handleBackToSignIn}
-              disabled={isVerifying || isResending}
-              style={styles.actionBtn}
+              size="md"
+              onPress={handleResendCode}
+              disabled={cooldown > 0 || isResending}
+              style={styles.resendBtn}
             />
+
+            <Pressable
+              onPress={() => router.replace('/(auth)/sign-in')}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Sign In"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={styles.backLinkBtn}
+            >
+              <Text style={[typography.button, { color: colors.textSecondary }]}>
+                Back to Sign In
+              </Text>
+            </Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -216,104 +277,73 @@ export default function VerifyEmailScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
   keyboardView: {
     flex: 1,
   },
-  container: {
+  scrollContainer: {
     flexGrow: 1,
-    paddingHorizontal: theme.spacing.xxl,
-    paddingVertical: theme.spacing.xxxl,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+  },
+  headerSection: {
+    marginBottom: 20,
+    marginTop: 8,
+  },
+  iconSquircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: theme.borderRadius.round,
-    backgroundColor: theme.colors.primarySubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: theme.spacing.xl,
-  },
-  icon: {
-    fontSize: 40,
+    marginBottom: 16,
   },
   title: {
-    fontSize: theme.fontSize.title,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.sm,
-    textAlign: 'center',
+    letterSpacing: -0.6,
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
+    lineHeight: 22,
   },
-  emailText: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
-    marginVertical: theme.spacing.sm - 2,
-    textAlign: 'center',
-  },
-  instructions: {
-    fontSize: theme.fontSize.md,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 20,
-    marginTop: theme.spacing.md,
-    marginBottom: theme.spacing.xl,
-    paddingHorizontal: theme.spacing.md,
-  },
-  otpInputContainer: {
-    width: '100%',
-    marginBottom: theme.spacing.lg,
-  },
-  otpInput: {
-    textAlign: 'center',
-    fontSize: theme.fontSize.title,
-    fontWeight: theme.fontWeight.bold,
-    letterSpacing: 8,
-    height: 56,
-  },
-  successBox: {
-    backgroundColor: theme.colors.successBg,
+  successBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: theme.colors.successBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginVertical: theme.spacing.sm + 2,
-    width: '100%',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    gap: 10,
   },
-  successText: {
-    color: theme.colors.successText,
-    fontSize: theme.fontSize.md,
-    textAlign: 'center',
-  },
-  errorBox: {
-    backgroundColor: theme.colors.errorBg,
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: theme.colors.errorBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginVertical: theme.spacing.sm + 2,
-    width: '100%',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    gap: 10,
   },
-  errorText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.md,
-    textAlign: 'center',
+  bannerIcon: {
+    marginTop: 1,
   },
-  actions: {
-    width: '100%',
-    marginTop: theme.spacing.md,
-    gap: theme.spacing.sm + 2,
+  formSection: {
+    gap: 8,
   },
-  actionBtn: {
-    width: '100%',
-    marginVertical: 0,
+  inputLabel: {
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  submitBtn: {
+    marginTop: 8,
+  },
+  resendBtn: {
+    marginTop: 4,
+  },
+  backLinkBtn: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
   },
 });

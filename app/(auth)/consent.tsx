@@ -1,3 +1,14 @@
+/**
+ * app/(auth)/consent.tsx
+ * Post-Auth Consent screen ("Confirm to Continue") for App Steps:
+ * - Clean 24dp horizontal padding with Plus Jakarta Sans typography.
+ * - AppInput for Display Name (2-32 chars).
+ * - Accessible >= 48dp AppCheckbox rows with Acid Lime #C6F36B checked state.
+ * - Zero emojis, no beta wording.
+ * - Acid Lime "Confirm & Continue" AppButton and subtle "Sign out" action.
+ * - Preserves all existing validations and accept_terms RPC calls.
+ */
+
 import React, { useState } from 'react';
 import {
   View,
@@ -6,17 +17,21 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  TouchableOpacity,
+  Pressable,
 } from 'react-native';
-import { Button, Input } from '../../src/components/ui';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
+import { AppButton, AppInput, AppCheckbox } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { useAuth } from '../../src/features/auth';
-import { theme } from '../../src/theme';
+import { useTheme } from '../../src/context/ThemeContext';
 
 export default function ConsentScreen() {
   const router = useRouter();
   const { user, profile, refreshProfile, signOut } = useAuth();
+  const { colors, typography, isDark } = useTheme();
 
   const initialName = profile?.display_name || '';
   const [prevProfileName, setPrevProfileName] = useState(initialName);
@@ -87,196 +102,209 @@ export default function ConsentScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.keyboardView}
-    >
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.title}>Confirm to Continue</Text>
-        <Text style={styles.subtitle}>
-          To participate in App Steps, please confirm that you meet our age requirement and agree to our terms.
-        </Text>
-
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{errorMessage}</Text>
-          </View>
-        ) : null}
-
-        <Input
-          label="Display Name"
-          placeholder="e.g. Alex B."
-          value={displayName}
-          onChangeText={setDisplayName}
-          maxLength={32}
-          helperText="Your profile name displayed across your dashboard and challenges (2-32 chars)."
-        />
-
-        {/* 18+ Attestation Checkbox */}
-        <TouchableOpacity
-          style={styles.checkboxContainer}
-          activeOpacity={0.7}
-          onPress={() => setAdultAttested(!adultAttested)}
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['bottom', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.keyboardView}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContainer}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <View style={[styles.checkbox, adultAttested && styles.checkboxChecked]}>
-            {adultAttested ? <Text style={styles.checkmark}>✓</Text> : null}
+          {/* Header */}
+          <View style={styles.headerSection}>
+            <Text
+              style={[
+                typography.h1,
+                styles.title,
+                { color: colors.textPrimary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              Confirm to Continue
+            </Text>
+            <Text
+              style={[
+                typography.bodyL,
+                styles.subtitle,
+                { color: colors.textSecondary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              To participate in App Steps, please confirm your display name, age requirement, and agreement to our terms.
+            </Text>
           </View>
-          <Text style={styles.checkboxLabel}>
-            I attest that I am 18 years of age or older. (Required for beta participation)
-          </Text>
-        </TouchableOpacity>
 
-        {/* Terms & Privacy Checkbox */}
-        <TouchableOpacity
-          style={styles.checkboxContainer}
-          activeOpacity={0.7}
-          onPress={() => setTermsAccepted(!termsAccepted)}
-        >
-          <View style={[styles.checkbox, termsAccepted && styles.checkboxChecked]}>
-            {termsAccepted ? <Text style={styles.checkmark}>✓</Text> : null}
+          {/* Error Banner */}
+          {errorMessage ? (
+            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <Feather name="alert-circle" size={16} color={colors.coral} style={styles.errorIcon} />
+              <Text style={[typography.bodyS, styles.errorText, { color: colors.coral }]}>
+                {errorMessage}
+              </Text>
+            </View>
+          ) : null}
+
+          {/* Input Section */}
+          <View style={styles.formSection}>
+            <AppInput
+              label="Display Name"
+              placeholder="e.g. Alex B."
+              value={displayName}
+              onChangeText={setDisplayName}
+              maxLength={32}
+              helperText="Your profile name displayed across your dashboard and challenges (2-32 chars)."
+              autoCapitalize="words"
+            />
           </View>
-          <Text style={styles.checkboxLabel}>
-            I accept the Terms of Service and Privacy Notice.
-          </Text>
-        </TouchableOpacity>
 
-        <View style={styles.policyLinksRow}>
-          <TouchableOpacity
-            style={styles.policyLink}
-            onPress={() => router.push('/terms')}
-            accessibilityRole="button"
-            accessibilityLabel="Read Terms of Service"
-          >
-            <Text style={styles.policyLinkText}>Terms of Service</Text>
-          </TouchableOpacity>
-          <Text style={styles.policyLinkDot}>•</Text>
-          <TouchableOpacity
-            style={styles.policyLink}
-            onPress={() => router.push('/privacy')}
-            accessibilityRole="button"
-            accessibilityLabel="Read Privacy Policy"
-          >
-            <Text style={styles.policyLinkText}>Privacy Policy</Text>
-          </TouchableOpacity>
-        </View>
+          {/* Accessible Checkbox Rows (No Emojis, No Beta Wording) */}
+          <View style={styles.checkboxSection}>
+            <AppCheckbox
+              checked={adultAttested}
+              onPress={() => setAdultAttested(!adultAttested)}
+              label="I attest that I am 18 years of age or older."
+            />
 
-        <Button
-          title="Confirm & Continue"
-          variant="primary"
-          onPress={handleConfirm}
-          isLoading={isSubmitting}
-          disabled={!canProceed || isSubmitting}
-          style={styles.submitBtn}
-        />
+            <AppCheckbox
+              checked={termsAccepted}
+              onPress={() => setTermsAccepted(!termsAccepted)}
+              label="I accept the Terms of Service and Privacy Notice."
+            />
 
-        <View style={styles.footer}>
-          <TouchableOpacity onPress={handleSignOut} disabled={isSubmitting}>
-            <Text style={styles.footerLink}>Sign out</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+            {/* Policy Links Row */}
+            <View style={styles.policyRow}>
+              <Pressable
+                onPress={() => router.push('/terms')}
+                accessibilityRole="button"
+                accessibilityLabel="Read Terms of Service"
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                style={styles.policyBtn}
+              >
+                <Text style={[typography.caption, { color: colors.blue }]}>
+                  Terms of Service
+                </Text>
+              </Pressable>
+              <Text style={[styles.policyDot, { color: colors.textTertiary }]}>·</Text>
+              <Pressable
+                onPress={() => router.push('/privacy')}
+                accessibilityRole="button"
+                accessibilityLabel="Read Privacy Policy"
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                style={styles.policyBtn}
+              >
+                <Text style={[typography.caption, { color: colors.blue }]}>
+                  Privacy Policy
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Confirm & Continue Primary CTA */}
+          <AppButton
+            title="Confirm & Continue"
+            variant="primary"
+            size="lg"
+            onPress={handleConfirm}
+            isLoading={isSubmitting}
+            disabled={!canProceed || isSubmitting}
+            style={styles.submitBtn}
+          />
+
+          {/* Sign Out Action */}
+          <View style={styles.footerSection}>
+            <Pressable
+              onPress={handleSignOut}
+              disabled={isSubmitting}
+              accessibilityRole="button"
+              accessibilityLabel="Sign out"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={styles.signOutBtn}
+            >
+              <Text style={[typography.body, { color: colors.textSecondary }]}>
+                Sign out
+              </Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
   keyboardView: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
-  container: {
-    paddingHorizontal: theme.spacing.xxl,
-    paddingVertical: theme.spacing.xxxl,
+  scrollContainer: {
     flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingVertical: 20,
     justifyContent: 'center',
+  },
+  headerSection: {
+    marginBottom: 20,
   },
   title: {
-    fontSize: theme.fontSize.title,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.sm - 2,
+    letterSpacing: -0.6,
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.xxl,
     lineHeight: 22,
   },
-  errorBox: {
-    backgroundColor: theme.colors.errorBg,
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: theme.colors.errorBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    gap: 10,
+  },
+  errorIcon: {
+    marginTop: 1,
   },
   errorText: {
-    color: theme.colors.error,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
-  },
-  checkboxContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: theme.spacing.lg,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: theme.spacing.md,
-    marginTop: 2,
-    backgroundColor: theme.colors.surface,
-  },
-  checkboxChecked: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
-  },
-  checkmark: {
-    color: theme.colors.textLight,
-    fontSize: 14,
-    fontWeight: theme.fontWeight.bold,
-  },
-  checkboxLabel: {
     flex: 1,
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    lineHeight: 20,
+    fontWeight: '500',
+  },
+  formSection: {
+    marginBottom: 12,
+  },
+  checkboxSection: {
+    marginVertical: 10,
+  },
+  policyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 36,
+    gap: 8,
+    marginTop: 2,
+    marginBottom: 20,
+  },
+  policyBtn: {
+    minHeight: 32,
+    justifyContent: 'center',
+  },
+  policyDot: {
+    fontSize: 10,
   },
   submitBtn: {
-    marginTop: theme.spacing.sm,
-    marginBottom: theme.spacing.xl,
+    marginTop: 8,
   },
-  policyLinksRow: {
-    flexDirection: 'row',
+  footerSection: {
+    marginTop: 16,
     alignItems: 'center',
-    gap: theme.spacing.sm,
-    marginTop: -theme.spacing.sm,
-    marginBottom: theme.spacing.lg,
   },
-  policyLink: {
-    paddingVertical: 4,
-  },
-  policyLinkText: {
-    fontSize: theme.fontSize.xs + 1,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  policyLinkDot: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-  },
-  footer: {
+  signOutBtn: {
+    minHeight: 48,
+    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: theme.spacing.md,
-  },
-  footerLink: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.textMuted,
+    paddingHorizontal: 16,
   },
 });

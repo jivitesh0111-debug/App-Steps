@@ -1,3 +1,17 @@
+/**
+ * app/groups/create.tsx
+ * Create Challenge Group screen for App Steps:
+ * - Adheres strictly to App Steps Design Rules (Sections 1, 4, 5, 8, 11, 12, 15):
+ *   - Themed canvas: colors.bg (#000000 Pure-Black Dark / #F5F5F0 Light).
+ *   - Top header with >= 48x48dp back button (Feather arrow-left) and center title.
+ *   - Lilac squircle (48x48dp, lilacSoft) with Feather users vector icon.
+ *   - Clean AppCard sections for Group Details and Linked Project.
+ *   - Dual sprint duration selector pills (15-Day and 30-Day) in Acid Lime.
+ *   - Project linking (Create matching project or Select existing eligible project).
+ *   - Primary CTA in Acid Lime (#C6F36B) with PlusJakartaSans_700Bold.
+ *   - Zero emojis anywhere — crisp monochrome Feather vector icons only.
+ */
+
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
@@ -10,8 +24,10 @@ import {
   Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
+import { Feather } from '@expo/vector-icons';
 import { useAuth } from '../../src/features/auth';
 import { listUserProjects } from '../../src/features/projects';
 import {
@@ -25,9 +41,9 @@ import {
   getEligibleProjectsForGroup,
   parseGroupError,
 } from '../../src/services/groups.service';
-import { Button, Input } from '../../src/components/ui';
+import { AppButton, AppInput, AppCard } from '../../src/components/ui';
 import { DatePickerField } from '../../src/components';
-import { theme } from '../../src/theme';
+import { useTheme } from '../../src/context/ThemeContext';
 import { Project, ProjectCategory } from '../../src/types';
 
 const CATEGORIES: { label: string; value: ProjectCategory }[] = [
@@ -41,6 +57,7 @@ const CATEGORIES: { label: string; value: ProjectCategory }[] = [
 export default function CreateChallengeGroupScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
+  const { colors, typography, isDark } = useTheme();
 
   const timezoneName = profile?.timezone_name || 'UTC';
   const todayDate = useMemo(() => getProjectTodayDate(timezoneName), [timezoneName]);
@@ -255,165 +272,277 @@ export default function CreateChallengeGroupScreen() {
   // Render Post-Creation Success View
   if (createdGroup) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <ScrollView contentContainerStyle={styles.scrollContent}>
-          <View style={styles.successCard}>
-            <View style={styles.successIconBadge}>
-              <Text style={styles.successIconText}>🎉</Text>
+          <AppCard style={styles.successCard}>
+            <View style={[styles.successIconBadge, { backgroundColor: colors.limeSoft }]}>
+              <Feather name="check-circle" size={36} color={colors.lime} />
             </View>
 
-            <Text style={styles.successTitle} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[
+                styles.successTitle,
+                { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
               Group Created!
             </Text>
-            <Text style={styles.successSubtitle} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[
+                styles.successSubtitle,
+                { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
               Your {durationDays}-day challenge group &ldquo;{createdGroup.groupName}&rdquo; is ready.
             </Text>
 
-            <View style={styles.inviteBox}>
-              <Text style={styles.inviteBoxLabel} maxFontSizeMultiplier={1.3}>
+            <View
+              style={[
+                styles.inviteBox,
+                { backgroundColor: colors.surfaceTint, borderColor: colors.border },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.inviteBoxLabel,
+                  { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
                 ONE-TIME INVITE CODE
               </Text>
               <Text
-                style={styles.inviteTokenText}
+                style={[
+                  styles.inviteTokenText,
+                  { color: colors.textPrimary },
+                ]}
                 selectable={true}
                 maxFontSizeMultiplier={1.3}
               >
                 {createdGroup.inviteToken}
               </Text>
               <View style={styles.inviteButtonRow}>
-                <TouchableOpacity
-                  style={[styles.copyBtn, copiedInvite && styles.copyBtnSuccess]}
-                  onPress={() => handleCopyInviteCode(createdGroup.inviteToken)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Copy Invite Code to Clipboard"
-                >
-                  <Text style={styles.copyBtnText} maxFontSizeMultiplier={1.3}>
-                    {copiedInvite ? '✓ Code Copied to Clipboard' : '📋 Copy Code'}
-                  </Text>
-                </TouchableOpacity>
+                <View style={styles.inviteButtonFlex}>
+                  <AppButton
+                    title={copiedInvite ? 'Copied' : 'Copy Code'}
+                    variant={copiedInvite ? 'primary' : 'secondary'}
+                    size="sm"
+                    leftIcon={
+                      <Feather
+                        name={copiedInvite ? 'check' : 'copy'}
+                        size={15}
+                        color={copiedInvite ? '#242424' : colors.textPrimary}
+                      />
+                    }
+                    onPress={() => handleCopyInviteCode(createdGroup.inviteToken)}
+                  />
+                </View>
 
-                <TouchableOpacity
-                  style={styles.shareBtn}
-                  onPress={() => handleShareInvite(createdGroup.inviteToken)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Share Invite Link or Code"
-                >
-                  <Text style={styles.shareBtnText} maxFontSizeMultiplier={1.3}>
-                    🔗 Share Invite
-                  </Text>
-                </TouchableOpacity>
+                <View style={styles.inviteButtonFlex}>
+                  <AppButton
+                    title="Share Invite"
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Feather name="share-2" size={15} color={colors.textPrimary} />}
+                    onPress={() => handleShareInvite(createdGroup.inviteToken)}
+                  />
+                </View>
               </View>
             </View>
 
-            <View style={styles.infoBanner}>
-              <Text style={styles.infoBannerText} maxFontSizeMultiplier={1.3}>
-                💡 Share this 64-character invite code with peers. They can paste it on the &ldquo;Join with Code&rdquo; screen to join your challenge. The code expires when the sprint starts ({formatDisplayDate(startDate)}).
+            <View
+              style={[
+                styles.infoBanner,
+                { backgroundColor: colors.surfaceTint, borderColor: colors.border },
+              ]}
+            >
+              <Feather name="info" size={16} color={colors.blue} style={styles.infoBannerIcon} />
+              <Text
+                style={[
+                  styles.infoBannerText,
+                  { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                Share this 64-character invite code with peers. They can paste it on the &ldquo;Join with Code&rdquo; screen to join your challenge. The code expires when the sprint starts ({formatDisplayDate(startDate)}).
               </Text>
             </View>
 
             <View style={styles.successActions}>
-              <Button
+              <AppButton
                 title="Go to Group & Leaderboard"
                 variant="primary"
+                size="lg"
                 onPress={() => router.replace(`/groups/${createdGroup.groupId}`)}
-                style={styles.actionBtnFull}
               />
-              <Button
+              <AppButton
                 title="Return to Dashboard"
-                variant="outline"
+                variant="secondary"
+                size="lg"
                 onPress={() => router.replace('/')}
-                style={styles.actionBtnFull}
               />
             </View>
-          </View>
+          </AppCard>
         </ScrollView>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardAvoid}
       >
+        {/* Top Header */}
+        <View style={[styles.headerBar, { borderBottomColor: colors.border }]}>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={styles.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel and go back"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Feather name="arrow-left" size={24} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <Text
+            style={[
+              styles.screenHeaderTitle,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+          >
+            Create Group
+          </Text>
+          <View style={styles.headerSpacer} />
+        </View>
+
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Header */}
-          <View style={styles.headerRow}>
-            <TouchableOpacity
-              onPress={() => router.back()}
-              style={styles.backBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-            >
-              <Text style={styles.backBtnText} maxFontSizeMultiplier={1.3}>← Cancel</Text>
-            </TouchableOpacity>
-            <Text style={styles.screenTitle} maxFontSizeMultiplier={1.3}>
-              New Challenge Group
-            </Text>
-            <View style={styles.headerSpacer} />
+          {/* Hero Section */}
+          <View style={styles.heroRow}>
+            <View style={[styles.heroSquircle, { backgroundColor: colors.lilacSoft }]}>
+              <Feather name="users" size={24} color={isDark ? colors.lilac : '#7C3AED'} />
+            </View>
+            <View style={styles.heroTextWrap}>
+              <Text
+                style={[
+                  styles.heroTitle,
+                  { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                Create Challenge Group
+              </Text>
+              <Text
+                style={[
+                  styles.heroSubtitle,
+                  { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                Form a private challenge group, recruit peers with an invite code, and compare daily progress on a shared leaderboard.
+              </Text>
+            </View>
           </View>
-
-          <Text style={styles.screenSubtitle} maxFontSizeMultiplier={1.3}>
-            Form a private challenge group, recruit peers with an invite code, and compare daily progress on a shared leaderboard.
-          </Text>
 
           {/* Error Banner */}
           {errorMessage ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>
+            <View
+              style={[
+                styles.errorBanner,
+                { backgroundColor: colors.coralSoft, borderColor: colors.coral },
+              ]}
+            >
+              <Feather name="alert-circle" size={18} color={colors.coral} />
+              <Text
+                style={[
+                  styles.errorBannerText,
+                  { color: colors.coral, fontFamily: typography.fontFamilies.medium },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
                 {errorMessage}
               </Text>
             </View>
           ) : null}
 
           {/* Section: Group Info */}
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
+          <AppCard style={styles.sectionCard}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
               1. Group Details
             </Text>
 
-            <Input
-              label="Group Name *"
-              placeholder="e.g. November Ship Sprint"
-              value={name}
-              onChangeText={handleNameChange}
-              error={nameError}
-              helperText="3 to 60 characters. Visible to all members."
-            />
+            <View style={styles.fieldGroup}>
+              <AppInput
+                label="Group Name *"
+                placeholder="e.g. November Ship Sprint"
+                value={name}
+                onChangeText={handleNameChange}
+                error={nameError}
+                helperText="3 to 60 characters. Visible to all members."
+                focusAccent="blue"
+              />
+            </View>
 
-            <Input
-              label="Description (Optional)"
-              placeholder="What are we building or committing to achieve together?"
-              value={description}
-              onChangeText={setDescription}
-              multiline
-              numberOfLines={3}
-              helperText="Describe group goals, guidelines, or daily standards."
-            />
+            <View style={styles.fieldGroup}>
+              <AppInput
+                label="Description (Optional)"
+                placeholder="What are we building or committing to achieve together?"
+                value={description}
+                onChangeText={setDescription}
+                multiline
+                numberOfLines={3}
+                helperText="Describe group goals, guidelines, or daily standards."
+                focusAccent="blue"
+              />
+            </View>
 
             {/* Duration Selector */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>
-                Challenge Duration <Text style={styles.requiredAsterisk}>*</Text>
+              <Text
+                style={[
+                  styles.fieldLabel,
+                  { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                Challenge Duration <Text style={{ color: colors.coral }}>*</Text>
               </Text>
               <View style={styles.durationToggleRow}>
                 <TouchableOpacity
                   style={[
                     styles.durationToggleBtn,
-                    durationDays === 15 && styles.durationToggleBtnActive,
+                    {
+                      backgroundColor: durationDays === 15 ? colors.limeSoft : colors.surfaceTint,
+                      borderColor: durationDays === 15 ? colors.lime : colors.border,
+                    },
                   ]}
                   onPress={() => setDurationDays(15)}
                   accessibilityRole="button"
                   accessibilityLabel="15 Days duration"
+                  activeOpacity={0.8}
                 >
                   <Text
                     style={[
                       styles.durationToggleBtnText,
-                      durationDays === 15 && styles.durationToggleBtnTextActive,
+                      {
+                        color: durationDays === 15 ? colors.textPrimary : colors.textSecondary,
+                        fontFamily: typography.fontFamilies.bold,
+                      },
                     ]}
                     maxFontSizeMultiplier={1.3}
                   >
@@ -422,7 +551,10 @@ export default function CreateChallengeGroupScreen() {
                   <Text
                     style={[
                       styles.durationToggleSub,
-                      durationDays === 15 && styles.durationToggleSubActive,
+                      {
+                        color: durationDays === 15 ? (isDark ? colors.lime : '#3E6B00') : colors.textTertiary,
+                        fontFamily: typography.fontFamilies.medium,
+                      },
                     ]}
                     maxFontSizeMultiplier={1.3}
                   >
@@ -433,16 +565,23 @@ export default function CreateChallengeGroupScreen() {
                 <TouchableOpacity
                   style={[
                     styles.durationToggleBtn,
-                    durationDays === 30 && styles.durationToggleBtnActive,
+                    {
+                      backgroundColor: durationDays === 30 ? colors.limeSoft : colors.surfaceTint,
+                      borderColor: durationDays === 30 ? colors.lime : colors.border,
+                    },
                   ]}
                   onPress={() => setDurationDays(30)}
                   accessibilityRole="button"
                   accessibilityLabel="30 Days duration"
+                  activeOpacity={0.8}
                 >
                   <Text
                     style={[
                       styles.durationToggleBtnText,
-                      durationDays === 30 && styles.durationToggleBtnTextActive,
+                      {
+                        color: durationDays === 30 ? colors.textPrimary : colors.textSecondary,
+                        fontFamily: typography.fontFamilies.bold,
+                      },
                     ]}
                     maxFontSizeMultiplier={1.3}
                   >
@@ -451,7 +590,10 @@ export default function CreateChallengeGroupScreen() {
                   <Text
                     style={[
                       styles.durationToggleSub,
-                      durationDays === 30 && styles.durationToggleSubActive,
+                      {
+                        color: durationDays === 30 ? (isDark ? colors.lime : '#3E6B00') : colors.textTertiary,
+                        fontFamily: typography.fontFamilies.medium,
+                      },
                     ]}
                     maxFontSizeMultiplier={1.3}
                   >
@@ -473,32 +615,56 @@ export default function CreateChallengeGroupScreen() {
               error={startDateError}
               helperText={`Challenge starts in timezone ${timezoneName}. Must be tomorrow or later.`}
             />
-          </View>
+          </AppCard>
 
           {/* Section: Linked Project */}
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
+          <AppCard style={styles.sectionCard}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
               2. Your Linked Project
             </Text>
-            <Text style={styles.sectionDesc} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[
+                styles.sectionDesc,
+                { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
               Every group member links an individual project whose start date and duration match the group window exactly. Daily logs from your project feed your group leaderboard score.
             </Text>
 
             {/* Project Mode Toggle */}
-            <View style={styles.projectModeTabs}>
+            <View
+              style={[
+                styles.projectModeTabs,
+                { backgroundColor: colors.surfaceTint, borderColor: colors.border },
+              ]}
+            >
               <TouchableOpacity
                 style={[
                   styles.projectModeTab,
-                  projectMode === 'create' && styles.projectModeTabActive,
+                  projectMode === 'create' && [
+                    styles.projectModeTabActive,
+                    { backgroundColor: colors.surface },
+                  ],
                 ]}
                 onPress={() => setProjectMode('create')}
                 accessibilityRole="button"
                 accessibilityLabel="Create matching project"
+                activeOpacity={0.8}
               >
                 <Text
                   style={[
                     styles.projectModeTabText,
-                    projectMode === 'create' && styles.projectModeTabTextActive,
+                    {
+                      color: projectMode === 'create' ? colors.textPrimary : colors.textSecondary,
+                      fontFamily: projectMode === 'create' ? typography.fontFamilies.bold : typography.fontFamilies.medium,
+                    },
                   ]}
                   maxFontSizeMultiplier={1.3}
                 >
@@ -509,16 +675,23 @@ export default function CreateChallengeGroupScreen() {
               <TouchableOpacity
                 style={[
                   styles.projectModeTab,
-                  projectMode === 'select' && styles.projectModeTabActive,
+                  projectMode === 'select' && [
+                    styles.projectModeTabActive,
+                    { backgroundColor: colors.surface },
+                  ],
                 ]}
                 onPress={() => setProjectMode('select')}
                 accessibilityRole="button"
                 accessibilityLabel="Select existing project"
+                activeOpacity={0.8}
               >
                 <Text
                   style={[
                     styles.projectModeTabText,
-                    projectMode === 'select' && styles.projectModeTabTextActive,
+                    {
+                      color: projectMode === 'select' ? colors.textPrimary : colors.textSecondary,
+                      fontFamily: projectMode === 'select' ? typography.fontFamilies.bold : typography.fontFamilies.medium,
+                    },
                   ]}
                   maxFontSizeMultiplier={1.3}
                 >
@@ -529,86 +702,143 @@ export default function CreateChallengeGroupScreen() {
 
             {projectMode === 'create' ? (
               <View style={styles.inlineProjectForm}>
-                <Input
-                  label="Project Name *"
-                  placeholder={name ? `My ${name} Work` : 'e.g. Build Mobile App Feature'}
-                  value={projectName}
-                  onChangeText={setProjectName}
-                  error={projectNameError}
-                  helperText="Defaults to your group name if left blank."
-                />
+                <View style={styles.fieldGroup}>
+                  <AppInput
+                    label="Project Name *"
+                    placeholder={name ? `My ${name} Work` : 'e.g. Build Mobile App Feature'}
+                    value={projectName}
+                    onChangeText={setProjectName}
+                    error={projectNameError}
+                    helperText="Defaults to your group name if left blank."
+                    focusAccent="blue"
+                  />
+                </View>
 
                 {/* Category Picker */}
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>
-                    Category <Text style={styles.requiredAsterisk}>*</Text>
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                    maxFontSizeMultiplier={1.3}
+                  >
+                    Category <Text style={{ color: colors.coral }}>*</Text>
                   </Text>
                   <View style={styles.categoryPillsRow}>
-                    {CATEGORIES.map((cat) => (
-                      <TouchableOpacity
-                        key={cat.value}
-                        style={[
-                          styles.categoryPill,
-                          projectCategory === cat.value && styles.categoryPillActive,
-                        ]}
-                        onPress={() => setProjectCategory(cat.value)}
-                        accessibilityRole="button"
-                        accessibilityLabel={cat.label}
-                      >
-                        <Text
+                    {CATEGORIES.map((cat) => {
+                      const isActive = projectCategory === cat.value;
+                      return (
+                        <TouchableOpacity
+                          key={cat.value}
                           style={[
-                            styles.categoryPillText,
-                            projectCategory === cat.value && styles.categoryPillTextActive,
+                            styles.categoryPill,
+                            {
+                              backgroundColor: isActive ? colors.lilacSoft : colors.surfaceTint,
+                              borderColor: isActive ? colors.lilac : colors.border,
+                            },
                           ]}
-                          maxFontSizeMultiplier={1.3}
+                          onPress={() => setProjectCategory(cat.value)}
+                          accessibilityRole="button"
+                          accessibilityLabel={cat.label}
+                          activeOpacity={0.8}
                         >
-                          {cat.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
+                          <Text
+                            style={[
+                              styles.categoryPillText,
+                              {
+                                color: isActive
+                                  ? (isDark ? colors.lilac : '#6D28D9')
+                                  : colors.textSecondary,
+                                fontFamily: isActive ? typography.fontFamilies.bold : typography.fontFamilies.medium,
+                              },
+                            ]}
+                            maxFontSizeMultiplier={1.3}
+                          >
+                            {cat.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 </View>
 
                 {projectCategory === 'other' ? (
-                  <Input
-                    label="Custom Category Name *"
-                    placeholder="e.g. Writing, Fitness, Music"
-                    value={customCategory}
-                    onChangeText={setCustomCategory}
-                    error={customCategoryError}
-                  />
+                  <View style={styles.fieldGroup}>
+                    <AppInput
+                      label="Custom Category Name *"
+                      placeholder="e.g. Writing, Fitness, Music"
+                      value={customCategory}
+                      onChangeText={setCustomCategory}
+                      error={customCategoryError}
+                      focusAccent="blue"
+                    />
+                  </View>
                 ) : null}
 
-                <Input
-                  label="Personal Scope / Outcome (Optional)"
-                  placeholder="What will you specifically complete during this sprint?"
-                  value={projectDescription}
-                  onChangeText={setProjectDescription}
-                  multiline
-                  numberOfLines={2}
-                />
+                <View style={styles.fieldGroup}>
+                  <AppInput
+                    label="Personal Scope / Outcome (Optional)"
+                    placeholder="What will you specifically complete during this sprint?"
+                    value={projectDescription}
+                    onChangeText={setProjectDescription}
+                    multiline
+                    numberOfLines={2}
+                    focusAccent="blue"
+                  />
+                </View>
 
-                <View style={styles.alignedNoticeBox}>
-                  <Text style={styles.alignedNoticeText} maxFontSizeMultiplier={1.3}>
-                    ✓ Locked to group settings: <Text style={styles.boldText}>{durationDays} Days</Text>, starting <Text style={styles.boldText}>{formatDisplayDate(startDate)}</Text> ({timezoneName}).
+                <View
+                  style={[
+                    styles.alignedNoticeBox,
+                    { backgroundColor: colors.surfaceTint, borderColor: colors.border },
+                  ]}
+                >
+                  <Feather name="lock" size={14} color={colors.blue} style={{ marginRight: 8 }} />
+                  <Text
+                    style={[
+                      styles.alignedNoticeText,
+                      { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular },
+                    ]}
+                    maxFontSizeMultiplier={1.3}
+                  >
+                    Locked to group settings: <Text style={{ color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }}>{durationDays} Days</Text>, starting <Text style={{ color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }}>{formatDisplayDate(startDate)}</Text> ({timezoneName}).
                   </Text>
                 </View>
               </View>
             ) : (
               <View style={styles.existingProjectsList}>
                 {eligibleProjects.length === 0 ? (
-                  <View style={styles.noEligibleBox}>
-                    <Text style={styles.noEligibleTitle} maxFontSizeMultiplier={1.3}>
+                  <View
+                    style={[
+                      styles.noEligibleBox,
+                      { backgroundColor: colors.surfaceTint, borderColor: colors.border },
+                    ]}
+                  >
+                    <Feather name="folder" size={28} color={colors.textTertiary} style={{ marginBottom: 8 }} />
+                    <Text
+                      style={[
+                        styles.noEligibleTitle,
+                        { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+                      ]}
+                      maxFontSizeMultiplier={1.3}
+                    >
                       No Eligible Projects Found
                     </Text>
-                    <Text style={styles.noEligibleText} maxFontSizeMultiplier={1.3}>
-                      You don’t have an active project starting on {formatDisplayDate(startDate)} with duration of {durationDays} days in {timezoneName}.
+                    <Text
+                      style={[
+                        styles.noEligibleText,
+                        { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular },
+                      ]}
+                      maxFontSizeMultiplier={1.3}
+                    >
+                      You don&rsquo;t have an active project starting on {formatDisplayDate(startDate)} with duration of {durationDays} days in {timezoneName}.
                     </Text>
-                    <Button
+                    <AppButton
                       title="Switch to Create New Project"
-                      variant="outline"
+                      variant="secondary"
+                      size="sm"
                       onPress={() => setProjectMode('create')}
-                      style={styles.switchModeBtn}
                     />
                   </View>
                 ) : (
@@ -619,25 +849,50 @@ export default function CreateChallengeGroupScreen() {
                         key={p.id}
                         style={[
                           styles.projectSelectCard,
-                          isSelected && styles.projectSelectCardActive,
+                          {
+                            backgroundColor: isSelected ? colors.limeSoft : colors.surfaceTint,
+                            borderColor: isSelected ? colors.lime : colors.border,
+                          },
                         ]}
                         onPress={() => setSelectedProjectId(p.id)}
                         accessibilityRole="radio"
                         accessibilityState={{ selected: isSelected }}
+                        activeOpacity={0.8}
                       >
-                        <View style={styles.projectSelectRadio}>
-                          <View
-                            style={[
-                              styles.radioCircle,
-                              isSelected && styles.radioCircleActive,
-                            ]}
-                          />
+                        <View
+                          style={[
+                            styles.projectSelectRadio,
+                            { borderColor: isSelected ? colors.lime : colors.border },
+                          ]}
+                        >
+                          {isSelected && (
+                            <View
+                              style={[
+                                styles.radioCircleActive,
+                                { backgroundColor: colors.lime },
+                              ]}
+                            />
+                          )}
                         </View>
                         <View style={styles.projectSelectInfo}>
-                          <Text style={styles.projectSelectTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          <Text
+                            style={[
+                              styles.projectSelectTitle,
+                              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+                            ]}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.3}
+                          >
                             {p.name}
                           </Text>
-                          <Text style={styles.projectSelectMeta} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          <Text
+                            style={[
+                              styles.projectSelectMeta,
+                              { color: colors.textSecondary, fontFamily: typography.fontFamilies.medium },
+                            ]}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.3}
+                          >
                             {p.category.toUpperCase()} • Starts {formatDisplayDate(p.start_date)}
                           </Text>
                         </View>
@@ -647,16 +902,16 @@ export default function CreateChallengeGroupScreen() {
                 )}
               </View>
             )}
-          </View>
+          </AppCard>
 
           {/* Submit Button */}
           <View style={styles.submitSection}>
-            <Button
-              title={isLoading ? 'Creating Group...' : 'Create Challenge Group'}
+            <AppButton
+              title={isLoading ? 'Creating Challenge Group...' : 'Create Challenge Group'}
               variant="primary"
+              size="lg"
               onPress={handleCreate}
-              disabled={isLoading}
-              style={styles.actionBtnFull}
+              isLoading={isLoading}
             />
           </View>
         </ScrollView>
@@ -668,142 +923,133 @@ export default function CreateChallengeGroupScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
   keyboardAvoid: {
     flex: 1,
   },
-  scrollContent: {
-    padding: theme.spacing.lg,
-    paddingBottom: theme.spacing.xxxl,
-  },
-  headerRow: {
+  headerBar: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: theme.spacing.sm,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
   },
   backBtn: {
-    paddingVertical: theme.spacing.xs,
-    paddingRight: theme.spacing.sm,
+    minWidth: 48,
+    minHeight: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  backBtnText: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  screenTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+  screenHeaderTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    textAlign: 'center',
   },
   headerSpacer: {
-    width: 60,
+    width: 48,
   },
-  screenSubtitle: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.lg,
-    lineHeight: 20,
+  scrollContent: {
+    padding: 16,
+    paddingBottom: 40,
+    gap: 16,
   },
-  errorBanner: {
-    backgroundColor: theme.colors.errorBg,
-    borderColor: theme.colors.errorBorder,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+  heroRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    paddingVertical: 6,
   },
-  errorBannerText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.sm,
+  heroSquircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
   },
-  sectionCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.lg,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    elevation: 1,
+  heroTextWrap: {
+    flex: 1,
   },
-  sectionTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
+  heroTitle: {
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.5,
+    marginBottom: 4,
   },
-  sectionDesc: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.md,
+  heroSubtitle: {
+    fontSize: 13,
     lineHeight: 18,
   },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    gap: 10,
+  },
+  errorBannerText: {
+    fontSize: 13,
+    lineHeight: 18,
+    flex: 1,
+  },
+  sectionCard: {
+    padding: 18,
+    borderRadius: 20,
+    gap: 14,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+  },
+  sectionDesc: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: -6,
+  },
   fieldGroup: {
-    marginBottom: theme.spacing.md,
+    gap: 6,
   },
   fieldLabel: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  requiredAsterisk: {
-    color: theme.colors.error,
+    fontSize: 13,
+    lineHeight: 18,
   },
   durationToggleRow: {
     flexDirection: 'row',
-    gap: theme.spacing.sm,
+    gap: 12,
   },
   durationToggleBtn: {
     flex: 1,
-    paddingVertical: theme.spacing.md,
-    paddingHorizontal: theme.spacing.sm,
-    borderRadius: theme.borderRadius.md,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 16,
     borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
     alignItems: 'center',
   },
-  durationToggleBtnActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primaryLight,
-  },
   durationToggleBtnText: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textSecondary,
-  },
-  durationToggleBtnTextActive: {
-    color: theme.colors.primaryHover,
+    fontSize: 16,
+    lineHeight: 20,
   },
   durationToggleSub: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-    marginTop: 2,
-  },
-  durationToggleSubActive: {
-    color: theme.colors.primaryHover,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 3,
   },
   projectModeTabs: {
     flexDirection: 'row',
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.surfaceMuted,
-    padding: 3,
-    marginBottom: theme.spacing.md,
+    borderRadius: 12,
+    padding: 4,
+    borderWidth: 1,
   },
   projectModeTab: {
     flex: 1,
-    paddingVertical: theme.spacing.sm,
+    paddingVertical: 10,
     alignItems: 'center',
-    borderRadius: theme.borderRadius.sm,
+    borderRadius: 8,
   },
   projectModeTabActive: {
-    backgroundColor: theme.colors.surface,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
@@ -811,247 +1057,169 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   projectModeTabText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.textSecondary,
-  },
-  projectModeTabTextActive: {
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.bold,
+    fontSize: 12,
+    lineHeight: 16,
   },
   inlineProjectForm: {
-    gap: theme.spacing.xs,
+    gap: 12,
   },
   categoryPillsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: theme.spacing.xs,
+    gap: 8,
   },
   categoryPill: {
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.xs + 2,
-    borderRadius: theme.borderRadius.full,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-  },
-  categoryPillActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primaryLight,
   },
   categoryPillText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.secondary,
-  },
-  categoryPillTextActive: {
-    color: theme.colors.primaryHover,
-    fontWeight: theme.fontWeight.bold,
+    fontSize: 12,
+    lineHeight: 16,
   },
   alignedNoticeBox: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    padding: theme.spacing.sm,
-    borderRadius: theme.borderRadius.md,
-    marginTop: theme.spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
   },
   alignedNoticeText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 18,
-  },
-  boldText: {
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 12,
+    lineHeight: 17,
+    flex: 1,
   },
   existingProjectsList: {
-    gap: theme.spacing.sm,
+    gap: 10,
   },
   noEligibleBox: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
+    padding: 18,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
     alignItems: 'center',
   },
   noEligibleTitle: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
+    fontSize: 15,
+    lineHeight: 20,
+    marginBottom: 4,
   },
   noEligibleText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
     textAlign: 'center',
-    marginBottom: theme.spacing.md,
-    lineHeight: 18,
-  },
-  switchModeBtn: {
-    minWidth: 200,
+    marginBottom: 14,
   },
   projectSelectCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
+    padding: 14,
+    borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: theme.colors.borderSubtle,
-    backgroundColor: theme.colors.surface,
-    gap: theme.spacing.md,
-  },
-  projectSelectCardActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primarySubtle,
+    gap: 12,
   },
   projectSelectRadio: {
     width: 20,
     height: 20,
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: theme.colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioCircle: {
+  radioCircleActive: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: 'transparent',
-  },
-  radioCircleActive: {
-    backgroundColor: theme.colors.primary,
   },
   projectSelectInfo: {
     flex: 1,
   },
   projectSelectTitle: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 14,
+    lineHeight: 18,
   },
   projectSelectMeta: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
+    fontSize: 11,
+    lineHeight: 15,
     marginTop: 2,
   },
   submitSection: {
-    marginTop: theme.spacing.sm,
-  },
-  actionBtnFull: {
-    width: '100%',
+    marginTop: 4,
   },
   // Success View Styles
   successCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.xl,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
+    padding: 24,
+    borderRadius: 24,
     alignItems: 'center',
+    gap: 16,
   },
   successIconBadge: {
     width: 64,
     height: 64,
-    borderRadius: 32,
-    backgroundColor: theme.colors.primaryLight,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: theme.spacing.md,
-  },
-  successIconText: {
-    fontSize: 32,
+    marginBottom: 4,
   },
   successTitle: {
-    fontSize: theme.fontSize.xxl,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
+    fontSize: 24,
+    lineHeight: 30,
     textAlign: 'center',
   },
   successSubtitle: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 20,
     textAlign: 'center',
-    marginBottom: theme.spacing.xl,
+    marginTop: -8,
   },
   inviteBox: {
     width: '100%',
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
+    borderRadius: 16,
+    padding: 16,
     borderWidth: 1,
-    borderColor: theme.colors.border,
     alignItems: 'center',
-    marginBottom: theme.spacing.lg,
+    gap: 10,
   },
   inviteBoxLabel: {
     fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textMuted,
     letterSpacing: 1,
-    marginBottom: theme.spacing.xs,
   },
   inviteTokenText: {
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.text,
+    fontSize: 13,
     textAlign: 'center',
-    paddingHorizontal: theme.spacing.xs,
-    marginBottom: theme.spacing.md,
-    lineHeight: 20,
+    lineHeight: 18,
   },
   inviteButtonRow: {
     flexDirection: 'row',
-    gap: theme.spacing.sm,
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    marginTop: 4,
   },
-  copyBtn: {
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
-    borderRadius: theme.borderRadius.full,
-  },
-  copyBtnSuccess: {
-    backgroundColor: theme.colors.success,
-  },
-  copyBtnText: {
-    color: theme.colors.textLight,
-    fontSize: theme.fontSize.xs + 1,
-    fontWeight: theme.fontWeight.bold,
-  },
-  shareBtn: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1.5,
-    borderColor: theme.colors.primary,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
-    borderRadius: theme.borderRadius.full,
-  },
-  shareBtnText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.xs + 1,
-    fontWeight: theme.fontWeight.bold,
+  inviteButtonFlex: {
+    flex: 1,
+    minWidth: 0,
   },
   infoBanner: {
-    backgroundColor: theme.colors.primarySubtle,
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    width: '100%',
+    padding: 14,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: theme.colors.primaryLight,
-    marginBottom: theme.spacing.xl,
+    gap: 10,
+  },
+  infoBannerIcon: {
+    marginTop: 2,
   },
   infoBannerText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.primaryHover,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 17,
+    flex: 1,
   },
   successActions: {
     width: '100%',
-    gap: theme.spacing.sm,
+    gap: 10,
+    marginTop: 8,
   },
 });

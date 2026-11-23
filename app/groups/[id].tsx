@@ -1,20 +1,37 @@
+/**
+ * app/groups/[id].tsx
+ * Challenge Group Detail & Leaderboard Screen for App Steps:
+ * - Adheres strictly to App Steps Design Rules (Sections 1, 4, 5, 8, 11, 12, 15):
+ *   - Structured editorial section layout directly on colors.bg with 24dp horizontal padding.
+ *   - Sections separated by subtle 1dp horizontal hairline dividers (colors.border).
+ *   - 1. Properly aligned Navigation Header (height: 56dp, back arrow, centered title, right-aligned status badge).
+ *   - 2. Clean open Hero Section (no outer bento box, 48x48dp Lilac squircle, H1 title, inline metadata).
+ *   - 3. Flat Action & Settings Rows:
+ *     - Invite Code Row with single horizontal action buttons (Reveal / Copy / Rotate).
+ *     - Linked Project Row with clean View Project link (Feather arrow-up-right in Code Blue).
+ *     - Share Milestone Count Row with standard clean React Native <Switch>.
+ *   - 4. Leaderboard Standings: clean compact cards for ranked members with Coral award badge (#1) and Acid Lime progress bar.
+ *   - 5. Bottom Actions: Close Group Early / Leave Group, or Delete Closed Group via secure delete_closed_group RPC.
+ *   - Themed ConfirmModal dialogs with single-line button labels (Zero native Alert.alert).
+ *   - ZERO emojis anywhere — crisp monochrome Feather vector icons only.
+ */
+
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
-  TouchableOpacity,
-  RefreshControl,
-  Modal,
   Platform,
   Share,
   Switch,
-  Alert,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
+import { Feather } from '@expo/vector-icons';
 import { useAuth } from '../../src/features/auth';
 import { formatDisplayDate } from '../../src/lib/date-utils';
 import {
@@ -25,15 +42,22 @@ import {
   removeGroupMember,
   transferGroupOwner,
   closeGroup,
+  deleteClosedGroup,
   setShareMilestones,
   parseGroupError,
   isOfflineOrNetworkError,
   OFFLINE_ERROR_MESSAGE,
 } from '../../src/services/groups.service';
 import { getCachedData, setCachedData, isNetworkError } from '../../src/lib/offlineCache';
-import { Button } from '../../src/components/ui';
+import {
+  AppButton,
+  AppCard,
+  AppBadge,
+  ThemedRefreshControl,
+  ConfirmModal,
+} from '../../src/components/ui';
 import { OfflineBanner, SkeletonCard } from '../../src/components';
-import { theme } from '../../src/theme';
+import { useTheme } from '../../src/context/ThemeContext';
 import { GroupOverview, LeaderboardEntry } from '../../src/types';
 
 export default function GroupDetailScreen() {
@@ -41,6 +65,7 @@ export default function GroupDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const groupId = Array.isArray(id) ? id[0] : id;
   const { user } = useAuth();
+  const { colors, typography, isDark } = useTheme();
 
   const [overview, setOverview] = useState<GroupOverview | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
@@ -50,28 +75,28 @@ export default function GroupDetailScreen() {
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(false);
 
-  // Invite Token Copy Feedback
+  // Invite Token Copy Feedback & Revealed State
   const [copiedInvite, setCopiedInvite] = useState(false);
-
-  // Active Invite Token (can be updated by rotate)
   const [activeInviteToken, setActiveInviteToken] = useState<string | null>(null);
+  const [isTokenRevealed, setIsTokenRevealed] = useState(false);
 
-  // Modals state
+  // Modal dialog states
   const [modalType, setModalType] = useState<
-    'leave' | 'close' | 'remove' | 'transfer' | 'rotate' | null
+    'leave' | 'close' | 'delete' | 'remove' | 'transfer' | 'rotate' | 'offline' | null
   >(null);
+  const [offlineActionPrompt, setOfflineActionPrompt] = useState<string>(
+    'Connect to the internet to manage groups or log progress.'
+  );
   const [selectedMember, setSelectedMember] = useState<LeaderboardEntry | null>(null);
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
   const cacheKey = `group_detail_${user?.id || 'anonymous'}_${groupId}`;
 
   const guardOfflineWrite = useCallback(
-    (action: () => void) => {
+    (action: () => void, promptMsg?: string) => {
       if (isOffline) {
-        Alert.alert(
-          "You're offline",
-          "Connect to the internet to manage groups or log progress."
-        );
+        if (promptMsg) setOfflineActionPrompt(promptMsg);
+        setModalType('offline');
         return;
       }
       action();
@@ -138,7 +163,6 @@ export default function GroupDetailScreen() {
     async function load() {
       if (!groupId) return;
 
-      // 1. Immediately hydrate from cache if available
       const cached = await getCachedData<{
         overview: GroupOverview;
         leaderboard: LeaderboardEntry[];
@@ -150,62 +174,7 @@ export default function GroupDetailScreen() {
         setIsLoading(false);
       }
 
-      // 2. Fetch fresh live data from Supabase in background
-      try {
-        const [{ overview: ovData, error: ovErr }, { leaderboard: lbData, error: lbErr }] =
-          await Promise.all([getGroupOverview(groupId), getGroupLeaderboard(groupId)]);
-
-        if (ignore) return;
-
-        const hasNetErr =
-          (ovErr && (isNetworkError(ovErr) || isOfflineOrNetworkError(ovErr))) ||
-          (lbErr && (isNetworkError(lbErr) || isOfflineOrNetworkError(lbErr)));
-
-        if (hasNetErr) {
-          setIsOffline(true);
-          if (!cached) {
-            setErrorMessage(OFFLINE_ERROR_MESSAGE);
-          } else {
-            setErrorMessage(null);
-          }
-        } else {
-          setIsOffline(false);
-          if (ovErr) {
-            setErrorMessage(ovErr);
-          } else if (lbErr) {
-            setErrorMessage(lbErr);
-          } else {
-            setErrorMessage(null);
-          }
-
-          if (ovData) {
-            setOverview(ovData);
-            setLeaderboard(lbData);
-            await setCachedData(cacheKey, {
-              overview: ovData,
-              leaderboard: lbData,
-            });
-          }
-        }
-      } catch (err: unknown) {
-        if (!ignore) {
-          if (isNetworkError(err) || isOfflineOrNetworkError(err)) {
-            setIsOffline(true);
-            if (!cached) {
-              setErrorMessage(OFFLINE_ERROR_MESSAGE);
-            } else {
-              setErrorMessage(null);
-            }
-          } else {
-            setErrorMessage(parseGroupError(err));
-          }
-        }
-      } finally {
-        if (!ignore) {
-          setIsLoading(false);
-          setIsRefreshing(false);
-        }
-      }
+      await loadGroupData();
     }
 
     load();
@@ -213,11 +182,11 @@ export default function GroupDetailScreen() {
     return () => {
       ignore = true;
     };
-  }, [groupId, cacheKey]);
+  }, [groupId, cacheKey, loadGroupData]);
 
-  const onRefresh = async () => {
+  const onRefresh = () => {
     setIsRefreshing(true);
-    await loadGroupData();
+    loadGroupData();
   };
 
   const handleCopyInviteCode = async (token: string) => {
@@ -237,48 +206,38 @@ export default function GroupDetailScreen() {
   const handleShareInvite = async (token: string) => {
     try {
       await Share.share({
-        message: `Join my ${overview ? `${overview.duration_days}-day ` : ''}challenge group "${overview?.name}" on App Steps! Invite code: ${token}`,
-        title: 'Join App Steps Challenge Group',
+        message: `Join our challenge group "${overview?.name}" on App Steps! Use invite code: ${token}`,
+        title: 'Join Challenge Group',
       });
     } catch {
       // User cancelled share
     }
   };
 
-  const handleToggleShareMilestones = async (newValue: boolean) => {
-    if (isOffline) {
-      Alert.alert(
-        "You're offline",
-        "Connect to the internet to update milestone sharing."
-      );
-      return;
-    }
-    if (!groupId || !user?.id || !overview) return;
+  const handleToggleShareMilestones = (newValue: boolean) => {
+    guardOfflineWrite(async () => {
+      if (!groupId || !user?.id || !overview) return;
 
-    // Optimistic update
-    const prevOverview = overview;
-    const prevLeaderboard = leaderboard;
-    setOverview({ ...overview, my_share_milestones: newValue });
-    setLeaderboard(
-      leaderboard.map((m) => (m.user_id === user?.id ? { ...m, share_milestones: newValue } : m))
-    );
+      setOverview({
+        ...overview,
+        my_share_milestones: newValue,
+      });
 
-    const { success, error } = await setShareMilestones(groupId, user.id, newValue);
-    if (!success || error) {
-      // Rollback
-      setOverview(prevOverview);
-      setLeaderboard(prevLeaderboard);
-      setErrorMessage(error || 'Failed to update milestone sharing.');
-    }
+      const { success, error } = await setShareMilestones(groupId, user.id, newValue);
+      if (!success || error) {
+        setOverview({
+          ...overview,
+          my_share_milestones: !newValue,
+        });
+        setErrorMessage(error || 'Failed to update milestone sharing preference.');
+      } else {
+        await loadGroupData();
+      }
+    }, 'Connect to the internet to update milestone sharing preferences.');
   };
 
-  // 1. Rotate Invite
+  // Actions Confirmations
   const handleRotateInviteConfirm = async () => {
-    if (isOffline) {
-      Alert.alert("You're offline", "Connect to the internet to rotate the invite code.");
-      setModalType(null);
-      return;
-    }
     if (!groupId) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -291,18 +250,14 @@ export default function GroupDetailScreen() {
       setErrorMessage(error || 'Failed to rotate invite code.');
     } else {
       setActiveInviteToken(data.invite_token);
-      setActionSuccessMessage('Invite code refreshed successfully. The old code is now expired.');
-      setTimeout(() => setActionSuccessMessage(null), 5000);
+      setIsTokenRevealed(true);
+      setActionSuccessMessage('New invite code generated.');
+      setTimeout(() => setActionSuccessMessage(null), 4000);
+      await loadGroupData();
     }
   };
 
-  // 2. Remove Member
   const handleRemoveMemberConfirm = async () => {
-    if (isOffline) {
-      Alert.alert("You're offline", "Connect to the internet to remove members.");
-      setModalType(null);
-      return;
-    }
     if (!groupId || !selectedMember) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -310,24 +265,19 @@ export default function GroupDetailScreen() {
     const { success, error } = await removeGroupMember(groupId, selectedMember.user_id);
     setIsSubmittingAction(false);
     setModalType(null);
+    const memberName = selectedMember.display_name;
     setSelectedMember(null);
 
     if (!success || error) {
       setErrorMessage(error || 'Failed to remove member.');
     } else {
-      setActionSuccessMessage(`Removed ${selectedMember.display_name} from the group.`);
+      setActionSuccessMessage(`Removed ${memberName} from the group.`);
       setTimeout(() => setActionSuccessMessage(null), 4000);
       await loadGroupData();
     }
   };
 
-  // 3. Transfer Owner
   const handleTransferOwnerConfirm = async () => {
-    if (isOffline) {
-      Alert.alert("You're offline", "Connect to the internet to transfer ownership.");
-      setModalType(null);
-      return;
-    }
     if (!groupId || !selectedMember) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -335,26 +285,19 @@ export default function GroupDetailScreen() {
     const { success, error } = await transferGroupOwner(groupId, selectedMember.user_id);
     setIsSubmittingAction(false);
     setModalType(null);
+    const memberName = selectedMember.display_name;
     setSelectedMember(null);
 
     if (!success || error) {
       setErrorMessage(error || 'Failed to transfer ownership.');
     } else {
-      setActionSuccessMessage(
-        `Ownership successfully transferred to ${selectedMember.display_name}.`
-      );
+      setActionSuccessMessage(`Ownership successfully transferred to ${memberName}.`);
       setTimeout(() => setActionSuccessMessage(null), 4000);
       await loadGroupData();
     }
   };
 
-  // 4. Leave Group
   const handleLeaveGroupConfirm = async () => {
-    if (isOffline) {
-      Alert.alert("You're offline", "Connect to the internet to leave the group.");
-      setModalType(null);
-      return;
-    }
     if (!groupId) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -366,17 +309,11 @@ export default function GroupDetailScreen() {
     if (!success || error) {
       setErrorMessage(error || 'Failed to leave group.');
     } else {
-      router.replace('/');
+      router.replace('/groups');
     }
   };
 
-  // 5. Close Group Early
   const handleCloseGroupConfirm = async () => {
-    if (isOffline) {
-      Alert.alert("You're offline", "Connect to the internet to close the group.");
-      setModalType(null);
-      return;
-    }
     if (!groupId) return;
     setIsSubmittingAction(true);
     setErrorMessage(null);
@@ -393,22 +330,45 @@ export default function GroupDetailScreen() {
     }
   };
 
+  const handleDeleteClosedGroupConfirm = async () => {
+    if (!groupId) return;
+    setIsSubmittingAction(true);
+    setErrorMessage(null);
+
+    const { success, error } = await deleteClosedGroup(groupId);
+    setIsSubmittingAction(false);
+    setModalType(null);
+
+    if (!success || error) {
+      setErrorMessage(error || 'Failed to delete closed group.');
+    } else {
+      router.replace('/groups');
+    }
+  };
+
   if (isLoading && !overview) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <View style={[styles.headerBar, { borderBottomColor: colors.border }]}>
+          <Pressable
+            onPress={() => router.replace('/groups')}
+            style={styles.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Groups"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Feather name="arrow-left" size={24} color={colors.textPrimary} />
+          </Pressable>
+          <Text
+            style={[styles.headerTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}
+            numberOfLines={1}
+          >
+            Challenge Group
+          </Text>
+          <View style={styles.headerSpacer} />
+        </View>
         <ScrollView contentContainerStyle={styles.scrollContent}>
-          <View style={styles.headerRow}>
-            <TouchableOpacity
-              onPress={() => router.replace('/')}
-              style={styles.backBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Back to Dashboard"
-            >
-              <Text style={styles.backBtnText} maxFontSizeMultiplier={1.3}>
-                ← Dashboard
-              </Text>
-            </TouchableOpacity>
-          </View>
           <SkeletonCard count={3} />
         </ScrollView>
       </SafeAreaView>
@@ -420,36 +380,54 @@ export default function GroupDetailScreen() {
       isOffline ||
       (errorMessage && (isOfflineOrNetworkError(errorMessage) || isNetworkError(errorMessage)));
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <View style={[styles.headerBar, { borderBottomColor: colors.border }]}>
+          <Pressable
+            onPress={() => router.replace('/groups')}
+            style={styles.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Groups"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Feather name="arrow-left" size={24} color={colors.textPrimary} />
+          </Pressable>
+          <Text
+            style={[styles.headerTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}
+            numberOfLines={1}
+          >
+            Challenge Group
+          </Text>
+          <View style={styles.headerSpacer} />
+        </View>
         <View style={styles.centerContainer}>
           <OfflineBanner
             isOffline={!!isOfflineErr}
             hasCachedData={false}
             onRetry={onRefresh}
             isRetrying={isRefreshing}
-            style={{ width: '100%', marginBottom: theme.spacing.lg }}
+            style={{ width: '100%', marginBottom: 16 }}
           />
-          <Text style={styles.errorTitle} maxFontSizeMultiplier={1.3}>
+          <Text style={[styles.errorTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
             {isOfflineErr ? 'Connection Issue' : 'Group Not Found'}
           </Text>
-          <Text style={styles.errorText} maxFontSizeMultiplier={1.3}>
+          <Text style={[styles.errorText, { color: colors.textSecondary }]}>
             {isOfflineErr
               ? OFFLINE_ERROR_MESSAGE
               : errorMessage || 'This challenge group could not be loaded or you are not a member.'}
           </Text>
           {isOfflineErr ? (
-            <Button
+            <AppButton
               title={isRefreshing ? 'Retrying...' : 'Retry Connection'}
               variant="primary"
               onPress={onRefresh}
-              style={[styles.retryBtn, { marginBottom: theme.spacing.sm }]}
+              style={{ marginBottom: 12 }}
             />
           ) : null}
-          <Button
-            title="Return to Dashboard"
-            variant="outline"
-            onPress={() => router.replace('/')}
-            style={styles.retryBtn}
+          <AppButton
+            title="Return to Groups"
+            variant="secondary"
+            onPress={() => router.replace('/groups')}
           />
         </View>
       </SafeAreaView>
@@ -459,35 +437,64 @@ export default function GroupDetailScreen() {
   const isOwner = overview.my_role === 'owner';
   const isUpcoming = overview.status === 'upcoming';
   const isActive = overview.status === 'active';
-  const isEnded = overview.status === 'completed' || overview.status === 'closed';
+  const isClosed = overview.status === 'closed';
 
-  const statusStyle =
-    overview.status === 'upcoming'
-      ? styles.statusBadgeUpcoming
-      : overview.status === 'active'
-      ? styles.statusBadgeActive
+  const statusLabel =
+    overview.status === 'active'
+      ? 'OPEN'
+      : overview.status === 'upcoming'
+      ? 'UPCOMING'
       : overview.status === 'completed'
-      ? styles.statusBadgeCompleted
-      : styles.statusBadgeClosed;
+      ? 'COMPLETED'
+      : 'CLOSED';
 
-  const statusTextStyle =
-    overview.status === 'upcoming'
-      ? styles.statusBadgeUpcomingText
-      : overview.status === 'active'
-      ? styles.statusBadgeActiveText
-      : overview.status === 'completed'
-      ? styles.statusBadgeCompletedText
-      : styles.statusBadgeClosedText;
+  const statusVariant =
+    overview.status === 'active'
+      ? 'lime'
+      : overview.status === 'upcoming'
+      ? 'blue'
+      : 'neutral';
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+
+      {/* 1. Properly Aligned Navigation Header (height: 56dp) */}
+      <View style={[styles.headerBar, { borderBottomColor: colors.border }]}>
+        <Pressable
+          onPress={() => router.replace('/groups')}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Back to Groups"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Feather name="arrow-left" size={24} color={colors.textPrimary} />
+        </Pressable>
+
+        <Text
+          style={[styles.headerTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+        >
+          Challenge Group
+        </Text>
+
+        <View style={styles.headerRightBadge}>
+          <AppBadge
+            label={statusLabel}
+            variant={statusVariant}
+            size="sm"
+          />
+        </View>
+      </View>
+
       <ScrollView
         contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={isRefreshing}
             onRefresh={onRefresh}
-            colors={[theme.colors.primary]}
           />
         }
       >
@@ -499,490 +506,547 @@ export default function GroupDetailScreen() {
           isRetrying={isRefreshing}
         />
 
-        {/* Top Header */}
-        <View style={styles.headerRow}>
-          <TouchableOpacity
-            onPress={() => router.replace('/')}
-            style={styles.backBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Back to Dashboard"
-          >
-            <Text style={styles.backBtnText} maxFontSizeMultiplier={1.3}>← Dashboard</Text>
-          </TouchableOpacity>
-          <View style={statusStyle}>
-            <Text style={statusTextStyle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              {overview.status.toUpperCase()}
-            </Text>
-          </View>
-        </View>
-
         {/* Action Feedback Messages */}
         {actionSuccessMessage ? (
-          <View style={styles.successBanner}>
-            <Text style={styles.successBannerText} maxFontSizeMultiplier={1.3}>
-              ✓ {actionSuccessMessage}
+          <View style={[styles.feedbackBanner, { backgroundColor: colors.limeSoft, borderColor: colors.lime }]}>
+            <Feather name="check-circle" size={16} color={colors.lime} />
+            <Text style={[styles.feedbackBannerText, { color: colors.textPrimary }]}>
+              {actionSuccessMessage}
             </Text>
           </View>
         ) : null}
 
         {errorMessage ? (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>
+          <View style={[styles.feedbackBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+            <Feather name="alert-circle" size={16} color={colors.coral} />
+            <Text style={[styles.feedbackBannerText, { color: colors.coral }]}>
               {errorMessage}
             </Text>
           </View>
         ) : null}
 
-        {/* Group Overview Card */}
-        <View style={styles.overviewCard}>
-          <View style={styles.overviewTopRow}>
-            <Text style={styles.groupName} maxFontSizeMultiplier={1.3}>
-              {overview.name}
-            </Text>
-            {isOwner ? (
-              <View style={styles.ownerBadgePill}>
-                <Text style={styles.ownerBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                  👑 Group Owner
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.memberBadgePill}>
-                <Text style={styles.memberBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                  Member
-                </Text>
-              </View>
-            )}
+        {/* 2. Clean Open Hero Section (No Outer Bento Box) */}
+        <View style={styles.heroSection}>
+          <View style={styles.heroTopRow}>
+            <View style={[styles.heroIconSquircle, { backgroundColor: colors.lilacSoft }]}>
+              <Feather name="users" size={24} color={isDark ? colors.lilac : '#7C3AED'} />
+            </View>
+
+            <View style={styles.heroTitleCol}>
+              <Text
+                style={[styles.groupTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}
+                maxFontSizeMultiplier={1.3}
+              >
+                {overview.name}
+              </Text>
+
+              {isOwner ? (
+                <View style={[styles.ownerBadgePill, { backgroundColor: colors.lilacSoft }]}>
+                  <Feather name="shield" size={11} color={isDark ? colors.lilac : '#7C3AED'} />
+                  <Text style={[styles.ownerBadgePillText, { color: isDark ? colors.lilac : '#7C3AED', fontFamily: typography.fontFamilies.bold }]}>
+                    Group Owner
+                  </Text>
+                </View>
+              ) : null}
+            </View>
           </View>
 
           {overview.description ? (
-            <Text style={styles.groupDesc} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[styles.groupDesc, { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular }]}
+              maxFontSizeMultiplier={1.3}
+            >
               {overview.description}
             </Text>
           ) : null}
 
-          <View style={styles.metaRow}>
-            <Text style={styles.metaBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              📅 {formatDisplayDate(overview.start_date)} – {formatDisplayDate(overview.end_date)}
-            </Text>
-            <Text style={styles.metaBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              ⚡ {overview.duration_days}-Day Sprint
-            </Text>
-            <Text style={styles.metaBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              👥 {overview.member_count} / {overview.max_members} Members
-            </Text>
-            <Text style={styles.metaBadge} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              🌐 {overview.timezone_name}
-            </Text>
+          {/* Clean inline metadata row (NOT stacked mini-pills) */}
+          <View style={styles.inlineMetaRow}>
+            <View style={styles.metaInlineItem}>
+              <Feather name="calendar" size={14} color={colors.textTertiary} />
+              <Text style={[styles.inlineMetaText, { color: colors.textSecondary }]}>
+                {formatDisplayDate(overview.start_date)} – {formatDisplayDate(overview.end_date)}
+              </Text>
+            </View>
+            <Text style={[styles.metaDot, { color: colors.textTertiary }]}>·</Text>
+            <View style={styles.metaInlineItem}>
+              <Feather name="clock" size={14} color={colors.textTertiary} />
+              <Text style={[styles.inlineMetaText, { color: colors.textSecondary }]}>
+                {overview.duration_days}-Day Sprint
+              </Text>
+            </View>
+            <Text style={[styles.metaDot, { color: colors.textTertiary }]}>·</Text>
+            <View style={styles.metaInlineItem}>
+              <Feather name="users" size={14} color={colors.textTertiary} />
+              <Text style={[styles.inlineMetaText, { color: colors.textSecondary }]}>
+                {overview.member_count}/{overview.max_members} Members
+              </Text>
+            </View>
+            <Text style={[styles.metaDot, { color: colors.textTertiary }]}>·</Text>
+            <View style={styles.metaInlineItem}>
+              <Feather name="globe" size={14} color={colors.textTertiary} />
+              <Text style={[styles.inlineMetaText, { color: colors.textSecondary }]}>
+                {overview.timezone_name}
+              </Text>
+            </View>
           </View>
         </View>
 
-        {/* Linked Project Card */}
-        {overview.my_project_id ? (
-          <View style={styles.linkedProjectCard}>
-            <View style={styles.linkedProjectLeft}>
-              <Text style={styles.linkedProjectLabel} maxFontSizeMultiplier={1.3}>
-                YOUR LINKED PROJECT
-              </Text>
-              <Text style={styles.linkedProjectTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                Personal logs count toward your group score
-              </Text>
-            </View>
-            <View style={styles.linkedProjectActions}>
-              {isActive ? (
-                <Button
-                  title="Log Today"
-                  variant="primary"
+        {/* 3. Flat Action & Settings Rows (Separated by 1dp Hairlines — No Nested Cards) */}
+
+        {/* Invite Code Row */}
+        {isOwner && isUpcoming ? (
+          <View style={[styles.flatSectionRow, { borderTopColor: colors.border }]}>
+            <View style={styles.flatRowHeader}>
+              <View style={styles.flatRowTitleGroup}>
+                <Text style={[styles.flatRowTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+                  Invite Code
+                </Text>
+                <Text style={[styles.flatRowSubtitle, { color: colors.textSecondary }]}>
+                  Share with up to {overview.max_members - overview.member_count} peers
+                </Text>
+              </View>
+
+              {!isTokenRevealed && !activeInviteToken ? (
+                <AppButton
+                  title="Reveal"
+                  variant="secondary"
+                  size="sm"
                   onPress={() =>
-                    guardOfflineWrite(() => router.push(`/projects/${overview.my_project_id}/log`))
+                    guardOfflineWrite(() => {
+                      setIsTokenRevealed(true);
+                      setModalType('rotate');
+                    }, 'Connect to the internet to reveal or rotate the invite code.')
                   }
-                  style={styles.linkedProjectBtn}
+                  leftIcon={<Feather name="eye" size={14} color={colors.textPrimary} />}
                 />
               ) : null}
-              <Button
-                title="View Project"
-                variant="outline"
-                onPress={() => router.push(`/projects/${overview.my_project_id}`)}
-                style={styles.linkedProjectBtn}
-              />
             </View>
+
+            {isTokenRevealed || activeInviteToken ? (
+              <View style={[styles.tokenStripBox, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}>
+                <Text
+                  style={[styles.tokenMonospaceText, { color: colors.textPrimary }]}
+                  selectable
+                >
+                  {activeInviteToken || 'Tap rotate to generate fresh code'}
+                </Text>
+
+                <View style={styles.tokenActionButtonsRow}>
+                  {activeInviteToken ? (
+                    <View style={styles.tokenActionBtnFlex}>
+                      <AppButton
+                        title={copiedInvite ? 'Copied' : 'Copy'}
+                        variant={copiedInvite ? 'primary' : 'secondary'}
+                        size="sm"
+                        leftIcon={<Feather name={copiedInvite ? 'check' : 'copy'} size={14} color={copiedInvite ? '#242424' : colors.textPrimary} />}
+                        onPress={() => handleCopyInviteCode(activeInviteToken)}
+                      />
+                    </View>
+                  ) : null}
+
+                  {activeInviteToken ? (
+                    <View style={styles.tokenActionBtnFlex}>
+                      <AppButton
+                        title="Share"
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<Feather name="share-2" size={14} color={colors.textPrimary} />}
+                        onPress={() => handleShareInvite(activeInviteToken)}
+                      />
+                    </View>
+                  ) : null}
+
+                  <View style={styles.tokenActionBtnFlex}>
+                    <AppButton
+                      title="Rotate"
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<Feather name="refresh-cw" size={14} color={colors.textPrimary} />}
+                      onPress={() =>
+                        guardOfflineWrite(
+                          () => setModalType('rotate'),
+                          'Connect to the internet to rotate the invite code.'
+                        )
+                      }
+                    />
+                  </View>
+                </View>
+              </View>
+            ) : null}
           </View>
         ) : null}
 
-        {/* Milestone Sharing Visibility Card */}
-        <View style={styles.settingCard}>
-          <View style={styles.settingTextGroup}>
-            <Text style={styles.settingTitle} maxFontSizeMultiplier={1.3}>
-              Share Milestone Count
-            </Text>
-            <Text style={styles.settingDesc} maxFontSizeMultiplier={1.3}>
-              When enabled, other group members can see your completed milestone count on the leaderboard. When turned off, it appears as &ldquo;Hidden&rdquo;.
-            </Text>
+        {/* Linked Project Row */}
+        {overview.my_project_id ? (
+          <View style={[styles.flatSectionRow, { borderTopColor: colors.border }]}>
+            <View style={styles.flatRowHeader}>
+              <View style={styles.flatRowTitleGroup}>
+                <Text style={[styles.flatRowSmallLabel, { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold }]}>
+                  LINKED PROJECT
+                </Text>
+                <Text style={[styles.flatRowTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+                  Daily Logs Standings
+                </Text>
+                <Text style={[styles.flatRowSubtitle, { color: colors.textSecondary }]}>
+                  Personal logs count toward your group standing
+                </Text>
+              </View>
+
+              <Pressable
+                onPress={() => router.push(`/projects/${overview.my_project_id}`)}
+                style={styles.viewProjectLinkBtn}
+                accessibilityRole="button"
+                accessibilityLabel="View Linked Project"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={[styles.viewProjectLinkText, { color: colors.blue, fontFamily: typography.fontFamilies.bold }]}>
+                  View Project
+                </Text>
+                <Feather name="arrow-up-right" size={16} color={colors.blue} />
+              </Pressable>
+            </View>
+
+            {isActive ? (
+              <View style={styles.logTodayActionRow}>
+                <AppButton
+                  title="Log Today"
+                  variant="primary"
+                  size="md"
+                  onPress={() =>
+                    guardOfflineWrite(
+                      () => router.push(`/projects/${overview.my_project_id}/log`),
+                      'Connect to the internet to record your daily log.'
+                    )
+                  }
+                  leftIcon={<Feather name="edit-3" size={16} color="#242424" />}
+                />
+              </View>
+            ) : null}
           </View>
-          <Switch
-            value={overview.my_share_milestones}
-            onValueChange={handleToggleShareMilestones}
-            trackColor={{ false: theme.colors.border, true: theme.colors.primaryLight }}
-            thumbColor={overview.my_share_milestones ? theme.colors.primary : theme.colors.surface}
-          />
+        ) : null}
+
+        {/* Share Milestone Count Row (Standard clean React Native Switch) */}
+        <View style={[styles.flatSectionRow, { borderTopColor: colors.border }]}>
+          <View style={styles.switchRowContainer}>
+            <View style={styles.switchTextCol}>
+              <Text style={[styles.flatRowTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+                Share Milestone Count
+              </Text>
+              <Text style={[styles.flatRowSubtitle, { color: colors.textSecondary }]}>
+                When enabled, peers on this leaderboard can see your completed milestone count.
+              </Text>
+            </View>
+
+            <Switch
+              value={overview.my_share_milestones}
+              onValueChange={handleToggleShareMilestones}
+              trackColor={{ false: colors.border, true: '#C6F36B' }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
         </View>
 
-        {/* Leaderboard Standings Section */}
-        <View style={styles.leaderboardSection}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionHeading} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+        {/* 4. Leaderboard Standings Section */}
+        <View style={[styles.flatSectionRow, { borderTopColor: colors.border, paddingBottom: 8 }]}>
+          <View style={styles.sectionHeadingGroup}>
+            <Text style={[styles.sectionMainTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
               Leaderboard Standings
             </Text>
-            <Text style={styles.leaderboardSubtitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            <Text style={[styles.sectionMainSubtitle, { color: colors.textSecondary }]}>
               Ranked by days logged
             </Text>
           </View>
 
           {leaderboard.length === 0 ? (
-            <View style={styles.emptyLeaderboard}>
-              <Text style={styles.emptyLeaderboardText} maxFontSizeMultiplier={1.3}>
+            <View style={[styles.emptyLeaderboardBox, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}>
+              <Feather name="users" size={28} color={colors.textTertiary} style={{ marginBottom: 8 }} />
+              <Text style={[styles.emptyLeaderboardText, { color: colors.textSecondary }]}>
                 No members found in this group yet.
               </Text>
             </View>
           ) : (
-            leaderboard.map((member) => {
-              const rankIcon =
-                member.rank === 1
-                  ? '🥇'
-                  : member.rank === 2
-                  ? '🥈'
-                  : member.rank === 3
-                  ? '🥉'
-                  : `#${member.rank}`;
+            <View style={styles.leaderboardList}>
+              {leaderboard.map((member) => {
+                const isYou = member.user_id === user?.id;
+                const isRankOne = member.rank === 1;
+                const progressPct = Math.min(
+                  100,
+                  Math.round(((member.days_logged || 0) / overview.duration_days) * 100)
+                );
 
-              const isYou = member.user_id === user?.id;
-              const milestoneDisplay = member.share_milestones
-                ? `🎯 ${member.milestones_completed ?? 0} milestones`
-                : isYou
-                ? `🎯 ${member.milestones_completed ?? 0} (private to you)`
-                : '🔒 Milestones hidden';
-
-              return (
-                <View
-                  key={member.user_id}
-                  style={[
-                    styles.memberCard,
-                    isYou && styles.memberCardYou,
-                  ]}
-                >
-                  <View style={styles.memberTopRow}>
-                    <View style={styles.memberRankBadge}>
-                      <Text style={styles.memberRankText} maxFontSizeMultiplier={1.3}>
-                        {rankIcon}
-                      </Text>
-                    </View>
-
-                    <View style={styles.memberInfoCol}>
-                      <View style={styles.memberNameRow}>
-                        <Text style={styles.memberName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          {member.display_name}
-                        </Text>
-                        {isYou ? (
-                          <View style={styles.youBadgePill}>
-                            <Text style={styles.youBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                              YOU
-                            </Text>
-                          </View>
-                        ) : null}
-                        {member.role === 'owner' ? (
-                          <View style={styles.ownerBadgePill}>
-                            <Text style={styles.ownerBadgePillText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                              👑 Owner
-                            </Text>
-                          </View>
-                        ) : null}
+                return (
+                  <AppCard
+                    key={member.user_id}
+                    style={[
+                      styles.memberCard,
+                      isYou && { borderColor: colors.lime, borderWidth: 1.5 },
+                    ]}
+                  >
+                    <View style={styles.memberTopRow}>
+                      {/* Rank Badge */}
+                      <View
+                        style={[
+                          styles.rankBadge,
+                          {
+                            backgroundColor: isRankOne ? colors.coralSoft : colors.surfaceTint,
+                            borderColor: isRankOne ? colors.coral : colors.border,
+                          },
+                        ]}
+                      >
+                        {isRankOne ? (
+                          <Feather name="award" size={16} color={colors.coral} />
+                        ) : (
+                          <Text style={[styles.rankText, { color: colors.textSecondary, fontFamily: typography.fontFamilies.bold }]}>
+                            #{member.rank}
+                          </Text>
+                        )}
                       </View>
 
-                      <View style={styles.memberStatsRow}>
-                        <Text style={styles.memberDaysLogged} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          📅 {member.days_logged} of {overview.duration_days} days logged
-                        </Text>
-                        <Text style={styles.memberMilestones} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                          {milestoneDisplay}
+                      {/* Member Info */}
+                      <View style={styles.memberInfoCol}>
+                        <View style={styles.memberNameRow}>
+                          <Text
+                            style={[styles.memberNameText, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}
+                            numberOfLines={1}
+                          >
+                            {member.display_name}
+                          </Text>
+
+                          {isYou ? (
+                            <View style={[styles.youPill, { backgroundColor: colors.limeSoft }]}>
+                              <Text style={[styles.youPillText, { color: isDark ? colors.lime : '#3E6B00', fontFamily: typography.fontFamilies.bold }]}>
+                                YOU
+                              </Text>
+                            </View>
+                          ) : null}
+
+                          {member.role === 'owner' ? (
+                            <View style={[styles.ownerPill, { backgroundColor: colors.lilacSoft }]}>
+                              <Feather name="shield" size={10} color={isDark ? colors.lilac : '#7C3AED'} />
+                              <Text style={[styles.ownerPillText, { color: isDark ? colors.lilac : '#7C3AED', fontFamily: typography.fontFamilies.bold }]}>
+                                Owner
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        {/* Stats line */}
+                        <Text style={[styles.memberStatsText, { color: colors.textSecondary }]}>
+                          {member.days_logged} of {overview.duration_days} days logged · {progressPct}%
                         </Text>
                       </View>
                     </View>
-                  </View>
 
-                  {/* Owner Controls on Other Members */}
-                  {isOwner && !isYou && (isUpcoming || isActive) ? (
-                    <View style={styles.ownerMemberActionsRow}>
-                      <TouchableOpacity
-                        style={styles.memberActionBtn}
-                        onPress={() =>
-                          guardOfflineWrite(() => {
-                            setSelectedMember(member);
-                            setModalType('transfer');
-                          })
-                        }
-                        accessibilityRole="button"
-                        accessibilityLabel={`Make ${member.display_name} owner`}
-                      >
-                        <Text style={styles.memberActionBtnText} maxFontSizeMultiplier={1.3}>
-                          Make Owner
-                        </Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={styles.memberActionBtnDestructive}
-                        onPress={() =>
-                          guardOfflineWrite(() => {
-                            setSelectedMember(member);
-                            setModalType('remove');
-                          })
-                        }
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${member.display_name}`}
-                      >
-                        <Text style={styles.memberActionBtnDestructiveText} maxFontSizeMultiplier={1.3}>
-                          Remove
-                        </Text>
-                      </TouchableOpacity>
+                    {/* Acid Lime Progress Bar */}
+                    <View style={[styles.progressBarTrack, { backgroundColor: colors.surfaceTint }]}>
+                      <View style={[styles.progressBarFill, { width: `${progressPct}%`, backgroundColor: colors.lime }]} />
                     </View>
-                  ) : null}
-                </View>
-              );
-            })
+
+                    {/* Milestone Privacy & Owner Controls Footer */}
+                    <View style={styles.memberFooterRow}>
+                      <View style={styles.milestoneMetaRow}>
+                        <Feather
+                          name={member.share_milestones ? 'check-circle' : 'lock'}
+                          size={12}
+                          color={member.share_milestones ? colors.lime : colors.textTertiary}
+                        />
+                        <Text style={[styles.milestoneMetaText, { color: colors.textTertiary }]}>
+                          {member.share_milestones
+                            ? `${member.milestones_completed ?? 0} milestones shared`
+                            : isYou
+                            ? `${member.milestones_completed ?? 0} milestones (private to you)`
+                            : 'Milestones hidden'}
+                        </Text>
+                      </View>
+
+                      {/* Owner controls on other members */}
+                      {isOwner && !isYou && (isUpcoming || isActive) ? (
+                        <View style={styles.ownerActionsGroup}>
+                          <Pressable
+                            style={[styles.ownerActionBtn, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}
+                            onPress={() =>
+                              guardOfflineWrite(() => {
+                                setSelectedMember(member);
+                                setModalType('transfer');
+                              }, 'Connect to the internet to transfer ownership.')
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel={`Make ${member.display_name} owner`}
+                          >
+                            <Text style={[styles.ownerActionBtnText, { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold }]}>
+                              Make Owner
+                            </Text>
+                          </Pressable>
+
+                          <Pressable
+                            style={[styles.ownerActionBtn, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}
+                            onPress={() =>
+                              guardOfflineWrite(() => {
+                                setSelectedMember(member);
+                                setModalType('remove');
+                              }, 'Connect to the internet to remove members.')
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove ${member.display_name}`}
+                          >
+                            <Text style={[styles.ownerActionBtnText, { color: colors.coral, fontFamily: typography.fontFamilies.semiBold }]}>
+                              Remove
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : null}
+                    </View>
+                  </AppCard>
+                );
+              })}
+            </View>
           )}
         </View>
 
-        {/* Owner Controls: Active Invite Code Card (Upcoming Only) */}
-        {isOwner && isUpcoming ? (
-          <View style={styles.inviteCard}>
-            <View style={styles.inviteCardTop}>
-              <Text style={styles.inviteCardTitle} maxFontSizeMultiplier={1.3}>
-                Group Invite Code
-              </Text>
-              <TouchableOpacity
-                onPress={() => guardOfflineWrite(() => setModalType('rotate'))}
-                style={styles.rotateLink}
-                accessibilityRole="button"
-                accessibilityLabel="Rotate Invite Code"
-              >
-                <Text style={styles.rotateLinkText} maxFontSizeMultiplier={1.3}>
-                  🔄 {activeInviteToken ? 'Rotate Code' : 'Generate Code'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.inviteCardDesc} maxFontSizeMultiplier={1.3}>
-              Share this code with up to {overview.max_members - overview.member_count} more peers to join this upcoming challenge.
-            </Text>
-
-            {activeInviteToken ? (
-              <View style={styles.tokenDisplayBox}>
-                <Text
-                  style={styles.tokenDisplayText}
-                  selectable={true}
-                  maxFontSizeMultiplier={1.3}
-                >
-                  {activeInviteToken}
-                </Text>
-                <View style={styles.inviteButtonRow}>
-                  <TouchableOpacity
-                    style={[styles.copyBtn, copiedInvite && styles.copyBtnSuccess]}
-                    onPress={() => handleCopyInviteCode(activeInviteToken)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Copy Invite Code to Clipboard"
-                  >
-                    <Text style={styles.copyBtnText} maxFontSizeMultiplier={1.3}>
-                      {copiedInvite ? '✓ Code Copied to Clipboard' : '📋 Copy Code'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.shareBtn}
-                    onPress={() => handleShareInvite(activeInviteToken)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Share Invite Link or Code"
-                  >
-                    <Text style={styles.shareBtnText} maxFontSizeMultiplier={1.3}>
-                      🔗 Share Invite
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ) : (
-              <Button
-                title="Reveal / Rotate Invite Code"
-                variant="outline"
-                onPress={() => guardOfflineWrite(() => setModalType('rotate'))}
+        {/* 5. Bottom Group Action (Close or Delete) */}
+        <View style={[styles.flatSectionRow, { borderTopColor: colors.border, paddingBottom: 24 }]}>
+          {isClosed && isOwner ? (
+            <AppButton
+              title="Delete Closed Group"
+              variant="destructive"
+              size="md"
+              onPress={() =>
+                guardOfflineWrite(
+                  () => setModalType('delete'),
+                  'Connect to the internet to delete the closed group.'
+                )
+              }
+              leftIcon={<Feather name="trash-2" size={16} color="#242424" />}
+            />
+          ) : !isClosed ? (
+            isOwner ? (
+              <AppButton
+                title="Close Group Early"
+                variant="destructive"
+                size="md"
+                onPress={() =>
+                  guardOfflineWrite(
+                    () => setModalType('close'),
+                    'Connect to the internet to close the group.'
+                  )
+                }
+                leftIcon={<Feather name="x-circle" size={16} color="#242424" />}
               />
-            )}
-          </View>
-        ) : null}
-
-        {/* Bottom Actions: Leave Group or Close Group */}
-        {!isEnded ? (
-          <View style={styles.bottomActionsSection}>
-            {isOwner ? (
-              <TouchableOpacity
-                style={styles.destructiveBtn}
-                onPress={() => guardOfflineWrite(() => setModalType('close'))}
-                accessibilityRole="button"
-                accessibilityLabel="Close Group Early"
-              >
-                <Text style={styles.destructiveBtnText} maxFontSizeMultiplier={1.3}>
-                  Close Group Early
-                </Text>
-              </TouchableOpacity>
             ) : (
-              <TouchableOpacity
-                style={styles.destructiveBtn}
-                onPress={() => guardOfflineWrite(() => setModalType('leave'))}
-                accessibilityRole="button"
-                accessibilityLabel="Leave Challenge Group"
-              >
-                <Text style={styles.destructiveBtnText} maxFontSizeMultiplier={1.3}>
-                  Leave Challenge Group
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        ) : null}
-
-        {/* Confirmation Modal */}
-        <Modal
-          visible={modalType !== null}
-          transparent={true}
-          animationType="fade"
-          onRequestClose={() => setModalType(null)}
-        >
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalContainer}>
-              {modalType === 'leave' && (
-                <>
-                  <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>Leave Group?</Text>
-                  <Text style={styles.modalDesc} maxFontSizeMultiplier={1.3}>
-                    Leaving will unlink your project &ldquo;{overview.name}&rdquo; and remove your record from this leaderboard. You will not be able to rejoin with the same project.
-                  </Text>
-                  <View style={styles.modalActions}>
-                    <Button
-                      title="Cancel"
-                      variant="outline"
-                      onPress={() => setModalType(null)}
-                      style={styles.modalBtn}
-                    />
-                    <Button
-                      title={isSubmittingAction ? 'Leaving...' : 'Yes, Leave'}
-                      variant="primary"
-                      onPress={handleLeaveGroupConfirm}
-                      disabled={isSubmittingAction}
-                      style={styles.modalBtnDestructive}
-                    />
-                  </View>
-                </>
-              )}
-
-              {modalType === 'close' && (
-                <>
-                  <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>Close Group Early?</Text>
-                  <Text style={styles.modalDesc} maxFontSizeMultiplier={1.3}>
-                    Closing this challenge group early will snapshot the current leaderboard standings, finalize the challenge, and unlink all member projects. This action cannot be undone.
-                  </Text>
-                  <View style={styles.modalActions}>
-                    <Button
-                      title="Cancel"
-                      variant="outline"
-                      onPress={() => setModalType(null)}
-                      style={styles.modalBtn}
-                    />
-                    <Button
-                      title={isSubmittingAction ? 'Closing...' : 'Close Group'}
-                      variant="primary"
-                      onPress={handleCloseGroupConfirm}
-                      disabled={isSubmittingAction}
-                      style={styles.modalBtnDestructive}
-                    />
-                  </View>
-                </>
-              )}
-
-              {modalType === 'remove' && selectedMember && (
-                <>
-                  <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>Remove Member?</Text>
-                  <Text style={styles.modalDesc} maxFontSizeMultiplier={1.3}>
-                    Are you sure you want to remove &ldquo;{selectedMember.display_name}&rdquo; from the challenge group? Their linked project will be unlinked and their score removed.
-                  </Text>
-                  <View style={styles.modalActions}>
-                    <Button
-                      title="Cancel"
-                      variant="outline"
-                      onPress={() => {
-                        setModalType(null);
-                        setSelectedMember(null);
-                      }}
-                      style={styles.modalBtn}
-                    />
-                    <Button
-                      title={isSubmittingAction ? 'Removing...' : 'Remove Member'}
-                      variant="primary"
-                      onPress={handleRemoveMemberConfirm}
-                      disabled={isSubmittingAction}
-                      style={styles.modalBtnDestructive}
-                    />
-                  </View>
-                </>
-              )}
-
-              {modalType === 'transfer' && selectedMember && (
-                <>
-                  <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>Transfer Ownership?</Text>
-                  <Text style={styles.modalDesc} maxFontSizeMultiplier={1.3}>
-                    Make &ldquo;{selectedMember.display_name}&rdquo; the new owner of this challenge group? You will remain a member but lose owner privileges.
-                  </Text>
-                  <View style={styles.modalActions}>
-                    <Button
-                      title="Cancel"
-                      variant="outline"
-                      onPress={() => {
-                        setModalType(null);
-                        setSelectedMember(null);
-                      }}
-                      style={styles.modalBtn}
-                    />
-                    <Button
-                      title={isSubmittingAction ? 'Transferring...' : 'Transfer Ownership'}
-                      variant="primary"
-                      onPress={handleTransferOwnerConfirm}
-                      disabled={isSubmittingAction}
-                      style={styles.modalBtn}
-                    />
-                  </View>
-                </>
-              )}
-
-              {modalType === 'rotate' && (
-                <>
-                  <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>Rotate Invite Code?</Text>
-                  <Text style={styles.modalDesc} maxFontSizeMultiplier={1.3}>
-                    Generating a new invite code will immediately invalidate the current code. Anyone with the previous link or code will no longer be able to join.
-                  </Text>
-                  <View style={styles.modalActions}>
-                    <Button
-                      title="Cancel"
-                      variant="outline"
-                      onPress={() => setModalType(null)}
-                      style={styles.modalBtn}
-                    />
-                    <Button
-                      title={isSubmittingAction ? 'Rotating...' : 'Generate New Code'}
-                      variant="primary"
-                      onPress={handleRotateInviteConfirm}
-                      disabled={isSubmittingAction}
-                      style={styles.modalBtn}
-                    />
-                  </View>
-                </>
-              )}
-            </View>
-          </View>
-        </Modal>
+              <AppButton
+                title="Leave Challenge Group"
+                variant="destructive"
+                size="md"
+                onPress={() =>
+                  guardOfflineWrite(
+                    () => setModalType('leave'),
+                    'Connect to the internet to leave the group.'
+                  )
+                }
+                leftIcon={<Feather name="log-out" size={16} color="#242424" />}
+              />
+            )
+          ) : null}
+        </View>
       </ScrollView>
+
+      {/* Themed Confirmation Modals with Single-Line Labels */}
+
+      {/* Leave Group Modal */}
+      <ConfirmModal
+        visible={modalType === 'leave'}
+        title="Leave Group?"
+        description={`Leaving will unlink your project from "${overview.name}" and remove your record from this leaderboard. You will not be able to rejoin with the same project.`}
+        confirmText="Leave"
+        cancelText="Cancel"
+        confirmVariant="destructive"
+        isLoading={isSubmittingAction}
+        onCancel={() => setModalType(null)}
+        onConfirm={handleLeaveGroupConfirm}
+      />
+
+      {/* Close Group Early Modal */}
+      <ConfirmModal
+        visible={modalType === 'close'}
+        title="Close Group Early?"
+        description="Closing this challenge group early will snapshot the current leaderboard standings, finalize the challenge, and unlink all member projects. This action cannot be undone."
+        confirmText="Close"
+        cancelText="Cancel"
+        confirmVariant="destructive"
+        isLoading={isSubmittingAction}
+        onCancel={() => setModalType(null)}
+        onConfirm={handleCloseGroupConfirm}
+      />
+
+      {/* Delete Closed Group Modal */}
+      <ConfirmModal
+        visible={modalType === 'delete'}
+        title="Delete Closed Group?"
+        description={`Permanently delete "${overview.name}"? All member records and challenge history will be removed. This action cannot be undone.`}
+        confirmText="Delete"
+        cancelText="Cancel"
+        confirmVariant="destructive"
+        isLoading={isSubmittingAction}
+        onCancel={() => setModalType(null)}
+        onConfirm={handleDeleteClosedGroupConfirm}
+      />
+
+      {/* Remove Member Modal */}
+      <ConfirmModal
+        visible={modalType === 'remove' && !!selectedMember}
+        title="Remove Member?"
+        description={`Are you sure you want to remove "${selectedMember?.display_name}" from the challenge group? Their linked project will be unlinked and their score removed.`}
+        confirmText="Remove"
+        cancelText="Cancel"
+        confirmVariant="destructive"
+        isLoading={isSubmittingAction}
+        onCancel={() => {
+          setModalType(null);
+          setSelectedMember(null);
+        }}
+        onConfirm={handleRemoveMemberConfirm}
+      />
+
+      {/* Transfer Owner Modal */}
+      <ConfirmModal
+        visible={modalType === 'transfer' && !!selectedMember}
+        title="Transfer Ownership?"
+        description={`Make "${selectedMember?.display_name}" the new owner of this challenge group? You will remain a member but lose owner privileges.`}
+        confirmText="Transfer"
+        cancelText="Cancel"
+        confirmVariant="primary"
+        isLoading={isSubmittingAction}
+        onCancel={() => {
+          setModalType(null);
+          setSelectedMember(null);
+        }}
+        onConfirm={handleTransferOwnerConfirm}
+      />
+
+      {/* Rotate Invite Modal */}
+      <ConfirmModal
+        visible={modalType === 'rotate'}
+        title="Rotate Invite Code?"
+        description="Rotating the invite code will immediately invalidate the previous invite token. Anyone with the old link or code will not be able to join."
+        confirmText="Rotate"
+        cancelText="Cancel"
+        confirmVariant="primary"
+        isLoading={isSubmittingAction}
+        onCancel={() => setModalType(null)}
+        onConfirm={handleRotateInviteConfirm}
+      />
+
+      {/* Offline Action Modal */}
+      <ConfirmModal
+        visible={modalType === 'offline'}
+        title="Connection Required"
+        description={offlineActionPrompt}
+        confirmText="Understood"
+        singleAction
+        onCancel={() => setModalType(null)}
+        onConfirm={() => setModalType(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -990,526 +1054,333 @@ export default function GroupDetailScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
-  centerContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: theme.spacing.lg,
-  },
-  scrollContent: {
-    padding: theme.spacing.lg,
-    paddingBottom: theme.spacing.xxxl,
-  },
-  headerRow: {
+  headerBar: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: theme.spacing.md,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
   },
   backBtn: {
-    paddingVertical: theme.spacing.xs,
-    paddingRight: theme.spacing.sm,
-  },
-  backBtnText: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  statusBadgeUpcoming: {
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: 3,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusBadgeUpcomingText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primaryHover,
-  },
-  statusBadgeActive: {
-    backgroundColor: theme.colors.successBg,
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: 3,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusBadgeActiveText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.successText,
-  },
-  statusBadgeCompleted: {
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: 3,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusBadgeCompletedText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.secondary,
-  },
-  statusBadgeClosed: {
-    backgroundColor: theme.colors.errorBg,
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: 3,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusBadgeClosedText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.errorText,
-  },
-  successBanner: {
-    backgroundColor: theme.colors.successBg,
-    borderColor: theme.colors.successBorder,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.md,
-  },
-  successBannerText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.successText,
-    fontWeight: theme.fontWeight.medium,
-  },
-  errorBanner: {
-    backgroundColor: theme.colors.errorBg,
-    borderColor: theme.colors.errorBorder,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.md,
-  },
-  errorBannerText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.errorText,
-  },
-  errorTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  errorText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: theme.spacing.lg,
-  },
-  retryBtn: {
-    minWidth: 180,
-  },
-  overviewCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    marginBottom: theme.spacing.md,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  overviewTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    minWidth: 48,
+    minHeight: 48,
     alignItems: 'center',
-    marginBottom: theme.spacing.xs,
-    flexWrap: 'wrap',
-    gap: theme.spacing.xs,
+    justifyContent: 'center',
   },
-  groupName: {
-    fontSize: theme.fontSize.xxl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+  headerTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  headerRightBadge: {
+    minWidth: 48,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  headerSpacer: {
+    width: 48,
+  },
+  scrollContent: {
+    paddingBottom: 40,
+  },
+  feedbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 24,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 8,
+  },
+  feedbackBannerText: {
+    fontSize: 13,
+    lineHeight: 18,
     flex: 1,
   },
+  heroSection: {
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    paddingBottom: 18,
+    gap: 12,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+  },
+  heroIconSquircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  heroTitleCol: {
+    flex: 1,
+    gap: 6,
+  },
+  groupTitle: {
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.5,
+  },
   ownerBadgePill: {
-    backgroundColor: '#fef3c7',
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    alignSelf: 'flex-start',
   },
   ownerBadgePillText: {
     fontSize: 11,
-    fontWeight: theme.fontWeight.bold,
-    color: '#92400e',
-  },
-  memberBadgePill: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  memberBadgePillText: {
-    fontSize: 11,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.textSecondary,
+    lineHeight: 14,
   },
   groupDesc: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.md,
+    fontSize: 14,
     lineHeight: 20,
   },
-  metaRow: {
+  inlineMetaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: theme.spacing.xs,
-    marginTop: theme.spacing.xs,
-  },
-  metaBadge: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    backgroundColor: theme.colors.surfaceSecondary,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 4,
-    borderRadius: theme.borderRadius.md,
-    overflow: 'hidden',
-  },
-  linkedProjectCard: {
-    backgroundColor: theme.colors.primarySubtle,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.primaryLight,
-    marginBottom: theme.spacing.md,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: theme.spacing.sm,
+    gap: 8,
+    marginTop: 4,
   },
-  linkedProjectLeft: {
+  metaInlineItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  inlineMetaText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  metaDot: {
+    fontSize: 12,
+  },
+  flatSectionRow: {
+    paddingHorizontal: 24,
+    paddingVertical: 18,
+    borderTopWidth: 1,
+    gap: 12,
+  },
+  flatRowHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  flatRowTitleGroup: {
     flex: 1,
-    minWidth: 180,
+    gap: 2,
   },
-  linkedProjectLabel: {
+  flatRowSmallLabel: {
     fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
-    letterSpacing: 0.5,
-  },
-  linkedProjectTitle: {
-    fontSize: theme.fontSize.xs + 1,
-    color: theme.colors.text,
-    marginTop: 2,
-  },
-  linkedProjectActions: {
-    flexDirection: 'row',
-    gap: theme.spacing.xs,
-  },
-  linkedProjectBtn: {
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: 6,
-  },
-  settingCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    marginBottom: theme.spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: theme.spacing.md,
-  },
-  settingTextGroup: {
-    flex: 1,
-  },
-  settingTitle: {
-    fontSize: theme.fontSize.sm + 1,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    letterSpacing: 0.8,
     marginBottom: 2,
   },
-  settingDesc: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
+  flatRowTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  flatRowSubtitle: {
+    fontSize: 13,
     lineHeight: 18,
   },
-  leaderboardSection: {
-    marginBottom: theme.spacing.xl,
+  tokenStripBox: {
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 12,
   },
-  sectionHeaderRow: {
+  tokenMonospaceText: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  tokenActionButtonsRow: {
     flexDirection: 'row',
+    gap: 10,
+  },
+  tokenActionBtnFlex: {
+    flex: 1,
+    minWidth: 0,
+  },
+  viewProjectLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  viewProjectLinkText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  logTodayActionRow: {
+    marginTop: 4,
+  },
+  switchRowContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 16,
+  },
+  switchTextCol: {
+    flex: 1,
+    gap: 3,
+  },
+  sectionHeadingGroup: {
+    gap: 2,
+    marginBottom: 4,
+  },
+  sectionMainTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+  },
+  sectionMainSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  emptyLeaderboardBox: {
+    padding: 24,
+    borderRadius: 16,
+    borderWidth: 1,
     alignItems: 'center',
-    marginBottom: theme.spacing.sm,
-  },
-  sectionHeading: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  leaderboardSubtitle: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-  },
-  emptyLeaderboard: {
-    padding: theme.spacing.lg,
-    alignItems: 'center',
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
+    marginTop: 8,
   },
   emptyLeaderboardText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
+  leaderboardList: {
+    gap: 12,
+    marginTop: 8,
   },
   memberCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    marginBottom: theme.spacing.sm,
-  },
-  memberCardYou: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primarySubtle,
+    borderRadius: 16,
+    padding: 14,
+    gap: 10,
   },
   memberTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.md,
+    gap: 12,
   },
-  memberRankBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: theme.colors.surfaceSecondary,
+  rankBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  memberRankText: {
-    fontSize: 16,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+  rankText: {
+    fontSize: 13,
   },
   memberInfoCol: {
     flex: 1,
+    gap: 2,
   },
   memberNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.xs,
-    marginBottom: 4,
+    gap: 6,
     flexWrap: 'wrap',
   },
-  memberName: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  youBadgePill: {
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 1,
-    borderRadius: theme.borderRadius.full,
-  },
-  youBadgePillText: {
-    fontSize: 9,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primaryHover,
-  },
-  memberStatsRow: {
-    flexDirection: 'row',
-    gap: theme.spacing.md,
-    flexWrap: 'wrap',
-  },
-  memberDaysLogged: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  memberMilestones: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.primaryHover,
-    fontWeight: theme.fontWeight.medium,
-  },
-  ownerMemberActionsRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: theme.spacing.sm,
-    marginTop: theme.spacing.sm,
-    paddingTop: theme.spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.borderSubtle,
-  },
-  memberActionBtn: {
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: 3,
-    borderRadius: theme.borderRadius.full,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-  },
-  memberActionBtnText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.secondary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  memberActionBtnDestructive: {
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: 3,
-    borderRadius: theme.borderRadius.full,
-    borderWidth: 1,
-    borderColor: theme.colors.errorBorder,
-    backgroundColor: theme.colors.errorBg,
-  },
-  memberActionBtnDestructiveText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.errorText,
-    fontWeight: theme.fontWeight.medium,
-  },
-  inviteCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    marginBottom: theme.spacing.xl,
-  },
-  inviteCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  inviteCardTitle: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  rotateLink: {
-    paddingVertical: 2,
-  },
-  rotateLinkText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  inviteCardDesc: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.sm,
+  memberNameText: {
+    fontSize: 14,
     lineHeight: 18,
   },
-  tokenDisplayBox: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.sm,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    alignItems: 'center',
-    gap: theme.spacing.xs,
+  youPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
   },
-  tokenDisplayText: {
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.text,
-    textAlign: 'center',
+  youPillText: {
+    fontSize: 10,
+    lineHeight: 13,
+  },
+  ownerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  ownerPillText: {
+    fontSize: 10,
+    lineHeight: 13,
+  },
+  memberStatsText: {
+    fontSize: 12,
     lineHeight: 16,
   },
-  inviteButtonRow: {
+  progressBarTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  memberFooterRow: {
     flexDirection: 'row',
-    gap: theme.spacing.sm,
-    flexWrap: 'wrap',
-    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 4,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  copyBtn: {
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: 6,
-    borderRadius: theme.borderRadius.full,
-  },
-  copyBtnSuccess: {
-    backgroundColor: theme.colors.success,
-  },
-  copyBtnText: {
-    color: theme.colors.textLight,
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-  },
-  shareBtn: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1.5,
-    borderColor: theme.colors.primary,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: 5,
-    borderRadius: theme.borderRadius.full,
-  },
-  shareBtnText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-  },
-  bottomActionsSection: {
-    marginTop: theme.spacing.md,
+  milestoneMetaRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 5,
+    flex: 1,
   },
-  destructiveBtn: {
-    paddingVertical: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.lg,
-    borderRadius: theme.borderRadius.md,
+  milestoneMetaText: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  ownerActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  ownerActionBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
     borderWidth: 1,
-    borderColor: theme.colors.errorBorder,
-    backgroundColor: theme.colors.errorBg,
   },
-  destructiveBtnText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.semiBold,
+  ownerActionBtnText: {
+    fontSize: 11,
+    lineHeight: 14,
   },
-  // Modal Styles
-  modalOverlay: {
+  centerContainer: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: theme.spacing.lg,
+    padding: 24,
   },
-  modalContainer: {
-    width: '100%',
-    maxWidth: 380,
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.xl,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 8,
+  errorTitle: {
+    fontSize: 20,
+    lineHeight: 26,
+    marginBottom: 8,
+    textAlign: 'center',
   },
-  modalTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  modalDesc: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.lg,
+  errorText: {
+    fontSize: 14,
     lineHeight: 20,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: theme.spacing.sm,
-    justifyContent: 'flex-end',
-  },
-  modalBtn: {
-    flex: 1,
-  },
-  modalBtnDestructive: {
-    flex: 1,
-    backgroundColor: theme.colors.error,
+    textAlign: 'center',
+    marginBottom: 20,
   },
 });

@@ -1,19 +1,30 @@
-import React, { useState } from 'react';
+/**
+ * app/account.tsx
+ * Profile & Settings Screen adhering to App Steps Design Rules (Section 13).
+ * Features:
+ * - Clean 4th tab Profile screen with BottomNav.
+ * - Profile header card with Lilac monogram squircle, user metadata, and inline/modal display name editor.
+ * - Appearance & Theme Selector (Section 13.2) with 3 modes (Light, Dark, System) in 1 tap.
+ * - Settings & Legal list with clean rows and >= 48dp touch targets.
+ * - Self-service Danger Zone account deletion flow with confirmation.
+ * - ZERO emojis across the entire screen.
+ */
+
+import React, { useState, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
-  TouchableOpacity,
   Modal,
-  TextInput,
-  ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
 import { useAuth } from '../src/features/auth';
 import { supabase } from '../src/lib/supabase';
 import {
@@ -21,14 +32,36 @@ import {
   isDeleteConfirmationValid,
   ACCOUNT_DELETION_ERASED_ITEMS,
 } from '../src/lib/account-service';
-import { clearAllUserCaches } from '../src/lib/offlineCache';
-import { theme } from '../src/theme';
+import { clearAllUserCaches, setCachedData } from '../src/lib/offlineCache';
+import { BottomNav } from '../src/components/BottomNav';
+import { useTheme } from '../src/context/ThemeContext';
+import { ThemeMode } from '../src/theme';
+import {
+  AppButton,
+  AppCard,
+  AppInput,
+  ThemedRefreshControl,
+  ConfirmModal,
+} from '../src/components/ui';
 
 export default function AccountScreen() {
   const router = useRouter();
-  const { user, profile, signOut } = useAuth();
+  const { user, profile, refreshProfile, signOut } = useAuth();
+  const { colors, typography, isDark, themeMode, setThemeMode } = useTheme();
 
+  // Refresh state
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Edit Display Name state
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [editNameValue, setEditNameValue] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [isSavingName, setIsSavingName] = useState(false);
+  const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
+
+  // Delete modal state
   const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
+  const [isSignOutModalVisible, setIsSignOutModalVisible] = useState(false);
   const [confirmationInput, setConfirmationInput] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteErrorMessage, setDeleteErrorMessage] = useState<string | null>(null);
@@ -37,38 +70,105 @@ export default function AccountScreen() {
 
   const canConfirmDelete = isDeleteConfirmationValid(confirmationInput);
 
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
+  const onRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await refreshProfile();
+    } catch {
+      // Offline fallback preserves existing profile
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [refreshProfile]);
+
+  // Edit Display Name Handlers
+  const openEditName = () => {
+    setEditNameValue(profile?.display_name || '');
+    setNameError(null);
+    setSaveSuccessMessage(null);
+    setIsEditingName(true);
+  };
+
+  const closeEditName = () => {
+    if (isSavingName) return;
+    setIsEditingName(false);
+    setNameError(null);
+  };
+
+  const handleSaveDisplayName = async () => {
+    const trimmed = editNameValue.trim();
+    if (trimmed.length < 2) {
+      setNameError('Display name must be at least 2 characters.');
+      return;
+    }
+    if (trimmed.length > 32) {
+      setNameError('Display name cannot exceed 32 characters.');
+      return;
+    }
+
+    if (!user) {
+      setNameError('User session expired. Please sign in again.');
+      return;
+    }
+
+    setIsSavingName(true);
+    setNameError(null);
+
+    try {
+      // 1. Try update_display_name RPC first
+      const { error: rpcErr } = await supabase.rpc('update_display_name', {
+        p_display_name: trimmed,
+      });
+
+      if (rpcErr) {
+        // Fallback to direct table update (strictly display_name only, no updated_at)
+        const { error: tableErr } = await supabase
+          .from('profiles')
+          .update({ display_name: trimmed })
+          .eq('id', user.id);
+
+        if (tableErr) {
+          setNameError(tableErr.message || rpcErr.message || 'Failed to update display name.');
+          return;
+        }
+      }
+
+      // Update local offline cache and refresh AuthContext
+      if (profile) {
+        const updated = { ...profile, display_name: trimmed };
+        await setCachedData(`profile_${user.id}`, updated).catch(() => {});
+      }
+      await refreshProfile().catch(() => {});
+
+      setIsEditingName(false);
+      setSaveSuccessMessage('Display name updated successfully.');
+      setTimeout(() => setSaveSuccessMessage(null), 3500);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
+      setNameError(msg);
+    } finally {
+      setIsSavingName(false);
     }
   };
 
+  // Sign out confirmation
   const handleSignOutPress = () => {
-    Alert.alert(
-      'Sign Out',
-      'Are you sure you want to sign out of App Steps?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sign Out',
-          style: 'destructive',
-          onPress: async () => {
-            setIsSignOutLoading(true);
-            try {
-              await signOut();
-            } catch (err: unknown) {
-              console.warn('[Account] Error signing out:', err);
-            } finally {
-              setIsSignOutLoading(false);
-            }
-          },
-        },
-      ]
-    );
+    setIsSignOutModalVisible(true);
   };
 
+  const handleConfirmSignOut = async () => {
+    setIsSignOutLoading(true);
+    try {
+      await signOut();
+    } catch (err: unknown) {
+      console.warn('[Account] Error signing out:', err);
+    } finally {
+      setIsSignOutLoading(false);
+      setIsSignOutModalVisible(false);
+    }
+  };
+
+  // Delete modal handlers
   const openDeleteModal = () => {
     setConfirmationInput('');
     setDeleteErrorMessage(null);
@@ -114,180 +214,387 @@ export default function AccountScreen() {
     }
   };
 
+  // Avatar initial letter
+  const avatarLetter = (
+    profile?.display_name?.trim()?.charAt(0) ||
+    user?.email?.charAt(0) ||
+    'U'
+  ).toUpperCase();
+
+  // Theme mode selector options
+  const themeOptions: { mode: ThemeMode; label: string; icon: 'sun' | 'moon' | 'smartphone' }[] = [
+    { mode: 'light', label: 'Light', icon: 'sun' },
+    { mode: 'dark', label: 'Dark', icon: 'moon' },
+    { mode: 'system', label: 'System', icon: 'smartphone' },
+  ];
+
   return (
-    <SafeAreaView style={styles.safeArea}>
-      {/* Header Bar */}
-      <View style={styles.headerBar}>
-        <TouchableOpacity
-          onPress={handleBack}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel="Back to Dashboard"
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <Text style={styles.backButtonText} maxFontSizeMultiplier={1.3}>
-            ← Dashboard
-          </Text>
-        </TouchableOpacity>
-        <Text style={styles.headerBarTitle} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-          Manage Account
-        </Text>
-        <View style={styles.headerRightSpacer} />
-      </View>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <ThemedRefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+          />
+        }
       >
-        {/* Account Details Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardHeader} maxFontSizeMultiplier={1.3}>
-            Account Details
+        {/* Header Title Section */}
+        <View style={styles.screenHeader}>
+          <Text
+            style={[
+              styles.screenTitle,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
+          >
+            Profile & Settings
           </Text>
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel} maxFontSizeMultiplier={1.3}>
-              Email Address
-            </Text>
-            <Text style={styles.infoValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              {user?.email || 'Not available'}
-            </Text>
-          </View>
-
-          <View style={styles.infoDivider} />
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel} maxFontSizeMultiplier={1.3}>
-              Display Name
-            </Text>
-            <Text style={styles.infoValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              {profile?.display_name || 'Not set'}
-            </Text>
-          </View>
-
-          <View style={styles.infoDivider} />
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel} maxFontSizeMultiplier={1.3}>
-              Account Timezone
-            </Text>
-            <Text style={styles.infoValue} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              {profile?.timezone_name || 'UTC'}
-            </Text>
-          </View>
-
-          <View style={styles.infoDivider} />
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel} maxFontSizeMultiplier={1.3}>
-              Membership Status
-            </Text>
-            <View style={styles.activeBadge}>
-              <Text style={styles.activeBadgeText} maxFontSizeMultiplier={1.3}>
-                Active Member
-              </Text>
-            </View>
-          </View>
+          <Text style={[styles.screenSubtitle, { color: colors.textSecondary }]}>
+            Account preferences, appearance, and data stewardship
+          </Text>
         </View>
 
-        {/* Privacy & Stewardship Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardHeader} maxFontSizeMultiplier={1.3}>
-            Privacy & Legal
-          </Text>
-          <Text style={styles.cardDescription} maxFontSizeMultiplier={1.3}>
-            App Steps maintains strict data privacy with PostgreSQL Row-Level Security, zero ad
-            trackers, and full self-service data deletion.
-          </Text>
+        {/* Success feedback toast */}
+        {saveSuccessMessage && (
+          <View style={[styles.successBanner, { backgroundColor: colors.limeSoft, borderColor: colors.lime }]}>
+            <Feather name="check-circle" size={16} color={isDark ? colors.lime : '#2D6B10'} />
+            <Text style={[styles.successBannerText, { color: isDark ? colors.lime : '#2D6B10' }]}>
+              {saveSuccessMessage}
+            </Text>
+          </View>
+        )}
 
-          <TouchableOpacity
-            style={styles.policyLinkRow}
-            onPress={() => router.push('/privacy')}
-            accessibilityRole="button"
-            accessibilityLabel="Read Privacy Policy"
-          >
-            <View style={styles.policyLinkContent}>
-              <Text style={styles.policyLinkIcon}>📜</Text>
-              <View>
-                <Text style={styles.policyLinkTitle} maxFontSizeMultiplier={1.3}>
-                  In-App Privacy Policy
+        {/* 1. Profile Header Card */}
+        <AppCard style={styles.profileCard}>
+          <View style={styles.profileCardContent}>
+            {/* Lilac Monogram Avatar Squircle */}
+            <View
+              style={[
+                styles.avatarSquircle,
+                {
+                  backgroundColor: colors.lilacSoft,
+                  borderColor: isDark ? 'rgba(197, 165, 255, 0.3)' : 'rgba(197, 165, 255, 0.4)',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.avatarText,
+                  {
+                    color: isDark ? colors.lilac : '#7C3AED',
+                    fontFamily: typography.fontFamilies.bold,
+                  },
+                ]}
+              >
+                {avatarLetter}
+              </Text>
+            </View>
+
+            {/* Profile Info */}
+            <View style={styles.profileInfoBlock}>
+              <View style={styles.nameRow}>
+                <Text
+                  style={[
+                    styles.displayNameText,
+                    { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {profile?.display_name || 'Builder'}
                 </Text>
-                <Text style={styles.policyLinkSubtitle} maxFontSizeMultiplier={1.3}>
-                  Data handling &amp; cloud storage
+                <Pressable
+                  onPress={openEditName}
+                  style={({ pressed }) => [
+                    styles.editIconBtn,
+                    {
+                      backgroundColor: colors.surfaceTint,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit display name"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Feather name="edit-2" size={13} color={colors.textPrimary} />
+                  <Text style={[styles.editIconBtnText, { color: colors.textPrimary }]}>Edit</Text>
+                </Pressable>
+              </View>
+
+              <Text style={[styles.emailText, { color: colors.textSecondary }]} numberOfLines={1}>
+                {user?.email || 'No email registered'}
+              </Text>
+
+              {/* Timezone pill */}
+              <View style={styles.timezoneRow}>
+                <Feather name="clock" size={12} color={colors.textTertiary} />
+                <Text style={[styles.timezoneText, { color: colors.textSecondary }]}>
+                  {profile?.timezone_name || 'UTC'}
                 </Text>
               </View>
             </View>
-            <Text style={styles.policyLinkChevron}>→</Text>
-          </TouchableOpacity>
+          </View>
 
-          <TouchableOpacity
-            style={styles.policyLinkRow}
-            onPress={() => router.push('/terms')}
-            accessibilityRole="button"
-            accessibilityLabel="Read Terms of Service"
+          {/* Inline Edit Form when editing name */}
+          {isEditingName && (
+            <View style={[styles.inlineEditBlock, { borderTopColor: colors.border }]}>
+              <AppInput
+                label="Edit Display Name"
+                value={editNameValue}
+                onChangeText={setEditNameValue}
+                placeholder="Enter your name"
+                error={nameError}
+                autoFocus
+                maxLength={32}
+              />
+              <View style={styles.inlineEditActions}>
+                <AppButton
+                  title="Cancel"
+                  variant="secondary"
+                  size="md"
+                  onPress={closeEditName}
+                  disabled={isSavingName}
+                  style={styles.inlineButtonFlex}
+                />
+                <AppButton
+                  title="Save Name"
+                  variant="primary"
+                  size="md"
+                  onPress={handleSaveDisplayName}
+                  isLoading={isSavingName}
+                  style={styles.inlineButtonFlex}
+                />
+              </View>
+            </View>
+          )}
+        </AppCard>
+
+        {/* 2. Appearance & Theme Selector (Section 13.2) */}
+        <View style={styles.sectionContainer}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
           >
-            <View style={styles.policyLinkContent}>
-              <Text style={styles.policyLinkIcon}>⚖️</Text>
-              <View>
-                <Text style={styles.policyLinkTitle} maxFontSizeMultiplier={1.3}>
-                  Terms of Service
+            Appearance
+          </Text>
+          <Text style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
+            Switch between Warm-White Light, Pure-Black Dark, and System modes in one tap.
+          </Text>
+
+          <View
+            style={[
+              styles.themeSegmentTrack,
+              {
+                backgroundColor: colors.surfaceTint,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            {themeOptions.map((opt) => {
+              const isActive = themeMode === opt.mode;
+              return (
+                <Pressable
+                  key={opt.mode}
+                  onPress={() => setThemeMode(opt.mode)}
+                  style={({ pressed }) => [
+                    styles.themeSegmentBtn,
+                    {
+                      backgroundColor: isActive
+                        ? isDark
+                          ? '#242424'
+                          : '#FFFFFF'
+                        : 'transparent',
+                      borderColor: isActive ? colors.border : 'transparent',
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isActive }}
+                  accessibilityLabel={`${opt.label} mode`}
+                >
+                  <Feather
+                    name={opt.icon}
+                    size={16}
+                    color={isActive ? (isDark ? colors.lime : '#1D4ED8') : colors.textTertiary}
+                  />
+                  <Text
+                    style={[
+                      styles.themeSegmentText,
+                      {
+                        color: isActive ? colors.textPrimary : colors.textSecondary,
+                        fontFamily: isActive
+                          ? typography.fontFamilies.bold
+                          : typography.fontFamilies.regular,
+                      },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* 3. Settings & Legal List */}
+        <View style={styles.sectionContainer}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
+          >
+            Settings & Legal
+          </Text>
+
+          <AppCard style={styles.listCard}>
+            {/* Privacy Policy Row */}
+            <Pressable
+              style={({ pressed }) => [
+                styles.navRow,
+                { borderBottomColor: colors.border, opacity: pressed ? 0.75 : 1 },
+              ]}
+              onPress={() => router.push('/privacy')}
+              accessibilityRole="button"
+              accessibilityLabel="Read Privacy Policy"
+            >
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="shield" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Privacy Policy
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Data handling & PostgreSQL RLS
+                  </Text>
+                </View>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+            </Pressable>
+
+            {/* Terms of Service Row */}
+            <Pressable
+              style={({ pressed }) => [
+                styles.navRow,
+                { borderBottomColor: colors.border, opacity: pressed ? 0.75 : 1 },
+              ]}
+              onPress={() => router.push('/terms')}
+              accessibilityRole="button"
+              accessibilityLabel="Read Terms of Service"
+            >
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="file-text" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Terms of Service
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Plain-language builder terms
+                  </Text>
+                </View>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+            </Pressable>
+
+            {/* Sign Out Row */}
+            <Pressable
+              style={({ pressed }) => [
+                styles.navRow,
+                styles.navRowLast,
+                { opacity: pressed ? 0.75 : 1 },
+              ]}
+              onPress={handleSignOutPress}
+              disabled={isSignOutLoading}
+              accessibilityRole="button"
+              accessibilityLabel="Sign out of account"
+            >
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="log-out" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Sign Out
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Safely log out of this device
+                  </Text>
+                </View>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+            </Pressable>
+          </AppCard>
+        </View>
+
+        {/* 4. Danger Zone Card */}
+        <View style={styles.sectionContainer}>
+          <AppCard
+            style={[
+              styles.dangerCard,
+              {
+                backgroundColor: isDark ? '#140C0A' : '#FFF8F6',
+                borderColor: isDark ? 'rgba(255, 128, 93, 0.35)' : 'rgba(255, 128, 93, 0.4)',
+              },
+            ]}
+          >
+            <View style={styles.dangerHeaderRow}>
+              <View style={[styles.dangerIconSquircle, { backgroundColor: colors.coralSoft }]}>
+                <Feather name="alert-triangle" size={17} color={colors.coral} />
+              </View>
+              <View style={styles.dangerHeaderTextGroup}>
+                <Text
+                  style={[
+                    styles.dangerTitle,
+                    { color: colors.coral, fontFamily: typography.fontFamilies.bold },
+                  ]}
+                >
+                  Danger Zone
                 </Text>
-                <Text style={styles.policyLinkSubtitle} maxFontSizeMultiplier={1.3}>
-                  Plain-language usage terms
+                <Text style={[styles.dangerSubtitle, { color: colors.textSecondary }]}>
+                  Irreversible account and data removal
                 </Text>
               </View>
             </View>
-            <Text style={styles.policyLinkChevron}>→</Text>
-          </TouchableOpacity>
-        </View>
 
-        {/* Session Actions Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardHeader} maxFontSizeMultiplier={1.3}>
-            Session
-          </Text>
-          <Text style={styles.cardDescription} maxFontSizeMultiplier={1.3}>
-            Sign out of your active session on this device. Your data will remain safe and intact
-            in the cloud.
-          </Text>
-
-          <TouchableOpacity
-            style={styles.signOutBtn}
-            onPress={handleSignOutPress}
-            disabled={isSignOutLoading}
-            accessibilityRole="button"
-            accessibilityLabel="Sign Out"
-          >
-            {isSignOutLoading ? (
-              <ActivityIndicator color={theme.colors.text} size="small" />
-            ) : (
-              <Text style={styles.signOutBtnText} maxFontSizeMultiplier={1.3}>
-                Sign Out
-              </Text>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* Danger Zone Card */}
-        <View style={[styles.card, styles.dangerCard]}>
-          <Text style={styles.dangerHeader} maxFontSizeMultiplier={1.3}>
-            Danger Zone
-          </Text>
-          <Text style={styles.dangerDescription} maxFontSizeMultiplier={1.3}>
-            Permanently delete your account, authentication identity, and all stored projects,
-            logs, milestones, streaks, and achievements. This cannot be undone.
-          </Text>
-
-          <TouchableOpacity
-            style={styles.deleteAccountTriggerBtn}
-            onPress={openDeleteModal}
-            accessibilityRole="button"
-            accessibilityLabel="Delete Account and Data"
-          >
-            <Text style={styles.deleteAccountTriggerBtnText} maxFontSizeMultiplier={1.3}>
-              Delete Account & All Data
+            <Text style={[styles.dangerDescription, { color: colors.textSecondary }]}>
+              Permanently delete your account, authentication identity, and all stored projects,
+              daily logs, milestones, streaks, and achievements.
             </Text>
-          </TouchableOpacity>
+
+            <AppButton
+              title="Delete Account & Data"
+              variant="destructive"
+              size="md"
+              onPress={openDeleteModal}
+              leftIcon={<Feather name="trash-2" size={16} color="#FFFFFF" />}
+              style={styles.dangerButton}
+            />
+          </AppCard>
         </View>
       </ScrollView>
 
@@ -302,45 +609,64 @@ export default function AccountScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
-          <View style={styles.modalContent}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
             {/* Modal Header */}
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>
+            <View style={[styles.modalHeaderRow, { borderBottomColor: colors.border }]}>
+              <Text
+                style={[
+                  styles.modalTitle,
+                  { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+                ]}
+              >
                 Delete Account & Data
               </Text>
-              <TouchableOpacity
+              <Pressable
                 onPress={closeDeleteModal}
                 disabled={isDeleting}
-                style={styles.modalCloseBtn}
+                style={({ pressed }) => [
+                  styles.modalCloseBtn,
+                  { backgroundColor: colors.surfaceTint, opacity: pressed ? 0.7 : 1 },
+                ]}
                 accessibilityRole="button"
-                accessibilityLabel="Close"
+                accessibilityLabel="Close delete confirmation"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Text style={styles.modalCloseBtnText}>✕</Text>
-              </TouchableOpacity>
+                <Feather name="x" size={16} color={colors.textPrimary} />
+              </Pressable>
             </View>
 
             <ScrollView
               contentContainerStyle={styles.modalScrollContent}
               keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
             >
-              {/* Warning Banner */}
-              <View style={styles.warningBanner}>
-                <Text style={styles.warningBannerEmoji}>⚠️</Text>
-                <Text style={styles.warningBannerText} maxFontSizeMultiplier={1.3}>
-                  This action is permanent and cannot be undone. All your progress will be
-                  irreversibly erased.
+              {/* Warning Banner (Feather alert-triangle, zero emojis) */}
+              <View
+                style={[
+                  styles.warningBanner,
+                  { backgroundColor: colors.coralSoft, borderColor: colors.coral },
+                ]}
+              >
+                <Feather name="alert-triangle" size={18} color={colors.coral} style={styles.warningIcon} />
+                <Text style={[styles.warningBannerText, { color: isDark ? colors.coral : '#C2410C' }]}>
+                  This action is permanent and cannot be undone. All your progress will be irreversibly erased.
                 </Text>
               </View>
 
               {/* Erased entities checklist */}
-              <Text style={styles.erasedSectionTitle} maxFontSizeMultiplier={1.3}>
+              <Text
+                style={[
+                  styles.erasedSectionTitle,
+                  { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                ]}
+              >
                 The following data will be permanently wiped immediately:
               </Text>
               <View style={styles.erasedList}>
                 {ACCOUNT_DELETION_ERASED_ITEMS.map((item, idx) => (
                   <View key={idx} style={styles.erasedItemRow}>
-                    <Text style={styles.erasedItemBullet}>•</Text>
-                    <Text style={styles.erasedItemText} maxFontSizeMultiplier={1.3}>
+                    <Feather name="x-circle" size={13} color={colors.coral} style={styles.erasedBullet} />
+                    <Text style={[styles.erasedItemText, { color: colors.textSecondary }]}>
                       {item}
                     </Text>
                   </View>
@@ -348,86 +674,86 @@ export default function AccountScreen() {
               </View>
 
               {/* Error Message & Retry */}
-              {deleteErrorMessage ? (
-                <View style={styles.modalErrorBanner}>
-                  <Text style={styles.modalErrorText} maxFontSizeMultiplier={1.3}>
+              {deleteErrorMessage && (
+                <View
+                  style={[
+                    styles.modalErrorBanner,
+                    { backgroundColor: colors.coralSoft, borderColor: colors.coral },
+                  ]}
+                >
+                  <Text style={[styles.modalErrorText, { color: isDark ? colors.coral : '#C2410C' }]}>
                     {deleteErrorMessage}
                   </Text>
-                  {isRetryableError ? (
-                    <TouchableOpacity
+                  {isRetryableError && (
+                    <AppButton
+                      title="Retry Deletion"
+                      variant="destructive"
+                      size="sm"
                       onPress={handleConfirmDeletion}
                       disabled={isDeleting}
-                      style={styles.retryButton}
-                      accessibilityRole="button"
-                      accessibilityLabel="Retry Account Deletion"
-                    >
-                      <Text style={styles.retryButtonText} maxFontSizeMultiplier={1.3}>
-                        Retry Deletion
-                      </Text>
-                    </TouchableOpacity>
-                  ) : null}
+                      style={styles.retryBtn}
+                    />
+                  )}
                 </View>
-              ) : null}
+              )}
 
               {/* Confirmation Input */}
               <View style={styles.confirmationInputBlock}>
-                <Text style={styles.confirmationPrompt} maxFontSizeMultiplier={1.3}>
-                  To confirm permanent deletion, type <Text style={styles.boldPrompt}>DELETE</Text>{' '}
+                <Text style={[styles.confirmationPrompt, { color: colors.textSecondary }]}>
+                  To confirm permanent deletion, type{' '}
+                  <Text style={[styles.boldPrompt, { color: colors.textPrimary }]}>DELETE</Text>{' '}
                   in all caps below:
                 </Text>
-                <TextInput
-                  style={[
-                    styles.confirmationInput,
-                    canConfirmDelete && styles.confirmationInputValid,
-                  ]}
+                <AppInput
                   value={confirmationInput}
                   onChangeText={setConfirmationInput}
                   placeholder="DELETE"
-                  placeholderTextColor={theme.colors.textMuted}
                   autoCapitalize="characters"
                   autoCorrect={false}
                   editable={!isDeleting}
-                  maxFontSizeMultiplier={1.3}
+                  focusAccent="coral"
                 />
               </View>
 
               {/* Action Buttons */}
               <View style={styles.modalActionsRow}>
-                <TouchableOpacity
-                  style={styles.cancelModalBtn}
+                <AppButton
+                  title="Cancel"
+                  variant="secondary"
+                  size="md"
                   onPress={closeDeleteModal}
                   disabled={isDeleting}
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancel"
-                >
-                  <Text style={styles.cancelModalBtnText} maxFontSizeMultiplier={1.3}>
-                    Cancel
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.destructiveDeleteBtn,
-                    (!canConfirmDelete || isDeleting) && styles.destructiveDeleteBtnDisabled,
-                  ]}
+                  style={styles.modalActionBtn}
+                />
+                <AppButton
+                  title="Confirm Deletion"
+                  variant="destructive"
+                  size="md"
                   onPress={handleConfirmDeletion}
                   disabled={!canConfirmDelete || isDeleting}
-                  accessibilityRole="button"
-                  accessibilityLabel="Permanently Delete Account"
-                >
-                  {isDeleting ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
-                  ) : (
-                    <Text style={styles.destructiveDeleteBtnText} maxFontSizeMultiplier={1.3}>
-                      Permanently Delete
-                    </Text>
-                  )}
-                </TouchableOpacity>
+                  isLoading={isDeleting}
+                  style={styles.modalActionBtn}
+                />
               </View>
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Sign Out Themed Confirmation Modal */}
+      <ConfirmModal
+        visible={isSignOutModalVisible}
+        title="Sign Out"
+        description="Are you sure you want to sign out of App Steps?"
+        confirmText="Sign Out"
+        confirmVariant="destructive"
+        isLoading={isSignOutLoading}
+        onCancel={() => setIsSignOutModalVisible(false)}
+        onConfirm={handleConfirmSignOut}
+      />
+
+      {/* 4-Tab Bottom Navigation */}
+      <BottomNav activeTab="profile" />
     </SafeAreaView>
   );
 }
@@ -435,335 +761,324 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  headerBar: {
-    height: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: theme.spacing.lg,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-  },
-  backButton: {
-    paddingVertical: theme.spacing.xs,
-    paddingRight: theme.spacing.md,
-  },
-  backButtonText: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  headerBarTitle: {
-    fontSize: theme.fontSize.md,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  headerRightSpacer: {
-    width: 48,
   },
   scrollContent: {
-    paddingHorizontal: theme.spacing.lg,
-    paddingTop: theme.spacing.lg,
-    paddingBottom: theme.spacing.xxxl + 8,
-    gap: theme.spacing.lg,
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 40,
+    gap: 20,
   },
-  card: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.lg,
+  screenHeader: {
+    marginBottom: 4,
+  },
+  screenTitle: {
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.6,
+  },
+  screenSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 4,
+  },
+  successBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    padding: theme.spacing.xl,
-    gap: theme.spacing.md,
   },
-  cardHeader: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  cardDescription: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    lineHeight: 20,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  infoLabel: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-  },
-  infoValue: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.text,
-    maxWidth: '60%',
-    textAlign: 'right',
-  },
-  infoDivider: {
-    height: 1,
-    backgroundColor: theme.colors.borderSubtle,
-  },
-  activeBadge: {
-    backgroundColor: '#DEF7EC',
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 4,
-    borderRadius: theme.borderRadius.sm,
-  },
-  activeBadgeText: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: '#03543F',
-  },
-  policyLinkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: theme.colors.surfaceMuted,
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
-    marginTop: theme.spacing.xs,
-  },
-  policyLinkContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.md,
+  successBannerText: {
+    fontSize: 13,
+    fontWeight: '600',
     flex: 1,
   },
-  policyLinkIcon: {
-    fontSize: 22,
+  profileCard: {
+    padding: 18,
   },
-  policyLinkTitle: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  policyLinkSubtitle: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-  },
-  policyLinkChevron: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
-    marginLeft: theme.spacing.sm,
-  },
-  signOutBtn: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    paddingVertical: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
+  profileCardContent: {
+    flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: theme.colors.surfaceSecondary,
+    gap: 16,
   },
-  signOutBtnText: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.text,
+  avatarSquircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
   },
-  dangerCard: {
-    borderColor: '#FECACA',
-    backgroundColor: '#FFF8F8',
+  avatarText: {
+    fontSize: 26,
+    lineHeight: 32,
   },
-  dangerHeader: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: '#B91C1C',
+  profileInfoBlock: {
+    flex: 1,
+    gap: 3,
   },
-  dangerDescription: {
-    fontSize: theme.fontSize.sm,
-    color: '#7F1D1D',
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  displayNameText: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
+    flex: 1,
+  },
+  editIconBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  editIconBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  emailText: {
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  timezoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 2,
+  },
+  timezoneText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  inlineEditBlock: {
+    marginTop: 16,
+    paddingTop: 16,
+    borderTopWidth: 1,
+  },
+  inlineEditActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 12,
+  },
+  inlineButtonFlex: {
+    flex: 1,
+  },
+  sectionContainer: {
+    gap: 8,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.2,
+  },
+  sectionSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  themeSegmentTrack: {
+    flexDirection: 'row',
+    borderRadius: 999,
+    padding: 4,
+    borderWidth: 1,
+  },
+  themeSegmentBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  themeSegmentText: {
+    fontSize: 13,
+  },
+  listCard: {
+    padding: 0,
+    overflow: 'hidden',
+  },
+  navRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 56,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+  navRowLast: {
+    borderBottomWidth: 0,
+  },
+  navRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    flex: 1,
+  },
+  navIconSquircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navRowTextGroup: {
+    flex: 1,
+    gap: 2,
+  },
+  navRowTitle: {
+    fontSize: 15,
     lineHeight: 20,
   },
-  deleteAccountTriggerBtn: {
-    backgroundColor: '#DC2626',
-    paddingVertical: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
-    alignItems: 'center',
-    marginTop: theme.spacing.xs,
+  navRowSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
   },
-  deleteAccountTriggerBtnText: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: '#FFFFFF',
+  dangerCard: {
+    padding: 18,
+    borderWidth: 1,
+    gap: 12,
+  },
+  dangerHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  dangerIconSquircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dangerHeaderTextGroup: {
+    flex: 1,
+    gap: 2,
+  },
+  dangerTitle: {
+    fontSize: 16,
+    lineHeight: 20,
+  },
+  dangerSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  dangerDescription: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  dangerButton: {
+    marginTop: 4,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
     justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: theme.colors.surface,
-    borderTopLeftRadius: theme.borderRadius.xl,
-    borderTopRightRadius: theme.borderRadius.xl,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     maxHeight: '90%',
-    paddingBottom: theme.spacing.xxxl,
   },
   modalHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: theme.spacing.xl,
-    paddingVertical: theme.spacing.lg,
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    paddingVertical: 18,
     borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
   },
   modalTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 18,
+    lineHeight: 24,
   },
   modalCloseBtn: {
-    padding: theme.spacing.xs,
-  },
-  modalCloseBtnText: {
-    fontSize: theme.fontSize.lg,
-    color: theme.colors.textSecondary,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalScrollContent: {
-    paddingHorizontal: theme.spacing.xl,
-    paddingTop: theme.spacing.lg,
-    paddingBottom: theme.spacing.xxl,
-    gap: theme.spacing.lg,
+    padding: 24,
+    gap: 16,
   },
   warningBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: '#FEF2F2',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#FCA5A5',
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    gap: theme.spacing.sm,
   },
-  warningBannerEmoji: {
-    fontSize: 20,
+  warningIcon: {
+    marginTop: 2,
   },
   warningBannerText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
     flex: 1,
-    fontSize: theme.fontSize.sm,
-    color: '#991B1B',
-    lineHeight: 20,
-    fontWeight: theme.fontWeight.medium,
   },
   erasedSectionTitle: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 13,
+    lineHeight: 18,
   },
   erasedList: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
     gap: 6,
   },
   erasedItemRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: theme.spacing.sm,
+    alignItems: 'center',
+    gap: 8,
   },
-  erasedItemBullet: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.error,
-    fontWeight: theme.fontWeight.bold,
+  erasedBullet: {
+    marginTop: 1,
   },
   erasedItemText: {
-    flex: 1,
-    fontSize: theme.fontSize.xs + 1,
-    color: theme.colors.text,
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 17,
   },
   modalErrorBanner: {
-    backgroundColor: theme.colors.errorBg,
+    padding: 12,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.colors.errorBorder,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    gap: theme.spacing.sm,
+    gap: 8,
   },
   modalErrorText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.errorText,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
   },
-  retryButton: {
+  retryBtn: {
     alignSelf: 'flex-start',
-    backgroundColor: theme.colors.error,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: 6,
-    borderRadius: theme.borderRadius.sm,
-  },
-  retryButtonText: {
-    fontSize: theme.fontSize.xs + 1,
-    fontWeight: theme.fontWeight.bold,
-    color: '#FFFFFF',
   },
   confirmationInputBlock: {
-    gap: theme.spacing.xs,
+    gap: 8,
+    marginTop: 4,
   },
   confirmationPrompt: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
   },
   boldPrompt: {
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  confirmationInput: {
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.md,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.md,
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    letterSpacing: 1.5,
-    backgroundColor: theme.colors.surface,
-  },
-  confirmationInputValid: {
-    borderColor: '#DC2626',
-    backgroundColor: '#FFF8F8',
+    fontWeight: '700',
   },
   modalActionsRow: {
     flexDirection: 'row',
-    gap: theme.spacing.md,
-    marginTop: theme.spacing.xs,
+    gap: 12,
+    marginTop: 8,
   },
-  cancelModalBtn: {
+  modalActionBtn: {
     flex: 1,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.md,
-    paddingVertical: theme.spacing.md,
-    alignItems: 'center',
-    backgroundColor: theme.colors.surfaceSecondary,
-  },
-  cancelModalBtnText: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.text,
-  },
-  destructiveDeleteBtn: {
-    flex: 1.5,
-    backgroundColor: '#DC2626',
-    borderRadius: theme.borderRadius.md,
-    paddingVertical: theme.spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  destructiveDeleteBtnDisabled: {
-    backgroundColor: '#FCA5A5',
-    opacity: 0.6,
-  },
-  destructiveDeleteBtnText: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: '#FFFFFF',
   },
 });

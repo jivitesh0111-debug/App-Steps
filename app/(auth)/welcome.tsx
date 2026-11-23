@@ -1,80 +1,211 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+/**
+ * app/(auth)/welcome.tsx
+ * Production-grade, calm, non-scrolling single-viewport native entry screen:
+ * - Unified upper-middle stack: Brand mark + "App Steps" wordmark, H1 headline, subtitle,
+ *   subtle hairline divider, and minimal 3-line real-value list with tiny monochrome Feather icons.
+ * - Bottom action dock: Primary AppButton ("Get started" -> Sign-Up), secondary text link ("Already have an account? Sign in"),
+ *   and subtle legal footer (Terms of Service · Privacy Policy).
+ * - Zero awkward dead gap in the middle; grounded, balanced vertical rhythm.
+ * - Zero emojis, zero filler illustrations, zero AI-style bulky cards.
+ */
+
+import React, { useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  Animated,
+  Image,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
-import { Button } from '../../src/components/ui';
-import { theme } from '../../src/theme';
+import { Feather } from '@expo/vector-icons';
+import { useTheme } from '../../src/context/ThemeContext';
+import { AppButton } from '../../src/components/ui';
 
 export default function WelcomeScreen() {
   const router = useRouter();
+  const { colors, typography, isDark, reduceMotion } = useTheme();
+
+  const [fadeAnim] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
+  const [slideAnim] = useState(() => new Animated.Value(reduceMotion ? 0 : 12));
+
+  useEffect(() => {
+    if (reduceMotion) return;
+
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 320,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 320,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [fadeAnim, slideAnim, reduceMotion]);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.header}>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>Android Beta · 18+ Only</Text>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Animated.View
+        style={[
+          styles.container,
+          {
+            opacity: fadeAnim,
+            transform: [{ translateY: slideAnim }],
+          },
+        ]}
+      >
+        {/* Upper/Center Stack: Brand + Hero + Value Highlights */}
+        <View style={styles.mainStack}>
+          {/* Brand Header */}
+          <View style={styles.brandRow}>
+            <View
+              style={[
+                styles.iconSquircle,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  shadowOpacity: isDark ? 0 : 0.08,
+                },
+              ]}
+            >
+              <Image
+                source={require('../../assets/icon.png')}
+                style={styles.appIcon}
+                resizeMode="cover"
+                accessibilityLabel="App Steps logo"
+              />
+            </View>
+            <Text
+              style={[
+                typography.h3,
+                styles.brandName,
+                { color: colors.textPrimary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              App Steps
+            </Text>
           </View>
-          <Text style={styles.title}>App Steps</Text>
-          <Text style={styles.subtitle}>
-            Finish your personal projects through structured 15-day or 30-day challenges.
-          </Text>
+
+          {/* Hero Headline & Subtitle */}
+          <View style={styles.heroTextGroup}>
+            <Text
+              style={[
+                typography.h1,
+                styles.headline,
+                { color: colors.textPrimary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              Build consistently with App Steps.
+            </Text>
+            <Text
+              style={[
+                typography.bodyL,
+                styles.subtitle,
+                { color: colors.textSecondary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              Finish personal projects through focused 15 or 30-day challenges with daily progress tracking, streaks, and accountability.
+            </Text>
+          </View>
+
+          {/* Subtle Hairline Structural Divider */}
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+          {/* Minimal 3-Line Real-Value List (Tiny Monochrome Feather Icons) */}
+          <View style={styles.valueList}>
+            <View style={styles.valueRow}>
+              <View style={[styles.valueIconContainer, { backgroundColor: colors.surfaceTint }]}>
+                <Feather name="target" size={14} color={colors.textPrimary} />
+              </View>
+              <Text style={[typography.body, styles.valueText, { color: colors.textSecondary }]}>
+                Structured 15 or 30-day challenge sprints
+              </Text>
+            </View>
+
+            <View style={styles.valueRow}>
+              <View style={[styles.valueIconContainer, { backgroundColor: colors.surfaceTint }]}>
+                <Feather name="calendar" size={14} color={colors.textPrimary} />
+              </View>
+              <Text style={[typography.body, styles.valueText, { color: colors.textSecondary }]}>
+                Daily progress logs and unbroken streak tracking
+              </Text>
+            </View>
+
+            <View style={styles.valueRow}>
+              <View style={[styles.valueIconContainer, { backgroundColor: colors.surfaceTint }]}>
+                <Feather name="users" size={14} color={colors.textPrimary} />
+              </View>
+              <Text style={[typography.body, styles.valueText, { color: colors.textSecondary }]}>
+                Group accountability with aligned cohort windows
+              </Text>
+            </View>
+          </View>
         </View>
 
-        <View style={styles.featureList}>
-          <View style={styles.featureItem}>
-            <Text style={styles.featureIcon}>🎯</Text>
-            <View style={styles.featureTextContainer}>
-              <Text style={styles.featureTitle}>Clear Timeframes</Text>
-              <Text style={styles.featureDesc}>
-                Focus on one realistic 15 or 30-day goal without project management overhead.
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.featureItem}>
-            <Text style={styles.featureIcon}>🔥</Text>
-            <View style={styles.featureTextContainer}>
-              <Text style={styles.featureTitle}>Daily Consistency & Streaks</Text>
-              <Text style={styles.featureDesc}>
-                Log one qualifying daily step to build momentum, stay consistent, and earn milestone badges.
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.featureItem}>
-            <Text style={styles.featureIcon}>🔒</Text>
-            <View style={styles.featureTextContainer}>
-              <Text style={styles.featureTitle}>Private by Default</Text>
-              <Text style={styles.featureDesc}>
-                Your daily notes, blockers, and project details are private to you alone.
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.actions}>
-          <Button
-            title="Create Account"
+        {/* Bottom-Anchored Action Dock */}
+        <View style={styles.actionDock}>
+          <AppButton
+            title="Get started"
             variant="primary"
+            size="lg"
             onPress={() => router.push('/(auth)/sign-up')}
           />
-          <Button
-            title="Sign In"
-            variant="outline"
+
+          <Pressable
             onPress={() => router.push('/(auth)/sign-in')}
-          />
-          <View style={styles.disclaimerLinksRow}>
-            <TouchableOpacity onPress={() => router.push('/terms')}>
-              <Text style={styles.disclaimerLink}>Terms of Service</Text>
-            </TouchableOpacity>
-            <Text style={styles.disclaimerDot}>•</Text>
-            <TouchableOpacity onPress={() => router.push('/privacy')}>
-              <Text style={styles.disclaimerLink}>Privacy Policy</Text>
-            </TouchableOpacity>
+            accessibilityRole="button"
+            accessibilityLabel="Already have an account? Sign in"
+            style={styles.signInButton}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text
+              style={[
+                typography.button,
+                { color: colors.textPrimary },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
+              Already have an account? <Text style={{ color: colors.blue }}>Sign in</Text>
+            </Text>
+          </Pressable>
+
+          <View style={styles.legalFooter}>
+            <Pressable
+              onPress={() => router.push('/terms')}
+              accessibilityRole="button"
+              accessibilityLabel="Terms of Service"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              style={styles.legalLink}
+            >
+              <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                Terms of Service
+              </Text>
+            </Pressable>
+            <Text style={[styles.legalDot, { color: colors.textTertiary }]}>·</Text>
+            <Pressable
+              onPress={() => router.push('/privacy')}
+              accessibilityRole="button"
+              accessibilityLabel="Privacy Policy"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              style={styles.legalLink}
+            >
+              <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                Privacy Policy
+              </Text>
+            </Pressable>
           </View>
         </View>
-      </ScrollView>
+      </Animated.View>
     </SafeAreaView>
   );
 }
@@ -82,89 +213,99 @@ export default function WelcomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
   container: {
-    flexGrow: 1,
-    paddingHorizontal: theme.spacing.xxl,
-    paddingVertical: theme.spacing.xxxl,
+    flex: 1,
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 16,
     justifyContent: 'space-between',
   },
-  header: {
+  mainStack: {
+    paddingTop: 8,
+  },
+  brandRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: theme.spacing.xl,
-    marginBottom: theme.spacing.xxxl - 4,
+    gap: 12,
+    marginBottom: 24,
   },
-  badge: {
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm - 2,
-    borderRadius: theme.borderRadius.xl + 4,
-    marginBottom: theme.spacing.lg,
+  iconSquircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 4,
+    elevation: 2,
   },
-  badgeText: {
-    color: theme.colors.primaryHover,
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.semiBold,
+  appIcon: {
+    width: 44,
+    height: 44,
   },
-  title: {
-    fontSize: theme.fontSize.hero + 2,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.sm + 2,
-    textAlign: 'center',
+  brandName: {
+    letterSpacing: -0.3,
+  },
+  heroTextGroup: {
+    marginBottom: 20,
+  },
+  headline: {
+    letterSpacing: -0.8,
+    marginBottom: 10,
   },
   subtitle: {
-    fontSize: theme.fontSize.lg,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
     lineHeight: 24,
-    paddingHorizontal: theme.spacing.sm,
   },
-  featureList: {
-    marginVertical: theme.spacing.md,
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 18,
   },
-  featureItem: {
+  valueList: {
+    gap: 12,
+  },
+  valueRow: {
     flexDirection: 'row',
-    marginBottom: theme.spacing.xl,
-    alignItems: 'flex-start',
-  },
-  featureIcon: {
-    fontSize: 24,
-    marginRight: theme.spacing.md + 2,
-    marginTop: 2,
-  },
-  featureTextContainer: {
-    flex: 1,
-  },
-  featureTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  featureDesc: {
-    fontSize: theme.fontSize.md,
-    color: theme.colors.textSecondary,
-    lineHeight: 20,
-  },
-  actions: {
-    marginTop: theme.spacing.xxl,
-  },
-  disclaimerLinksRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: theme.spacing.md + 2,
-    gap: theme.spacing.sm,
+    gap: 12,
   },
-  disclaimerLink: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.medium,
+  valueIconContainer: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  disclaimerDot: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
+  valueText: {
+    flex: 1,
+    lineHeight: 20,
+    fontSize: 14,
+  },
+  actionDock: {
+    gap: 12,
+    marginTop: 16,
+  },
+  signInButton: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  legalFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  legalLink: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  legalDot: {
+    fontSize: 12,
   },
 });

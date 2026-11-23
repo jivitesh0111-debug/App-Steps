@@ -1,22 +1,39 @@
+/**
+ * app/projects/new.tsx
+ * Create Project Screen for App Steps:
+ * - Adheres to App Steps Design Rules (Sections 1, 4, 11, 14, 15):
+ *   - Matching colors.bg header with >= 48x48dp back arrow (no white flash).
+ *   - 24dp horizontal screen padding.
+ *   - Read-only profile timezone context card (variant="tinted").
+ *   - AppInput for project title & goal/description.
+ *   - Selectable category pills (highlighted in Lilac when active).
+ *   - Sprint window selector pills (15 Days / 30 Days highlighted in Acid Lime when active).
+ *   - DatePickerField for challenge start date.
+ *   - Acid Lime "Start Challenge" primary AppButton.
+ *   - Zero emojis anywhere. PRD data fidelity only.
+ */
+
 import React, { useState, useRef } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
-  TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
 import { useAuth } from '../../src/features/auth';
 import { createProject, formatProjectDescription } from '../../src/features/projects';
 import { getProjectTodayDate, addDays, formatDisplayDate } from '../../src/lib/date-utils';
 import { getFriendlyErrorMessage } from '../../src/lib/rpc-errors';
-import { Button, Input } from '../../src/components/ui';
+import { AppButton, AppInput, AppCard } from '../../src/components/ui';
 import { DatePickerField } from '../../src/components';
-import { theme } from '../../src/theme';
+import { useTheme } from '../../src/context/ThemeContext';
 import { ProjectCategory } from '../../src/types';
 
 const CATEGORIES: { label: string; value: ProjectCategory }[] = [
@@ -30,6 +47,8 @@ const CATEGORIES: { label: string; value: ProjectCategory }[] = [
 export default function CreateProjectScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
+  const { colors, typography, isDark } = useTheme();
+
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const fieldPositions = useRef<Record<string, number>>({});
 
@@ -127,13 +146,12 @@ export default function CreateProjectScreen() {
 
     const encodedDescription = formatProjectDescription(category, customCategory, description);
     if (encodedDescription && encodedDescription.length > 500) {
-      const err = 'Total description (including category specification) must not exceed 500 characters.';
+      const err = 'Total description must not exceed 500 characters.';
       setDescriptionError(err);
       scrollToField('description');
       return;
     }
 
-    // Validate start date format
     if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
       const err = 'Start date must be in YYYY-MM-DD format.';
       setStartDateError(err);
@@ -141,7 +159,6 @@ export default function CreateProjectScreen() {
       return;
     }
 
-    // Start date cannot be in the past
     if (startDate < todayDate) {
       const err = 'Project start date cannot be in the past.';
       setStartDateError(err);
@@ -149,7 +166,6 @@ export default function CreateProjectScreen() {
       return;
     }
 
-    // Start date cannot exceed 365 days in the future
     if (startDate > maxStartDate) {
       const err = 'Project start date cannot be more than 365 days in the future.';
       setStartDateError(err);
@@ -188,7 +204,38 @@ export default function CreateProjectScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+
+      {/* Header with >= 48x48dp back arrow */}
+      <View style={[styles.headerBar, { borderBottomColor: colors.border }]}>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.headerBackBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Feather name="arrow-left" size={24} color={colors.textPrimary} />
+        </Pressable>
+
+        <Text
+          style={[
+            styles.headerTitle,
+            {
+              color: colors.textPrimary,
+              fontFamily: typography.fontFamilies.bold,
+            },
+          ]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+        >
+          New Challenge Project
+        </Text>
+
+        <View style={styles.headerSpacer} />
+      </View>
+
       <KeyboardAvoidingView
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -197,109 +244,133 @@ export default function CreateProjectScreen() {
           ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          {/* Header */}
-          <View style={styles.headerRow}>
-            <TouchableOpacity
-              onPress={() => router.back()}
-              style={styles.backButton}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-            >
-              <Text style={styles.backButtonText} maxFontSizeMultiplier={1.3}>← Back</Text>
-            </TouchableOpacity>
-            <Text style={styles.screenTitle} maxFontSizeMultiplier={1.3}>New Project</Text>
-            <View style={styles.headerSpacer} />
-          </View>
-
-          {/* Timezone Context Card */}
-          <View style={styles.infoBanner}>
-            <Text style={styles.infoBannerTitle} maxFontSizeMultiplier={1.3}>Challenge Rules</Text>
-            <Text style={styles.infoBannerText} maxFontSizeMultiplier={1.3}>
-              Project dates and daily logs are evaluated in your profile timezone:{' '}
-              <Text style={styles.boldText}>{timezoneName}</Text>. Duration is locked to 15 or 30
-              days once created.
-            </Text>
-          </View>
+          {/* Read-only Profile Timezone & Sprint Rules Card */}
+          <AppCard variant="tinted" style={styles.infoCard}>
+            <View style={styles.infoCardContent}>
+              <Feather name="globe" size={16} color={isDark ? colors.blue : '#1D4ED8'} />
+              <View style={styles.infoTextWrap}>
+                <Text style={[styles.infoTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold }]}>
+                  Challenge Window Rules
+                </Text>
+                <Text style={[styles.infoDesc, { color: colors.textSecondary }]}>
+                  Project dates and daily logs are evaluated in your profile timezone:{' '}
+                  <Text style={{ fontWeight: '700', color: colors.textPrimary }}>{timezoneName}</Text>.
+                  Duration locks to 15 or 30 days once started.
+                </Text>
+              </View>
+            </View>
+          </AppCard>
 
           {/* Error Banner */}
           {errorMessage ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>{errorMessage}</Text>
+            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <Feather name="alert-circle" size={16} color={colors.coral} />
+              <Text style={[typography.bodyS, { color: colors.coral, flex: 1 }]}>
+                {errorMessage}
+              </Text>
             </View>
           ) : null}
 
-          {/* Project Name */}
+          {/* Project Title AppInput */}
           <View
             onLayout={(e) => {
               fieldPositions.current['name'] = e.nativeEvent.layout.y;
             }}
           >
-            <Input
-              label="Project Name *"
+            <AppInput
+              label="Project Title *"
               placeholder="e.g. Build Mobile MVP"
               value={name}
               onChangeText={handleNameChange}
               maxLength={80}
               error={nameError}
+              focusAccent="blue"
               autoFocus
             />
           </View>
 
-          {/* Description */}
+          {/* Goal & Description AppInput */}
           <View
             onLayout={(e) => {
               fieldPositions.current['description'] = e.nativeEvent.layout.y;
             }}
           >
-            <Input
-              label="Description (optional)"
+            <AppInput
+              label="Goal & Description (optional)"
               placeholder="What are you building or learning?"
               value={description}
               onChangeText={handleDescriptionChange}
               maxLength={500}
               multiline
               numberOfLines={3}
-              style={styles.textArea}
+              inputStyle={styles.textArea}
               error={descriptionError}
+              focusAccent="blue"
+              helperText="Be specific about your goal and workflow so your roadmap is focused."
             />
-            <View style={styles.specificityTipBox}>
-              <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
-                💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
-              </Text>
-            </View>
           </View>
 
-          {/* Category Picker */}
+          {/* Selectable Category Pills (Highlighted in Lilac when active) */}
           <View
             style={styles.fieldSection}
             onLayout={(e) => {
               fieldPositions.current['category'] = e.nativeEvent.layout.y;
             }}
           >
-            <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>Category</Text>
+            <Text
+              style={[
+                styles.fieldLabel,
+                {
+                  color: colors.textPrimary,
+                  fontFamily: typography.fontFamilies.semiBold,
+                },
+              ]}
+            >
+              Category *
+            </Text>
             <View style={styles.pillContainer}>
               {CATEGORIES.map((cat) => {
                 const isSelected = category === cat.value;
                 return (
-                  <TouchableOpacity
+                  <Pressable
                     key={cat.value}
-                    style={[styles.pill, isSelected && styles.pillSelected]}
+                    style={[
+                      styles.categoryPill,
+                      {
+                        backgroundColor: isSelected ? colors.lilacSoft : colors.surface,
+                        borderColor: isSelected ? colors.lilac : colors.border,
+                      },
+                    ]}
                     onPress={() => {
                       setCategory(cat.value);
                       if (cat.value !== 'other') {
                         setCustomCategoryError(null);
                       }
                     }}
-                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Category: ${cat.label}`}
+                    accessibilityState={{ selected: isSelected }}
                   >
                     <Text
-                      style={[styles.pillText, isSelected && styles.pillTextSelected]}
-                      maxFontSizeMultiplier={1.3}
+                      style={[
+                        styles.categoryPillText,
+                        {
+                          color: isSelected
+                            ? isDark
+                              ? colors.lilac
+                              : '#5B21B6'
+                            : colors.textSecondary,
+                          fontFamily: isSelected
+                            ? typography.fontFamilies.semiBold
+                            : typography.fontFamilies.medium,
+                        },
+                      ]}
                     >
                       {cat.label}
                     </Text>
-                  </TouchableOpacity>
+                  </Pressable>
                 );
               })}
             </View>
@@ -312,7 +383,7 @@ export default function CreateProjectScreen() {
                     (fieldPositions.current['category'] || 0) + e.nativeEvent.layout.y;
                 }}
               >
-                <Input
+                <AppInput
                   label="Specify your category *"
                   placeholder="e.g. Marathon Training"
                   value={customCategory}
@@ -320,54 +391,84 @@ export default function CreateProjectScreen() {
                   maxLength={40}
                   helperText={customCategoryError ? undefined : '2 to 40 characters'}
                   error={customCategoryError}
+                  focusAccent="blue"
                   autoFocus
                 />
-                <View style={styles.specificityTipBox}>
-                  <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
-                    💡 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
-                  </Text>
-                </View>
               </View>
             ) : null}
           </View>
 
-          {/* Duration Selector (15 or 30 days) */}
+          {/* Sprint Window Selector Pills (15 or 30 days, highlighted in Acid Lime when active) */}
           <View style={styles.fieldSection}>
-            <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>Duration *</Text>
+            <Text
+              style={[
+                styles.fieldLabel,
+                {
+                  color: colors.textPrimary,
+                  fontFamily: typography.fontFamilies.semiBold,
+                },
+              ]}
+            >
+              Sprint Window *
+            </Text>
             <View style={styles.durationRow}>
-              <TouchableOpacity
-                style={[styles.durationCard, durationDays === 15 && styles.durationCardSelected]}
+              <Pressable
+                style={[
+                  styles.durationCard,
+                  {
+                    backgroundColor: durationDays === 15 ? colors.limeSoft : colors.surface,
+                    borderColor: durationDays === 15 ? colors.lime : colors.border,
+                  },
+                ]}
                 onPress={() => setDurationDays(15)}
-                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="15 Days sprint"
+                accessibilityState={{ selected: durationDays === 15 }}
               >
                 <Text
                   style={[
                     styles.durationTitle,
-                    durationDays === 15 && styles.durationTitleSelected,
+                    {
+                      color: colors.textPrimary,
+                      fontFamily: typography.fontFamilies.bold,
+                    },
                   ]}
-                  maxFontSizeMultiplier={1.3}
                 >
                   15 Days
                 </Text>
-                <Text style={styles.durationSubtitle} maxFontSizeMultiplier={1.3}>Short sprint challenge</Text>
-              </TouchableOpacity>
+                <Text style={[styles.durationSubtitle, { color: colors.textSecondary }]}>
+                  Short focused sprint
+                </Text>
+              </Pressable>
 
-              <TouchableOpacity
-                style={[styles.durationCard, durationDays === 30 && styles.durationCardSelected]}
+              <Pressable
+                style={[
+                  styles.durationCard,
+                  {
+                    backgroundColor: durationDays === 30 ? colors.limeSoft : colors.surface,
+                    borderColor: durationDays === 30 ? colors.lime : colors.border,
+                  },
+                ]}
                 onPress={() => setDurationDays(30)}
-                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="30 Days sprint"
+                accessibilityState={{ selected: durationDays === 30 }}
               >
                 <Text
                   style={[
                     styles.durationTitle,
-                    durationDays === 30 && styles.durationTitleSelected,
+                    {
+                      color: colors.textPrimary,
+                      fontFamily: typography.fontFamilies.bold,
+                    },
                   ]}
-                  maxFontSizeMultiplier={1.3}
                 >
                   30 Days
                 </Text>
-                <Text style={styles.durationSubtitle} maxFontSizeMultiplier={1.3}>Full month challenge</Text>
-              </TouchableOpacity>
+                <Text style={[styles.durationSubtitle, { color: colors.textSecondary }]}>
+                  Full month momentum
+                </Text>
+              </Pressable>
             </View>
           </View>
 
@@ -394,13 +495,15 @@ export default function CreateProjectScreen() {
             />
           </View>
 
-          {/* Action Button */}
+          {/* Primary Action Button: Acid Lime "Start Challenge" */}
           <View style={styles.actionContainer}>
-            <Button
-              title="Create Project"
+            <AppButton
+              title="Start Challenge"
+              variant="primary"
+              size="lg"
               onPress={handleCreate}
               isLoading={isLoading}
-              variant="primary"
+              style={styles.startBtn}
             />
           </View>
         </ScrollView>
@@ -412,161 +515,123 @@ export default function CreateProjectScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
   },
   keyboardView: {
     flex: 1,
   },
-  scrollContent: {
-    paddingHorizontal: theme.spacing.xl,
-    paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.xxxl + 20,
-  },
-  headerRow: {
+  headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: theme.spacing.lg,
+    paddingHorizontal: 24,
+    height: 56,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  backButton: {
-    paddingVertical: theme.spacing.xs,
-    paddingRight: theme.spacing.sm,
+  headerBackBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: -12,
   },
-  backButtonText: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  screenTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+  headerTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
   },
   headerSpacer: {
-    width: 50,
+    width: 48,
   },
-  infoBanner: {
-    backgroundColor: theme.colors.primarySubtle,
-    borderColor: theme.colors.primaryLight,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+  scrollContent: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 40,
+    gap: 18,
   },
-  infoBannerTitle: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
-    marginBottom: theme.spacing.xs,
+  infoCard: {
+    borderRadius: 16,
+    padding: 14,
   },
-  infoBannerText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.infoText,
+  infoCardContent: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  infoTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  infoTitle: {
+    fontSize: 13,
     lineHeight: 18,
   },
-  boldText: {
-    fontWeight: theme.fontWeight.bold,
+  infoDesc: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   errorBanner: {
-    backgroundColor: theme.colors.errorBg,
-    borderColor: theme.colors.errorBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
     borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-  },
-  errorBannerText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.medium,
   },
   textArea: {
-    height: 80,
+    minHeight: 72,
     textAlignVertical: 'top',
-    paddingTop: theme.spacing.sm,
+    paddingTop: 12,
   },
   fieldSection: {
-    marginVertical: theme.spacing.sm,
+    gap: 8,
   },
   fieldLabel: {
-    fontSize: theme.fontSize.md,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.infoText,
-    marginBottom: theme.spacing.sm,
+    fontSize: 14,
+    lineHeight: 20,
   },
   pillContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: theme.spacing.xs + 2,
+    gap: 8,
   },
-  pill: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.borderRadius.full,
-    paddingVertical: theme.spacing.xs + 2,
-    paddingHorizontal: theme.spacing.md,
+  categoryPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
   },
-  pillSelected: {
-    backgroundColor: theme.colors.primaryLight,
-    borderColor: theme.colors.primary,
-  },
-  pillText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  pillTextSelected: {
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.bold,
+  categoryPillText: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   customCategoryWrapper: {
-    marginTop: theme.spacing.sm,
+    marginTop: 8,
   },
   durationRow: {
     flexDirection: 'row',
-    gap: theme.spacing.md,
+    gap: 12,
   },
   durationCard: {
     flex: 1,
+    padding: 16,
+    borderRadius: 16,
     borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    backgroundColor: theme.colors.surface,
-  },
-  durationCardSelected: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primarySubtle,
+    gap: 4,
   },
   durationTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  durationTitleSelected: {
-    color: theme.colors.primary,
+    fontSize: 18,
+    lineHeight: 24,
   },
   durationSubtitle: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
+    fontSize: 12,
+    lineHeight: 16,
   },
   actionContainer: {
-    marginTop: theme.spacing.xl,
+    marginTop: 8,
   },
-  specificityTipBox: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.sm,
-    marginTop: 2,
-    marginBottom: theme.spacing.sm,
-  },
-  specificityTipText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 17,
+  startBtn: {
+    width: '100%',
+    height: 52,
+    borderRadius: 16,
   },
 });

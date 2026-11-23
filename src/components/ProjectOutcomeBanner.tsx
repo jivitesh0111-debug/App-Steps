@@ -4,10 +4,12 @@ import {
   Text,
   View,
   Animated,
-  TouchableOpacity,
 } from 'react-native';
-import { theme } from '../theme';
+import { Feather } from '@expo/vector-icons';
+import Svg, { Path, Circle } from 'react-native-svg';
+import { useTheme } from '../context/ThemeContext';
 import { ProjectCategory, ProjectStatus } from '../types';
+import { AppButton } from './ui/AppButton';
 
 export interface ProjectOutcomeBannerProps {
   status: ProjectStatus;
@@ -24,54 +26,42 @@ export interface ProjectOutcomeBannerProps {
 }
 
 interface CelebrationConfig {
-  icon: string;
+  featherIcon: keyof typeof Feather.glyphMap;
   badge: string;
   title: string;
   subtitle: string;
-  accentColor: string;
-  accentBg: string;
 }
 
 const CELEBRATION_CONFIGS: Record<ProjectCategory, CelebrationConfig> = {
   software: {
-    icon: '🚀',
+    featherIcon: 'code',
     badge: 'SHIPPED & DEPLOYED',
     title: 'Code Shipped to Production!',
     subtitle: 'You turned logic into reality through relentless daily commits.',
-    accentColor: '#0284c7',
-    accentBg: '#f0f9ff',
   },
   open_source: {
-    icon: '🌟',
+    featherIcon: 'git-pull-request',
     badge: 'PUBLIC IMPACT',
     title: 'Contribution Completed!',
     subtitle: 'You built in the open and added value to the broader software ecosystem.',
-    accentColor: '#10b981',
-    accentBg: '#f0fdf4',
   },
   learning: {
-    icon: '🎓',
+    featherIcon: 'book-open',
     badge: 'KNOWLEDGE UNLOCKED',
     title: 'Concept Mastered!',
     subtitle: 'You embraced the struggle, leveled up your mind, and closed the knowledge gap.',
-    accentColor: '#8b5cf6',
-    accentBg: '#f5f3ff',
   },
   design: {
-    icon: '🎨',
+    featherIcon: 'layout',
     badge: 'MASTERPIECE CRAFTED',
     title: 'Visual Craft Refined!',
     subtitle: 'Every visual hierarchy, color palette, and interaction was shaped with care.',
-    accentColor: '#ec4899',
-    accentBg: '#fdf2f8',
   },
   other: {
-    icon: '🏆',
+    featherIcon: 'award',
     badge: 'CHALLENGE FINISHED',
     title: 'Challenge Crushed!',
     subtitle: 'You defined your own discipline, showed up daily, and saw it through to the end.',
-    accentColor: '#f59e0b',
-    accentBg: '#fffbeb',
   },
 };
 
@@ -91,7 +81,6 @@ const EMPATHETIC_QUOTES: Record<ProjectCategory, string> = {
 interface ParticleConfig {
   id: number;
   x: number;
-  shape: string;
   color: string;
   size: number;
   delay: number;
@@ -100,20 +89,20 @@ interface ParticleConfig {
 }
 
 const STATIC_PARTICLES: ParticleConfig[] = [
-  { id: 0, x: 10, shape: '✨', color: '#f59e0b', size: 14, delay: 0, duration: 1800, distance: -75 },
-  { id: 1, x: 22, shape: '🎉', color: '#0284c7', size: 16, delay: 100, duration: 2000, distance: -85 },
-  { id: 2, x: 35, shape: '⭐', color: '#10b981', size: 12, delay: 200, duration: 1700, distance: -70 },
-  { id: 3, x: 48, shape: '🚀', color: '#8b5cf6', size: 15, delay: 80, duration: 2200, distance: -90 },
-  { id: 4, x: 60, shape: '🎊', color: '#ec4899', size: 14, delay: 150, duration: 1900, distance: -80 },
-  { id: 5, x: 72, shape: '🌟', color: '#f59e0b', size: 13, delay: 250, duration: 1800, distance: -75 },
-  { id: 6, x: 85, shape: '💥', color: '#0284c7', size: 16, delay: 120, duration: 2100, distance: -85 },
-  { id: 7, x: 16, shape: '🌟', color: '#10b981', size: 12, delay: 300, duration: 1900, distance: -80 },
-  { id: 8, x: 28, shape: '✨', color: '#8b5cf6', size: 14, delay: 180, duration: 1750, distance: -70 },
-  { id: 9, x: 42, shape: '🎉', color: '#f59e0b', size: 15, delay: 220, duration: 2050, distance: -85 },
-  { id: 10, x: 55, shape: '⭐', color: '#ec4899', size: 13, delay: 70, duration: 1850, distance: -75 },
-  { id: 11, x: 67, shape: '🚀', color: '#0284c7', size: 15, delay: 270, duration: 2150, distance: -90 },
-  { id: 12, x: 80, shape: '🎊', color: '#10b981', size: 14, delay: 140, duration: 1800, distance: -75 },
-  { id: 13, x: 92, shape: '✨', color: '#8b5cf6', size: 12, delay: 320, duration: 1950, distance: -80 },
+  { id: 0, x: 10, color: '#C6F36B', size: 6, delay: 0, duration: 1800, distance: -65 },
+  { id: 1, x: 22, color: '#82B8FF', size: 8, delay: 100, duration: 2000, distance: -75 },
+  { id: 2, x: 35, color: '#C5A5FF', size: 5, delay: 200, duration: 1700, distance: -60 },
+  { id: 3, x: 48, color: '#FF805D', size: 7, delay: 80, duration: 2200, distance: -80 },
+  { id: 4, x: 60, color: '#C6F36B', size: 6, delay: 150, duration: 1900, distance: -70 },
+  { id: 5, x: 72, color: '#82B8FF', size: 7, delay: 250, duration: 1800, distance: -65 },
+  { id: 6, x: 85, color: '#C5A5FF', size: 8, delay: 120, duration: 2100, distance: -75 },
+  { id: 7, x: 16, color: '#C6F36B', size: 5, delay: 300, duration: 1900, distance: -70 },
+  { id: 8, x: 28, color: '#FF805D', size: 7, delay: 180, duration: 1750, distance: -60 },
+  { id: 9, x: 42, color: '#82B8FF', size: 6, delay: 220, duration: 2050, distance: -75 },
+  { id: 10, x: 55, color: '#C5A5FF', size: 5, delay: 70, duration: 1850, distance: -65 },
+  { id: 11, x: 67, color: '#C6F36B', size: 7, delay: 270, duration: 2150, distance: -80 },
+  { id: 12, x: 80, color: '#FF805D', size: 6, delay: 140, duration: 1800, distance: -65 },
+  { id: 13, x: 92, color: '#82B8FF', size: 5, delay: 320, duration: 1950, distance: -70 },
 ];
 
 function FloatingParticle({
@@ -161,20 +150,73 @@ function FloatingParticle({
   }, [active, config, opacityAnim, yAnim]);
 
   return (
-    <Animated.Text
+    <Animated.View
       style={[
         styles.particle,
         {
           left: `${config.x}%`,
-          fontSize: config.size,
-          color: config.color,
+          width: config.size,
+          height: config.size,
+          borderRadius: config.size / 2,
+          backgroundColor: config.color,
           transform: [{ translateY: yAnim }],
           opacity: opacityAnim,
         },
       ]}
-    >
-      {config.shape}
-    </Animated.Text>
+    />
+  );
+}
+
+function HourglassArcIllustration({ color = '#FF805D' }: { color?: string }) {
+  return (
+    <Svg width={32} height={32} viewBox="0 0 32 32" fill="none">
+      <Path d="M7 6h18M7 26h18" stroke={color} strokeWidth={2.4} strokeLinecap="round" />
+      <Path
+        d="M9 7.5L14.5 14.5c.8 1 1 1 1 1.5s-.2.5-1 1.5L9 24.5"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M23 7.5L17.5 14.5c-.8 1-1 1-1 1.5s.2.5 1 1.5L23 24.5"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path d="M12 11h8" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeDasharray="2 3" opacity={0.65} />
+      <Circle cx="16" cy="16" r="1.5" fill={color} />
+      <Path d="M12 23c1.5-1.5 6.5-1.5 8 0" fill={color} opacity={0.85} />
+    </Svg>
+  );
+}
+
+function CheckmarkShieldIllustration({
+  shieldColor = '#C6F36B',
+  accentColor = '#FF805D',
+}: {
+  shieldColor?: string;
+  accentColor?: string;
+}) {
+  return (
+    <Svg width={32} height={32} viewBox="0 0 32 32" fill="none">
+      <Path
+        d="M16 4.5L7.5 8.5v7.5c0 5.5 3.8 10.5 8.5 11.8 4.7-1.3 8.5-6.3 8.5-11.8V8.5L16 4.5z"
+        stroke={shieldColor}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M11.5 16l3.2 3.2 6.5-6.8"
+        stroke={shieldColor}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Circle cx="24.5" cy="7" r="2.2" fill={accentColor} />
+    </Svg>
   );
 }
 
@@ -186,47 +228,116 @@ export function ProjectOutcomeBanner({
   onNewChallengePress,
   summary,
 }: ProjectOutcomeBannerProps) {
+  const { colors, typography } = useTheme();
+
   const isCompleted = status === 'completed';
-  const isFailedOrExpired = !isCompleted && isExpired;
+  const isFailedOrExpired = status === 'abandoned' || isExpired;
 
   if (isCompleted) {
     const config = CELEBRATION_CONFIGS[category] || CELEBRATION_CONFIGS.other;
-    const title =
-      category === 'other' && displayCategory && displayCategory !== 'Other'
-        ? `${displayCategory} Completed!`
-        : config.title;
+    const title = config.title;
 
     return (
-      <View style={[styles.celebrationCard, { backgroundColor: config.accentBg }]}>
-        {/* Confetti floating particles layer */}
+      <View
+        style={[
+          styles.cardContainer,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        {/* Subtle decorative particles layer */}
         <View style={styles.particlesContainer} pointerEvents="none">
           {STATIC_PARTICLES.map((p) => (
             <FloatingParticle key={p.id} config={p} active={isCompleted} />
           ))}
         </View>
 
-        <View style={styles.celebrationContent}>
-          <View style={[styles.badgePill, { backgroundColor: config.accentColor }]}>
-            <Text style={styles.badgePillText}>{config.badge}</Text>
+        <View style={styles.cardContent}>
+          {/* Header Row */}
+          <View style={styles.completedHeaderRow}>
+            <View style={[styles.completedIconSquircle, { backgroundColor: colors.limeSoft }]}>
+              <CheckmarkShieldIllustration shieldColor={colors.lime} accentColor={colors.coral} />
+            </View>
+
+            <View style={styles.completedHeaderTextGroup}>
+              <View style={[styles.badgePill, { backgroundColor: colors.limeSoft }]}>
+                <Text
+                  style={[
+                    styles.badgePillText,
+                    {
+                      color: colors.lime,
+                      fontFamily: typography.fontFamilies.bold,
+                    },
+                  ]}
+                >
+                  {config.badge}
+                </Text>
+              </View>
+
+              <Text
+                style={[
+                  styles.completedTitle,
+                  {
+                    color: colors.textPrimary,
+                    fontFamily: typography.fontFamilies.bold,
+                  },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                {title}
+              </Text>
+            </View>
           </View>
 
-          <View style={styles.titleRow}>
-            <Text style={styles.celebrationEmoji}>{config.icon}</Text>
-            <Text style={[styles.celebrationTitle, { color: config.accentColor }]}>
-              {title}
-            </Text>
-          </View>
-
-          <Text style={styles.celebrationSubtitle}>{config.subtitle}</Text>
+          <Text
+            style={[
+              styles.completedSubtitle,
+              {
+                color: colors.textSecondary,
+                fontFamily: typography.fontFamilies.regular,
+              },
+            ]}
+            maxFontSizeMultiplier={1.3}
+          >
+            {config.subtitle}
+          </Text>
 
           {/* Completion Summary Stats */}
           {summary && summary.duration_days ? (
-            <View style={styles.statsSummaryBox}>
+            <View
+              style={[
+                styles.statsSummaryBox,
+                {
+                  backgroundColor: colors.surfaceTint,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
               <View style={styles.statChip}>
-                <Text style={styles.statChipEmoji}>📅</Text>
-                <View>
-                  <Text style={styles.statChipLabel}>DAYS LOGGED</Text>
-                  <Text style={styles.statChipValue}>
+                <Feather name="calendar" size={15} color={colors.blue} />
+                <View style={styles.statChipContent}>
+                  <Text
+                    style={[
+                      styles.statChipLabel,
+                      {
+                        color: colors.textTertiary,
+                        fontFamily: typography.fontFamilies.bold,
+                      },
+                    ]}
+                  >
+                    DAYS LOGGED
+                  </Text>
+                  <Text
+                    style={[
+                      styles.statChipValue,
+                      {
+                        color: colors.textPrimary,
+                        fontFamily: typography.fontFamilies.semiBold,
+                      },
+                    ]}
+                  >
                     {summary.days_logged ?? 0} of {summary.duration_days} days (
                     {Math.min(
                       100,
@@ -239,16 +350,45 @@ export function ProjectOutcomeBanner({
 
               {summary.total_milestones !== undefined && summary.total_milestones > 0 ? (
                 <View style={styles.statChip}>
-                  <Text style={styles.statChipEmoji}>🎯</Text>
-                  <View>
-                    <Text style={styles.statChipLabel}>MILESTONES</Text>
-                    <Text style={styles.statChipValue}>
+                  <Feather name="check-circle" size={15} color={colors.lime} />
+                  <View style={styles.statChipContent}>
+                    <Text
+                      style={[
+                        styles.statChipLabel,
+                        {
+                          color: colors.textTertiary,
+                          fontFamily: typography.fontFamilies.bold,
+                        },
+                      ]}
+                    >
+                      MILESTONES
+                    </Text>
+                    <Text
+                      style={[
+                        styles.statChipValue,
+                        {
+                          color: colors.textPrimary,
+                          fontFamily: typography.fontFamilies.semiBold,
+                        },
+                      ]}
+                    >
                       {summary.milestones_completed ?? 0} of {summary.total_milestones} completed
                     </Text>
                   </View>
                 </View>
               ) : null}
             </View>
+          ) : null}
+
+          {onNewChallengePress ? (
+            <AppButton
+              title="Start Your Next Challenge"
+              variant="primary"
+              size="md"
+              onPress={onNewChallengePress}
+              leftIcon={<Feather name="plus-circle" size={16} color="#242424" />}
+              style={styles.ctaButton}
+            />
           ) : null}
         </View>
       </View>
@@ -259,30 +399,86 @@ export function ProjectOutcomeBanner({
     const quote = EMPATHETIC_QUOTES[category] || EMPATHETIC_QUOTES.other;
 
     return (
-      <View style={styles.expiredCard}>
-        <View style={styles.expiredHeaderRow}>
-          <Text style={styles.expiredIcon}>⏳</Text>
-          <View style={styles.expiredHeaderTextWrap}>
-            <Text style={styles.expiredTitle}>Challenge Window Concluded</Text>
-            <Text style={styles.expiredSub}>Time expired for this challenge window.</Text>
+      <View
+        style={[
+          styles.cardContainer,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        <View style={styles.cardContent}>
+          {/* Header Row: 52x52dp soft Coral squircle + custom geometric hourglass SVG */}
+          <View style={styles.expiredHeaderRow}>
+            <View style={[styles.expiredIconSquircle, { backgroundColor: colors.coralSoft }]}>
+              <HourglassArcIllustration color={colors.coral} />
+            </View>
+
+            <View style={styles.expiredHeaderTextWrap}>
+              <Text
+                style={[
+                  styles.expiredTitle,
+                  {
+                    color: colors.textPrimary,
+                    fontFamily: typography.fontFamilies.bold,
+                  },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                Challenge Window Concluded
+              </Text>
+              <Text
+                style={[
+                  styles.expiredSub,
+                  {
+                    color: colors.textSecondary,
+                    fontFamily: typography.fontFamilies.regular,
+                  },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                Time expired for this challenge window.
+              </Text>
+            </View>
           </View>
-        </View>
 
-        <View style={styles.quoteBox}>
-          <Text style={styles.quoteText}>&ldquo;{quote}&rdquo;</Text>
-        </View>
-
-        {onNewChallengePress ? (
-          <TouchableOpacity
-            style={styles.newChallengeBtn}
-            onPress={onNewChallengePress}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Start Your Next Challenge"
+          {/* Quote / Reflection Block with 3dp Coral left accent bar */}
+          <View
+            style={[
+              styles.quoteBox,
+              {
+                backgroundColor: colors.surfaceTint,
+                borderLeftColor: colors.coral,
+              },
+            ]}
           >
-            <Text style={styles.newChallengeBtnText}>Start Your Next Challenge →</Text>
-          </TouchableOpacity>
-        ) : null}
+            <Text
+              style={[
+                styles.quoteText,
+                {
+                  color: colors.textSecondary,
+                  fontFamily: typography.fontFamilies.regular,
+                },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
+              &ldquo;{quote}&rdquo;
+            </Text>
+          </View>
+
+          {/* Primary Acid Lime CTA Button */}
+          {onNewChallengePress ? (
+            <AppButton
+              title="Start Your Next Challenge"
+              variant="primary"
+              size="md"
+              onPress={onNewChallengePress}
+              leftIcon={<Feather name="plus-circle" size={16} color="#242424" />}
+              style={styles.ctaButton}
+            />
+          ) : null}
+        </View>
       </View>
     );
   }
@@ -291,18 +487,17 @@ export function ProjectOutcomeBanner({
 }
 
 const styles = StyleSheet.create({
-  celebrationCard: {
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.md,
-    borderWidth: 1.5,
-    borderColor: '#e2e8f0',
+  cardContainer: {
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 16,
+    borderWidth: 1,
     overflow: 'hidden',
     position: 'relative',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
     elevation: 3,
   },
   particlesContainer: {
@@ -317,125 +512,107 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 10,
   },
-  celebrationContent: {
+  cardContent: {
     zIndex: 1,
+    gap: 12,
+  },
+
+  // Completed State Styles
+  completedHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  completedIconSquircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  completedHeaderTextGroup: {
+    flex: 1,
+    gap: 4,
   },
   badgePill: {
     alignSelf: 'flex-start',
-    paddingHorizontal: theme.spacing.sm + 2,
-    paddingVertical: 3,
-    borderRadius: theme.borderRadius.full,
-    marginBottom: theme.spacing.xs,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
   },
   badgePillText: {
-    color: '#ffffff',
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.extraBold,
+    fontSize: 10,
     letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: theme.spacing.xs,
-    gap: theme.spacing.xs + 2,
+  completedTitle: {
+    fontSize: 17,
+    lineHeight: 23,
   },
-  celebrationEmoji: {
-    fontSize: 26,
-  },
-  celebrationTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.extraBold,
-    flex: 1,
-  },
-  celebrationSubtitle: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.text,
-    lineHeight: 20,
-    opacity: 0.85,
+  completedSubtitle: {
+    fontSize: 13,
+    lineHeight: 19,
   },
   statsSummaryBox: {
-    marginTop: theme.spacing.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.85)',
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.sm + 2,
+    borderRadius: 14,
+    padding: 12,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    gap: theme.spacing.xs + 2,
+    gap: 10,
   },
   statChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.sm,
+    gap: 10,
   },
-  statChipEmoji: {
-    fontSize: 18,
+  statChipContent: {
+    flex: 1,
   },
   statChipLabel: {
     fontSize: 9,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.textMuted,
     letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
   statChipValue: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 12,
+    marginTop: 1,
   },
-  expiredCard: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.md,
-  },
+
+  // Expired / Concluded State Styles
   expiredHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: theme.spacing.sm,
-    gap: theme.spacing.sm,
+    gap: 12,
   },
-  expiredIcon: {
-    fontSize: 24,
+  expiredIconSquircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   expiredHeaderTextWrap: {
     flex: 1,
   },
   expiredTitle: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 16,
+    lineHeight: 22,
   },
   expiredSub: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
+    fontSize: 13,
+    lineHeight: 18,
     marginTop: 2,
   },
   quoteBox: {
-    backgroundColor: theme.colors.surfaceMuted,
     borderLeftWidth: 3,
-    borderLeftColor: theme.colors.secondary,
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
-    marginVertical: theme.spacing.xs,
+    padding: 14,
+    borderRadius: 12,
   },
   quoteText: {
-    fontSize: theme.fontSize.sm,
+    fontSize: 13,
     fontStyle: 'italic',
-    color: theme.colors.textSecondary,
-    lineHeight: 20,
+    lineHeight: 19,
   },
-  newChallengeBtn: {
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.borderRadius.lg,
-    paddingVertical: theme.spacing.sm + 2,
-    paddingHorizontal: theme.spacing.md,
-    alignItems: 'center',
-    marginTop: theme.spacing.sm,
-  },
-  newChallengeBtnText: {
-    color: '#ffffff',
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
+  ctaButton: {
+    marginTop: 4,
   },
 });

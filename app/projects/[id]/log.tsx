@@ -1,16 +1,40 @@
-import React, { useState, useEffect } from 'react';
+/**
+ * app/projects/[id]/log.tsx
+ * Daily Log Screen for App Steps — Layout C (Writing & Editing State):
+ * - Adheres to App Steps Design Rules (Sections 3, 4, 5, 7, 8, 9, 11, 12, 15):
+ *   - colors.bg header with >= 48x48dp back arrow button and "Day X of Y" pill badge (no white flash).
+ *   - Editorial H1 prompt: "What did you build today?" + subtitle.
+ *   - Primary writing surface (AppCard, borderRadius: 20) with Code Blue focus border and multi-line TextInput.
+ *   - Optional Details (Layout C):
+ *     - Time Spent quick pills (< 15m, 15–30m, 30–60m, > 1h) with Lilac (#C5A5FF) active state.
+ *     - Optional Blocker AppInput with subtle Coral cue.
+ *     - Optional Next Step AppInput with subtle Code Blue cue.
+ *     - Category unblocking suggestion card.
+ *   - Anchored bottom 52dp Acid Lime primary CTA ("Save log" / "Update log").
+ *   - Clean "Log saved!" confirmation state overlay (Section 3.3 & 8.7):
+ *     - 64x64dp Acid Lime circle with spring-animated Feather checkmark.
+ *     - Updated Sprint Progress card with +X% Coral momentum pill badge and smooth progress bar.
+ *     - "Back to project" and "Done" actions.
+ *   - ZERO emojis anywhere. 100% PRD data fidelity only.
+ */
+
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
-  TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Pressable,
+  TextInput,
+  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
 import {
   getProjectById,
   saveDailyLog,
@@ -23,34 +47,65 @@ import {
   getProjectTodayDate,
   formatDisplayDate,
   calculateProjectEndDate,
+  getChallengeDayInfo,
+  calculateDaysLogged,
+  calculateProgressPercentage,
 } from '../../../src/lib/date-utils';
 import {
   getFriendlyErrorMessage,
   isOfflineOrNetworkError,
   OFFLINE_ERROR_MESSAGE,
 } from '../../../src/lib/rpc-errors';
-import { Button, Input } from '../../../src/components/ui';
-import { theme } from '../../../src/theme';
+import { AppButton, AppInput, AppCard } from '../../../src/components/ui';
+import { useTheme } from '../../../src/context/ThemeContext';
 import { Project, DailyLog } from '../../../src/types';
+
+interface TimePillOption {
+  label: string;
+  minutes: number;
+}
+
+const TIME_PILLS: TimePillOption[] = [
+  { label: '< 15m', minutes: 15 },
+  { label: '15–30m', minutes: 30 },
+  { label: '30–60m', minutes: 60 },
+  { label: '> 1h', minutes: 90 },
+];
 
 export default function DailyLogScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { colors, typography, isDark, reduceMotion } = useTheme();
 
   const [project, setProject] = useState<Project | null>(null);
   const [existingLog, setExistingLog] = useState<DailyLog | null>(null);
   const [historyLogs, setHistoryLogs] = useState<DailyLog[]>([]);
 
+  // Form State
   const [whatCompleted, setWhatCompleted] = useState('');
   const [blockers, setBlockers] = useState('');
   const [nextStep, setNextStep] = useState('');
-  const [minutesSpent, setMinutesSpent] = useState('');
+  const [selectedPillMinutes, setSelectedPillMinutes] = useState<number | null>(null);
+  const [customMinutes, setCustomMinutes] = useState('');
+  const [isNoteFocused, setIsNoteFocused] = useState(false);
   const [tipIndex, setTipIndex] = useState(0);
 
+  // Status & Confirmation State
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [showSavedConfirmation, setShowSavedConfirmation] = useState(false);
+  const [confirmationData, setConfirmationData] = useState<{
+    oldProgressPct: number;
+    newProgressPct: number;
+    gainPct: number;
+    daysLogged: number;
+    durationDays: number;
+  } | null>(null);
+
+  // Animations
+  const [checkScaleAnim] = useState(() => new Animated.Value(reduceMotion ? 1 : 0.6));
+  const [progressAnim] = useState(() => new Animated.Value(0));
 
   const fetchData = async () => {
     if (!id) return;
@@ -79,11 +134,14 @@ export default function DailyLogScreen() {
         setWhatCompleted(todayRes.log.what_completed);
         setBlockers(todayRes.log.blockers || '');
         setNextStep(todayRes.log.next_step || '');
-        setMinutesSpent(
-          todayRes.log.minutes_spent !== null && todayRes.log.minutes_spent !== undefined
-            ? String(todayRes.log.minutes_spent)
-            : ''
-        );
+        if (todayRes.log.minutes_spent !== null && todayRes.log.minutes_spent !== undefined) {
+          const m = todayRes.log.minutes_spent;
+          setCustomMinutes(String(m));
+          const matchingPill = TIME_PILLS.find((p) => p.minutes === m);
+          if (matchingPill) {
+            setSelectedPillMinutes(matchingPill.minutes);
+          }
+        }
       }
 
       if (historyRes.logs) {
@@ -126,11 +184,14 @@ export default function DailyLogScreen() {
           setWhatCompleted(todayRes.log.what_completed);
           setBlockers(todayRes.log.blockers || '');
           setNextStep(todayRes.log.next_step || '');
-          setMinutesSpent(
-            todayRes.log.minutes_spent !== null && todayRes.log.minutes_spent !== undefined
-              ? String(todayRes.log.minutes_spent)
-              : ''
-          );
+          if (todayRes.log.minutes_spent !== null && todayRes.log.minutes_spent !== undefined) {
+            const m = todayRes.log.minutes_spent;
+            setCustomMinutes(String(m));
+            const matchingPill = TIME_PILLS.find((p) => p.minutes === m);
+            if (matchingPill) {
+              setSelectedPillMinutes(matchingPill.minutes);
+            }
+          }
         }
 
         if (historyRes.logs) {
@@ -154,10 +215,27 @@ export default function DailyLogScreen() {
     };
   }, [id]);
 
+  const handlePillSelect = (pill: TimePillOption) => {
+    if (selectedPillMinutes === pill.minutes) {
+      setSelectedPillMinutes(null);
+      setCustomMinutes('');
+    } else {
+      setSelectedPillMinutes(pill.minutes);
+      setCustomMinutes(String(pill.minutes));
+    }
+  };
+
+  const handleCustomMinutesChange = (text: string) => {
+    const cleaned = text.replace(/[^0-9]/g, '');
+    setCustomMinutes(cleaned);
+    const num = parseInt(cleaned, 10);
+    const matchingPill = TIME_PILLS.find((p) => p.minutes === num);
+    setSelectedPillMinutes(matchingPill ? matchingPill.minutes : null);
+  };
+
   const handleSubmit = async () => {
     if (!project) return;
     setErrorMessage(null);
-    setSuccessMessage(null);
 
     const trimmedCompleted = whatCompleted.trim();
     if (trimmedCompleted.length < 10) {
@@ -180,8 +258,9 @@ export default function DailyLogScreen() {
     }
 
     let parsedMinutes: number | null = null;
-    if (minutesSpent.trim()) {
-      const num = parseInt(minutesSpent.trim(), 10);
+    const minutesString = customMinutes.trim();
+    if (minutesString) {
+      const num = parseInt(minutesString, 10);
       if (isNaN(num) || num < 0 || num > 1440) {
         setErrorMessage('Minutes spent must be a number between 0 and 1,440 (24 hours).');
         return;
@@ -190,6 +269,8 @@ export default function DailyLogScreen() {
     }
 
     const todayDate = getProjectTodayDate(project.timezone_name);
+    const oldDaysLogged = calculateDaysLogged(historyLogs, project.start_date, project.duration_days);
+    const oldProgressPct = calculateProgressPercentage(oldDaysLogged, project.duration_days);
 
     setIsSubmitting(true);
     try {
@@ -208,99 +289,191 @@ export default function DailyLogScreen() {
         return;
       }
 
-      setSuccessMessage('Daily log saved successfully!');
       setExistingLog(log);
 
-      // Refresh log history list
-      const { logs } = await getProjectLogs(project.id);
-      if (logs) {
-        setHistoryLogs(logs);
+      // Compute new progress data for the rewarding confirmation overlay
+      const updatedHistory = historyLogs.some((l) => l.id === log.id)
+        ? historyLogs.map((l) => (l.id === log.id ? log : l))
+        : [log, ...historyLogs];
+      setHistoryLogs(updatedHistory);
+
+      const newDaysLogged = calculateDaysLogged(updatedHistory, project.start_date, project.duration_days);
+      const newProgressPct = calculateProgressPercentage(newDaysLogged, project.duration_days);
+      const gainPct = Math.max(1, newProgressPct - oldProgressPct || Math.round(100 / project.duration_days));
+
+      setConfirmationData({
+        oldProgressPct,
+        newProgressPct,
+        gainPct,
+        daysLogged: newDaysLogged,
+        durationDays: project.duration_days,
+      });
+
+      // Prepare and trigger spring confirmation animation
+      if (reduceMotion) {
+        checkScaleAnim.setValue(1);
+        progressAnim.setValue(newProgressPct);
+      } else {
+        checkScaleAnim.setValue(0.6);
+        progressAnim.setValue(oldProgressPct);
       }
 
-      // Briefly pause to show success, then navigate back
-      setTimeout(() => {
-        router.replace(`/projects/${project.id}`);
-      }, 700);
+      setShowSavedConfirmation(true);
+      setIsSubmitting(false);
+
+      if (!reduceMotion) {
+        Animated.parallel([
+          Animated.spring(checkScaleAnim, {
+            toValue: 1,
+            friction: 5,
+            tension: 40,
+            useNativeDriver: true,
+          }),
+          Animated.timing(progressAnim, {
+            toValue: newProgressPct,
+            duration: 600,
+            useNativeDriver: false,
+          }),
+        ]).start();
+      }
     } catch (err: unknown) {
       setErrorMessage(getFriendlyErrorMessage(err));
       setIsSubmitting(false);
     }
   };
 
+  const todayDate = project ? getProjectTodayDate(project.timezone_name) : '';
+  const endDate = project ? calculateProjectEndDate(project.start_date, project.duration_days) : '';
+  const dayInfo = useMemo(() => {
+    if (!project) return { dayNumber: 1, isUpcoming: false, isActive: false, isCompleted: false };
+    return getChallengeDayInfo(project.start_date, todayDate, project.duration_days);
+  }, [project, todayDate]);
+
+  const parsedDesc = project ? parseProjectDescription(project.category, project.description) : { displayCategory: '', cleanDescription: '', customCategory: null };
+  const suggestions = project ? getSuggestionsForCategory(project.category, parsedDesc.customCategory) : [];
+  const quickTip = suggestions.length > 0 ? suggestions[tipIndex % suggestions.length] : null;
+
+  const handleCycleTip = () => {
+    if (suggestions.length === 0) return;
+    setTipIndex((prev) => (prev + 1) % suggestions.length);
+  };
+
+  const progressFillWidth = progressAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+
+  const displayDayNumber = useMemo(() => {
+    if (!project) return 1;
+    if (dayInfo.isUpcoming) return 1;
+    return Math.max(1, Math.min(dayInfo.dayNumber, project.duration_days));
+  }, [project, dayInfo]);
+
+  // Loading State
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
+          <ActivityIndicator size="large" color={colors.lime} />
         </View>
       </SafeAreaView>
     );
   }
 
+  // Not Found or Offline Error State
   if (!project) {
     const isOffline = isOfflineOrNetworkError(errorMessage);
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Text style={styles.errorBannerText}>
+          {isOffline ? (
+            <Feather name="wifi-off" size={48} color={colors.textSecondary} style={{ marginBottom: 16 }} />
+          ) : (
+            <Feather name="alert-circle" size={48} color={colors.coral} style={{ marginBottom: 16 }} />
+          )}
+          <Text style={[styles.statusScreenTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+            {isOffline ? 'You are offline' : 'Project Not Found'}
+          </Text>
+          <Text style={[styles.statusScreenDesc, { color: colors.textSecondary }]}>
             {isOffline ? OFFLINE_ERROR_MESSAGE : errorMessage || 'Project could not be found.'}
           </Text>
-          <Button
+          <AppButton
             title="Retry"
+            variant="primary"
             onPress={fetchData}
-            style={styles.retryBtn}
+            style={styles.statusActionBtn}
           />
-          <TouchableOpacity
+          <Pressable
             style={styles.backLink}
             onPress={() => router.replace('/')}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Dashboard"
           >
-            <Text style={styles.backLinkText}>← Back to Dashboard</Text>
-          </TouchableOpacity>
+            <Text style={[styles.backLinkText, { color: isDark ? colors.blue : '#1D4ED8' }]}>
+              ← Back to Dashboard
+            </Text>
+          </Pressable>
         </View>
       </SafeAreaView>
     );
   }
 
-  const todayDate = getProjectTodayDate(project.timezone_name);
-  const endDate = calculateProjectEndDate(project.start_date, project.duration_days);
-
+  // Edge State 1: Completed Challenge
   if (project.status === 'completed') {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Text style={styles.statusEmoji}>🏆</Text>
-          <Text style={styles.statusScreenTitle}>Challenge Completed</Text>
-          <Text style={styles.statusScreenDesc}>
-            This project has been completed! Daily logs can no longer be recorded or edited.
+          <View style={[styles.statusIconWrap, { backgroundColor: colors.limeSoft }]}>
+            <Feather name="award" size={36} color={isDark ? colors.lime : '#2D6B10'} />
+          </View>
+          <Text style={[styles.statusScreenTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+            Challenge Completed
           </Text>
-          <Button
+          <Text style={[styles.statusScreenDesc, { color: colors.textSecondary }]}>
+            This sprint is complete! Your final progress has been permanently preserved.
+          </Text>
+          <AppButton
             title="View Challenge Summary"
             variant="primary"
             onPress={() => router.replace(`/projects/${project.id}/summary`)}
             style={styles.statusActionBtn}
           />
-          <TouchableOpacity
+          <Pressable
             style={styles.backLink}
             onPress={() => router.replace(`/projects/${project.id}`)}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Project Details"
           >
-            <Text style={styles.backLinkText}>← Back to Project Details</Text>
-          </TouchableOpacity>
+            <Text style={[styles.backLinkText, { color: isDark ? colors.blue : '#1D4ED8' }]}>
+              ← Back to Project Details
+            </Text>
+          </Pressable>
         </View>
       </SafeAreaView>
     );
   }
 
+  // Edge State 2: Abandoned Challenge
   if (project.status === 'abandoned') {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Text style={styles.statusEmoji}>🛑</Text>
-          <Text style={styles.statusScreenTitle}>Challenge Abandoned</Text>
-          <Text style={styles.statusScreenDesc}>
-            This project has been abandoned. Daily logs are no longer accepted.
+          <View style={[styles.statusIconWrap, { backgroundColor: colors.surfaceTint }]}>
+            <Feather name="slash" size={36} color={colors.textSecondary} />
+          </View>
+          <Text style={[styles.statusScreenTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+            Challenge Closed
           </Text>
-          <Button
+          <Text style={[styles.statusScreenDesc, { color: colors.textSecondary }]}>
+            This project has been archived and is read-only. Daily logs are no longer accepted.
+          </Text>
+          <AppButton
             title="Back to Dashboard"
+            variant="secondary"
             onPress={() => router.replace('/')}
             style={styles.statusActionBtn}
           />
@@ -309,19 +482,24 @@ export default function DailyLogScreen() {
     );
   }
 
+  // Edge State 3: Not Started Yet
   if (todayDate < project.start_date) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Text style={styles.statusEmoji}>📅</Text>
-          <Text style={styles.statusScreenTitle}>
+          <View style={[styles.statusIconWrap, { backgroundColor: colors.coralSoft }]}>
+            <Feather name="calendar" size={36} color={colors.coral} />
+          </View>
+          <Text style={[styles.statusScreenTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
             Starts on {formatDisplayDate(project.start_date)}
           </Text>
-          <Text style={styles.statusScreenDesc}>
-            This challenge hasn&apos;t started yet. Daily logging will open on the project start date.
+          <Text style={[styles.statusScreenDesc, { color: colors.textSecondary }]}>
+            This sprint has not started yet. Daily logging opens automatically on the start date ({project.timezone_name}).
           </Text>
-          <Button
+          <AppButton
             title="Back to Project Details"
+            variant="secondary"
             onPress={() => router.replace(`/projects/${project.id}`)}
             style={styles.statusActionBtn}
           />
@@ -330,16 +508,22 @@ export default function DailyLogScreen() {
     );
   }
 
+  // Edge State 4: Challenge Window Ended
   if (todayDate > endDate && project.status === 'active') {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Text style={styles.statusEmoji}>🏁</Text>
-          <Text style={styles.statusScreenTitle}>Challenge Window Ended</Text>
-          <Text style={styles.statusScreenDesc}>
-            Challenge ended. Finish your project to see your summary.
+          <View style={[styles.statusIconWrap, { backgroundColor: colors.coralSoft }]}>
+            <Feather name="flag" size={36} color={colors.coral} />
+          </View>
+          <Text style={[styles.statusScreenTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+            Challenge Window Ended
           </Text>
-          <Button
+          <Text style={[styles.statusScreenDesc, { color: colors.textSecondary }]}>
+            The scheduled sprint window has concluded. Finish your challenge to generate your completion report.
+          </Text>
+          <AppButton
             title="Finish Project"
             variant="primary"
             onPress={() => router.replace(`/projects/${project.id}`)}
@@ -350,17 +534,24 @@ export default function DailyLogScreen() {
     );
   }
 
+  // Edge State 5: Project Paused
   if (project.status === 'paused') {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Text style={styles.statusEmoji}>⏸️</Text>
-          <Text style={styles.statusScreenTitle}>Project Paused</Text>
-          <Text style={styles.statusScreenDesc}>
-            Project is paused. Resume the project from the project details screen to record your daily log.
+          <View style={[styles.statusIconWrap, { backgroundColor: colors.surfaceTint }]}>
+            <Feather name="pause-circle" size={36} color={colors.textSecondary} />
+          </View>
+          <Text style={[styles.statusScreenTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+            Project Paused
           </Text>
-          <Button
+          <Text style={[styles.statusScreenDesc, { color: colors.textSecondary }]}>
+            This sprint is currently paused. Resume the project on the details screen to record your daily log.
+          </Text>
+          <AppButton
             title="Back to Project Details"
+            variant="secondary"
             onPress={() => router.replace(`/projects/${project.id}`)}
             style={styles.statusActionBtn}
           />
@@ -370,17 +561,62 @@ export default function DailyLogScreen() {
   }
 
   const trimmedLength = whatCompleted.trim().length;
-  const parsedDesc = parseProjectDescription(project.category, project.description);
-  const suggestions = getSuggestionsForCategory(project.category, parsedDesc.customCategory);
-  const quickTip = suggestions.length > 0 ? suggestions[tipIndex % suggestions.length] : null;
-
-  const handleCycleTip = () => {
-    if (suggestions.length === 0) return;
-    setTipIndex((prev) => (prev + 1) % suggestions.length);
-  };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+
+      {/* 1. Header (colors.bg, no white flash, >=48x48dp back arrow, Day X of Y pill) */}
+      <View style={[styles.headerBar, { borderBottomColor: colors.border }]}>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.headerBackBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Feather name="arrow-left" size={24} color={colors.textPrimary} />
+        </Pressable>
+
+        <Text
+          style={[
+            styles.headerTitle,
+            {
+              color: colors.textPrimary,
+              fontFamily: typography.fontFamilies.semiBold,
+            },
+          ]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+        >
+          Daily log
+        </Text>
+
+        <View
+          style={[
+            styles.dayBadgePill,
+            {
+              backgroundColor: colors.surfaceTint,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.dayBadgeText,
+              {
+                color: colors.textSecondary,
+                fontFamily: typography.fontFamilies.semiBold,
+              },
+            ]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+          >
+            Day {displayDayNumber} of {project.duration_days}
+          </Text>
+        </View>
+      </View>
+
       <KeyboardAvoidingView
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -388,180 +624,405 @@ export default function DailyLogScreen() {
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          {/* Header */}
-          <View style={styles.headerRow}>
-            <TouchableOpacity
-              onPress={() => router.back()}
-              style={styles.backButton}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-            >
-              <Text style={styles.backButtonText}>← Cancel</Text>
-            </TouchableOpacity>
-            <Text style={styles.screenTitle}>Daily Log</Text>
-            <View style={styles.headerSpacer} />
-          </View>
+          {/* Error Banner */}
+          {errorMessage ? (
+            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <Feather name="alert-circle" size={16} color={colors.coral} />
+              <Text style={[styles.errorBannerText, { color: colors.coral }]}>
+                {errorMessage}
+              </Text>
+            </View>
+          ) : null}
 
-          {/* Project & Date Context */}
-          <View style={styles.contextBanner}>
-            <Text style={styles.contextProjectName}>{project.name}</Text>
-            <Text style={styles.contextDateText}>
-              Logging for today: <Text style={styles.boldText}>{formatDisplayDate(todayDate)}</Text>{' '}
-              ({project.timezone_name})
+          {/* 2. Editorial Prompt Heading */}
+          <View style={styles.editorialHeading}>
+            <Text
+              style={[
+                styles.h1Title,
+                {
+                  color: colors.textPrimary,
+                  fontFamily: typography.fontFamilies.bold,
+                },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              What did you build today?
+            </Text>
+            <Text
+              style={[
+                styles.h1Subtitle,
+                {
+                  color: colors.textSecondary,
+                  fontFamily: typography.fontFamilies.regular,
+                },
+              ]}
+            >
+              Small steps add up to big progress.
             </Text>
           </View>
 
-          {/* Error Banner */}
-          {errorMessage ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{errorMessage}</Text>
-            </View>
-          ) : null}
-
-          {/* Success Banner */}
-          {successMessage ? (
-            <View style={styles.successBanner}>
-              <Text style={styles.successBannerText}>{successMessage}</Text>
-            </View>
-          ) : null}
-
-          {/* What Completed (Required) */}
-          <View style={styles.inputGroup}>
-            <Input
-              label="What did you complete today? *"
-              placeholder="Describe your progress (at least 10 characters)..."
+          {/* 3. Primary Writing Surface (Layout C Writing Box, AppCard borderRadius: 20) */}
+          <View
+            style={[
+              styles.writingCard,
+              {
+                backgroundColor: colors.surface,
+                borderColor: isNoteFocused ? colors.blue : colors.border,
+              },
+            ]}
+          >
+            <TextInput
+              style={[
+                styles.noteInput,
+                {
+                  color: colors.textPrimary,
+                  fontFamily: typography.fontFamilies.regular,
+                },
+              ]}
+              placeholder="Describe what you accomplished today (at least 10 characters)..."
+              placeholderTextColor={colors.textTertiary}
               value={whatCompleted}
               onChangeText={setWhatCompleted}
               maxLength={2000}
               multiline
-              numberOfLines={4}
-              style={styles.textArea}
+              textAlignVertical="top"
+              onFocus={() => setIsNoteFocused(true)}
+              onBlur={() => setIsNoteFocused(false)}
               autoFocus={!existingLog}
+              maxFontSizeMultiplier={1.3}
             />
+
+            <View style={styles.writingFooterRow}>
+              <Text
+                style={[
+                  styles.charCounterText,
+                  {
+                    color:
+                      trimmedLength < 10 && whatCompleted.length > 0
+                        ? colors.coral
+                        : colors.textTertiary,
+                  },
+                ]}
+              >
+                {trimmedLength}/2000 (min 10)
+              </Text>
+            </View>
+          </View>
+
+          {/* 4. Optional Details Section Directly Below the Note (Layout C) */}
+          <View style={styles.detailsSection}>
             <Text
               style={[
-                styles.charCounter,
-                trimmedLength < 10 && whatCompleted.length > 0 && styles.charCounterWarning,
+                styles.detailsSectionTitle,
+                {
+                  color: colors.textSecondary,
+                  fontFamily: typography.fontFamilies.semiBold,
+                },
               ]}
             >
-              {trimmedLength}/2000 (minimum 10 characters)
+              Details (optional)
             </Text>
-          </View>
 
-          {/* Blockers (Optional) */}
-          <Input
-            label="What blocked you? (optional)"
-            placeholder="Any obstacles or blockers encountered today?"
-            value={blockers}
-            onChangeText={setBlockers}
-            maxLength={1000}
-            multiline
-            numberOfLines={2}
-            style={styles.textAreaSmall}
-          />
+            {/* Time Spent Quick Pills */}
+            <View style={styles.timePillsBlock}>
+              <Text
+                style={[
+                  styles.fieldLabel,
+                  {
+                    color: colors.textSecondary,
+                    fontFamily: typography.fontFamilies.medium,
+                  },
+                ]}
+              >
+                Time spent
+              </Text>
 
-          {/* Quick Unblocking Tip */}
-          {quickTip ? (
-            <View style={styles.blockerTipBox}>
-              <View style={styles.blockerTipHeader}>
-                <View style={styles.blockerTipTitleRow}>
-                  <Text style={styles.blockerTipIcon}>💡</Text>
-                  <Text style={styles.blockerTipCategory}>
-                    {parsedDesc.displayCategory} Quick Unblocking Tip:
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  onPress={handleCycleTip}
-                  style={styles.cycleTipBtn}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Next unblocking tip"
-                >
-                  <Text style={styles.cycleTipText}>Next ↻</Text>
-                </TouchableOpacity>
+              <View style={styles.timePillsRow}>
+                {TIME_PILLS.map((pill) => {
+                  const isSelected = selectedPillMinutes === pill.minutes;
+                  return (
+                    <Pressable
+                      key={pill.label}
+                      style={[
+                        styles.timePill,
+                        {
+                          backgroundColor: isSelected ? colors.lilac : colors.surface,
+                          borderColor: isSelected ? colors.lilac : colors.border,
+                        },
+                      ]}
+                      onPress={() => handlePillSelect(pill)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Time spent: ${pill.label}`}
+                      accessibilityState={{ selected: isSelected }}
+                    >
+                      <Text
+                        style={[
+                          styles.timePillText,
+                          {
+                            color: isSelected ? '#242424' : colors.textSecondary,
+                            fontFamily: isSelected
+                              ? typography.fontFamilies.bold
+                              : typography.fontFamilies.medium,
+                          },
+                        ]}
+                      >
+                        {pill.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
-              <Text style={styles.blockerTipText}>{quickTip.solution}</Text>
-              {quickTip.actionableStep ? (
-                <Text style={styles.blockerTipActionText}>
-                  Action: {quickTip.actionableStep}
-                </Text>
-              ) : null}
+
+              {/* Optional Custom Minutes Input */}
+              <View style={styles.customMinutesRow}>
+                <AppInput
+                  placeholder="Or exact minutes (e.g. 45)"
+                  value={customMinutes}
+                  onChangeText={handleCustomMinutesChange}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  focusAccent="lilac"
+                  helperText="Personal metric only; never used for ranking."
+                />
+              </View>
             </View>
-          ) : null}
 
-          {/* Next Step (Optional) */}
-          <Input
-            label="What is your next step? (optional)"
-            placeholder="What will you work on next?"
-            value={nextStep}
-            onChangeText={setNextStep}
-            maxLength={1000}
-            multiline
-            numberOfLines={2}
-            style={styles.textAreaSmall}
-          />
+            {/* Optional Blocker Input */}
+            <View style={styles.fieldItem}>
+              <AppInput
+                label="Blocker (optional)"
+                placeholder="Any obstacles or blockers encountered?"
+                value={blockers}
+                onChangeText={setBlockers}
+                maxLength={1000}
+                focusAccent="coral"
+                containerStyle={styles.singleLineContainer}
+                inputStyle={styles.singleLineTextInput}
+                leftIcon={<Feather name="alert-circle" size={16} color={colors.coral} />}
+              />
+            </View>
 
-          {/* Minutes Spent (Optional) */}
-          <Input
-            label="Minutes spent (optional)"
-            placeholder="e.g. 60"
-            value={minutesSpent}
-            onChangeText={setMinutesSpent}
-            keyboardType="number-pad"
-            maxLength={4}
-            helperText="Personal metric only; never used for ranking."
-          />
-
-          {/* Action Button */}
-          <View style={styles.actionContainer}>
-            <Button
-              title={existingLog ? 'Update Daily Log' : 'Save Daily Log'}
-              onPress={handleSubmit}
-              isLoading={isSubmitting}
-              variant="primary"
-            />
-          </View>
-
-          {/* Past Log History Section (Read-Only) */}
-          <View style={styles.historySection}>
-            <Text style={styles.historySectionTitle}>
-              Log History ({historyLogs.length})
-            </Text>
-
-            {historyLogs.length === 0 ? (
-              <Text style={styles.emptyHistoryText}>No past logs for this project yet.</Text>
-            ) : (
-              historyLogs.map((log) => (
-                <View key={log.id} style={styles.historyCard}>
-                  <View style={styles.historyHeader}>
-                    <Text style={styles.historyDate}>{formatDisplayDate(log.work_date)}</Text>
-                    {log.minutes_spent ? (
-                      <Text style={styles.historyMinutes}>{log.minutes_spent} min</Text>
-                    ) : null}
+            {/* Quick Unblocking Tip Box (if suggestions exist) */}
+            {quickTip ? (
+              <View
+                style={[
+                  styles.quickTipCard,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.quickTipHeader}>
+                  <View style={styles.quickTipTitleRow}>
+                    <Feather name="compass" size={16} color={colors.blue} />
+                    <Text
+                      style={[
+                        styles.quickTipTitle,
+                        {
+                          color: colors.textPrimary,
+                          fontFamily: typography.fontFamilies.semiBold,
+                        },
+                      ]}
+                    >
+                      Unblocking Tip
+                    </Text>
                   </View>
 
-                  <Text style={styles.historyCompleted}>{log.what_completed}</Text>
-
-                  {log.blockers ? (
-                    <View style={styles.historySub}>
-                      <Text style={styles.historySubLabel}>Blocker:</Text>
-                      <Text style={styles.historySubValue}>{log.blockers}</Text>
-                    </View>
-                  ) : null}
-
-                  {log.next_step ? (
-                    <View style={styles.historySub}>
-                      <Text style={styles.historySubLabel}>Next Step:</Text>
-                      <Text style={styles.historySubValue}>{log.next_step}</Text>
-                    </View>
-                  ) : null}
+                  <Pressable
+                    onPress={handleCycleTip}
+                    style={styles.cycleTipBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Next unblocking tip"
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text
+                      style={[
+                        styles.cycleTipText,
+                        {
+                          color: colors.blue,
+                          fontFamily: typography.fontFamilies.semiBold,
+                        },
+                      ]}
+                    >
+                      Next tip
+                    </Text>
+                  </Pressable>
                 </View>
-              ))
-            )}
+
+                <Text
+                  style={[
+                    styles.quickTipSolution,
+                    {
+                      color: colors.textPrimary,
+                      fontFamily: typography.fontFamilies.regular,
+                    },
+                  ]}
+                  numberOfLines={2}
+                >
+                  {quickTip.solution}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Optional Next Step Input */}
+            <View style={styles.fieldItem}>
+              <AppInput
+                label="Next step for tomorrow (optional)"
+                placeholder="What will you work on next?"
+                value={nextStep}
+                onChangeText={setNextStep}
+                maxLength={1000}
+                focusAccent="blue"
+                containerStyle={styles.singleLineContainer}
+                inputStyle={styles.singleLineTextInput}
+                leftIcon={<Feather name="arrow-right" size={16} color={colors.blue} />}
+              />
+            </View>
+          </View>
+
+          {/* 5. Anchored Bottom Primary CTA */}
+          <View style={styles.actionContainer}>
+            <AppButton
+              title={existingLog ? 'Update log' : 'Save log'}
+              variant="primary"
+              size="lg"
+              onPress={handleSubmit}
+              isLoading={isSubmitting}
+              style={styles.saveBtn}
+            />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* 6. Clean "Log Saved!" Rewarding Confirmation State / Overlay (Sections 3.3 & 8.7) */}
+      {showSavedConfirmation && confirmationData ? (
+        <View style={[styles.confirmationOverlay, { backgroundColor: colors.bg }]}>
+          <SafeAreaView style={styles.confirmationContent} edges={['top', 'bottom', 'left', 'right']}>
+            <View style={styles.confirmationCenterBlock}>
+              {/* 64x64dp Acid Lime Circle with Spring Animated Feather Checkmark */}
+              <Animated.View
+                style={[
+                  styles.celebrationCheckCircle,
+                  {
+                    backgroundColor: colors.limeSoft,
+                    borderColor: colors.lime,
+                    transform: [{ scale: checkScaleAnim }],
+                  },
+                ]}
+              >
+                <Feather
+                  name="check"
+                  size={28}
+                  color={isDark ? colors.lime : '#2D6B10'}
+                />
+              </Animated.View>
+
+              {/* Bold H2: Log saved! */}
+              <Text
+                style={[
+                  styles.confirmationH2,
+                  {
+                    color: colors.textPrimary,
+                    fontFamily: typography.fontFamilies.bold,
+                  },
+                ]}
+                maxFontSizeMultiplier={1.2}
+              >
+                Log saved!
+              </Text>
+              <Text
+                style={[
+                  styles.confirmationSubtitle,
+                  {
+                    color: colors.textSecondary,
+                    fontFamily: typography.fontFamilies.regular,
+                  },
+                ]}
+              >
+                Keep going. Every step counts.
+              </Text>
+
+              {/* Updated Sprint Progress Summary Card (AppCard) */}
+              <AppCard style={styles.progressSummaryCard}>
+                <Text
+                  style={[
+                    styles.summaryProjectName,
+                    {
+                      color: colors.textPrimary,
+                      fontFamily: typography.fontFamilies.semiBold,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {project.name}
+                </Text>
+
+                <View style={styles.summaryStatsRow}>
+                  <Text style={[styles.summaryDaysText, { color: colors.textSecondary }]}>
+                    {confirmationData.daysLogged} of {confirmationData.durationDays} days logged
+                  </Text>
+
+                  <View style={styles.summaryScoreGroup}>
+                    <Text
+                      style={[
+                        styles.summaryScoreText,
+                        {
+                          color: colors.textPrimary,
+                          fontFamily: typography.fontFamilies.bold,
+                        },
+                      ]}
+                    >
+                      {confirmationData.newProgressPct}%
+                    </Text>
+
+                    {/* Coral +X% Momentum Pill Badge */}
+                    <View style={[styles.momentumPill, { backgroundColor: colors.coralSoft }]}>
+                      <Text style={[styles.momentumPillText, { color: isDark ? colors.coral : '#C2410C' }]}>
+                        +{confirmationData.gainPct}%
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                {/* Animated 8dp Acid Lime Progress Bar */}
+                <View style={[styles.progressBarTrack, { backgroundColor: isDark ? '#262626' : '#E5E5DE' }]}>
+                  <Animated.View
+                    style={[
+                      styles.progressBarFill,
+                      {
+                        width: progressFillWidth,
+                        backgroundColor: colors.lime,
+                      },
+                    ]}
+                  />
+                </View>
+              </AppCard>
+            </View>
+
+            {/* Bottom Actions: Back to project & Done */}
+            <View style={styles.confirmationActions}>
+              <AppButton
+                title="Back to project"
+                variant="primary"
+                size="lg"
+                onPress={() => router.replace(`/projects/${project.id}`)}
+                style={styles.confirmationBtn}
+              />
+
+              <AppButton
+                title="Done"
+                variant="secondary"
+                size="lg"
+                onPress={() => router.replace('/')}
+                style={styles.confirmationBtn}
+              />
+            </View>
+          </SafeAreaView>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -569,269 +1030,326 @@ export default function DailyLogScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: theme.spacing.xl,
   },
   keyboardView: {
     flex: 1,
   },
-  scrollContent: {
-    paddingHorizontal: theme.spacing.xl,
-    paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.xxxl,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: theme.spacing.md,
-  },
-  backButton: {
-    paddingVertical: theme.spacing.xs,
-    paddingRight: theme.spacing.sm,
-  },
-  backButtonText: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  screenTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  headerSpacer: {
-    width: 60,
-  },
-  contextBanner: {
-    backgroundColor: theme.colors.primarySubtle,
-    borderColor: theme.colors.primaryLight,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-  },
-  contextProjectName: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: 2,
-  },
-  contextDateText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.infoText,
-  },
-  boldText: {
-    fontWeight: theme.fontWeight.bold,
-  },
-  errorBanner: {
-    backgroundColor: theme.colors.errorBg,
-    borderColor: theme.colors.errorBorder,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.md,
-  },
-  errorBannerText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.medium,
-  },
-  successBanner: {
-    backgroundColor: theme.colors.successBg,
-    borderColor: theme.colors.successBorder,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.md,
-  },
-  successBannerText: {
-    color: theme.colors.successText,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-  },
-  inputGroup: {
-    marginBottom: theme.spacing.xs,
-  },
-  textArea: {
-    height: 100,
-    textAlignVertical: 'top',
-    paddingTop: theme.spacing.sm,
-  },
-  textAreaSmall: {
-    height: 64,
-    textAlignVertical: 'top',
-    paddingTop: theme.spacing.sm,
-  },
-  charCounter: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-    textAlign: 'right',
-    marginTop: 2,
-  },
-  charCounterWarning: {
-    color: theme.colors.error,
-  },
-  actionContainer: {
-    marginTop: theme.spacing.lg,
-    marginBottom: theme.spacing.xxl,
-  },
-  historySection: {
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.borderSubtle,
-    paddingTop: theme.spacing.lg,
-  },
-  historySectionTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.md,
-  },
-  emptyHistoryText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textMuted,
-    fontStyle: 'italic',
-  },
-  historyCard: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-  },
-  historyHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: theme.spacing.xs,
-  },
-  historyDate: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  historyMinutes: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.sm,
-  },
-  historyCompleted: {
-    fontSize: theme.fontSize.md,
-    color: theme.colors.text,
-    lineHeight: 20,
-    marginBottom: theme.spacing.xs,
-  },
-  historySub: {
-    marginTop: theme.spacing.xs,
-    backgroundColor: theme.colors.surfaceMuted,
-    padding: theme.spacing.xs + 2,
-    borderRadius: theme.borderRadius.sm,
-  },
-  historySubLabel: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textSecondary,
-  },
-  historySubValue: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.infoText,
-    marginTop: 1,
-  },
-  backBtn: {
-    minWidth: 160,
-    marginTop: theme.spacing.md,
-  },
-  blockerTipBox: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.sm + 2,
-    marginTop: -theme.spacing.xs,
-    marginBottom: theme.spacing.md,
-  },
-  blockerTipHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  blockerTipTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+  centerContainer: {
     flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
   },
-  blockerTipIcon: {
-    fontSize: theme.fontSize.sm,
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    height: 56,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  blockerTipCategory: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
+  headerBackBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: -12,
   },
-  cycleTipBtn: {
-    paddingVertical: 2,
-    paddingHorizontal: 4,
+  headerTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
   },
-  cycleTipText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.medium,
+  dayBadgePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
   },
-  blockerTipText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 18,
-  },
-  blockerTipActionText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.text,
-    fontWeight: theme.fontWeight.medium,
-    marginTop: 4,
+  dayBadgeText: {
+    fontSize: 12,
     lineHeight: 16,
   },
-  statusEmoji: {
-    fontSize: 40,
-    marginBottom: theme.spacing.md,
+  scrollContent: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 40,
+    gap: 18,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  errorBannerText: {
+    fontSize: 13,
+    lineHeight: 18,
+    flex: 1,
+  },
+  editorialHeading: {
+    gap: 4,
+  },
+  h1Title: {
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.6,
+  },
+  h1Subtitle: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  writingCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 18,
+    gap: 10,
+  },
+  noteInput: {
+    minHeight: 130,
+    fontSize: 16,
+    lineHeight: 24,
+    textAlignVertical: 'top',
+    padding: 0,
+  },
+  writingFooterRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  charCounterText: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  detailsSection: {
+    gap: 16,
+  },
+  detailsSectionTitle: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  timePillsBlock: {
+    gap: 8,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  timePillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  timePill: {
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timePillText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  customMinutesRow: {
+    marginTop: 4,
+  },
+  fieldItem: {
+    gap: 4,
+  },
+  singleLineContainer: {
+    minHeight: 54,
+  },
+  singleLineTextInput: {
+    paddingVertical: 0,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
+  },
+  quickTipCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  quickTipHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  quickTipTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  quickTipTitle: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  cycleTipBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+  },
+  cycleTipText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  quickTipSolution: {
+    fontSize: 14,
+    lineHeight: 21,
+    marginTop: 10,
+  },
+  actionStepLabel: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+  },
+  actionStepText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  actionContainer: {
+    marginTop: 8,
+  },
+  saveBtn: {
+    width: '100%',
+    height: 52,
+    borderRadius: 16,
+  },
+  statusIconWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
   },
   statusScreenTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 22,
+    lineHeight: 28,
     textAlign: 'center',
-    marginBottom: theme.spacing.xs,
+    marginBottom: 8,
+    letterSpacing: -0.4,
   },
   statusScreenDesc: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: theme.spacing.xl,
+    fontSize: 14,
     lineHeight: 20,
+    textAlign: 'center',
+    marginBottom: 24,
     maxWidth: 320,
   },
   statusActionBtn: {
     minWidth: 200,
-  },
-  retryBtn: {
-    minWidth: 160,
-    marginTop: theme.spacing.md,
+    height: 50,
   },
   backLink: {
-    marginTop: theme.spacing.lg,
-    paddingVertical: theme.spacing.xs,
+    marginTop: 16,
+    padding: 8,
   },
   backLinkText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+
+  // Confirmation Overlay Styles
+  confirmationOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 9999,
+  },
+  confirmationContent: {
+    flex: 1,
+    paddingHorizontal: 24,
+    justifyContent: 'space-between',
+    paddingVertical: 16,
+  },
+  confirmationCenterBlock: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  celebrationCheckCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  confirmationH2: {
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.5,
+    textAlign: 'center',
+  },
+  confirmationSubtitle: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  progressSummaryCard: {
+    width: '100%',
+    borderRadius: 20,
+    padding: 18,
+    gap: 12,
+  },
+  summaryProjectName: {
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  summaryStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  summaryDaysText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  summaryScoreGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  summaryScoreText: {
+    fontSize: 18,
+    lineHeight: 22,
+  },
+  momentumPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  momentumPillText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+  },
+  progressBarTrack: {
+    height: 8,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  confirmationActions: {
+    gap: 12,
+    paddingBottom: 8,
+  },
+  confirmationBtn: {
+    width: '100%',
+    height: 52,
+    borderRadius: 16,
   },
 });

@@ -14,6 +14,7 @@ import {
   removeGroupMember,
   transferGroupOwner,
   closeGroup,
+  deleteClosedGroup,
   setShareMilestones,
   getEligibleProjectsForGroup,
   createAlignedProjectForGroup,
@@ -464,6 +465,18 @@ describe('Group Service - RPC Calls & Mutations', () => {
     };
 
     const res = await closeGroup('g1');
+    assert.strictEqual(res.error, null);
+    assert.strictEqual(res.success, true);
+  });
+
+  it('deleteClosedGroup calls delete_closed_group RPC', async () => {
+    mockRpc = async (fnName: string, args: any) => {
+      assert.strictEqual(fnName, 'delete_closed_group');
+      assert.deepStrictEqual(args, { p_group_id: 'g-closed-1' });
+      return { data: { success: true, group_id: 'g-closed-1' }, error: null };
+    };
+
+    const res = await deleteClosedGroup('g-closed-1');
     assert.strictEqual(res.error, null);
     assert.strictEqual(res.success, true);
   });

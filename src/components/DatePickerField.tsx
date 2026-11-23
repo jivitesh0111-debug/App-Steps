@@ -7,7 +7,8 @@ import {
   Modal,
   Pressable,
 } from 'react-native';
-import { theme } from '../theme';
+import { Feather } from '@expo/vector-icons';
+import { useTheme } from '../context/ThemeContext';
 import {
   buildDatePickerMonthGrid,
   canNavigateMonth,
@@ -44,6 +45,7 @@ export function DatePickerField({
   timezone = 'UTC',
   disabled = false,
 }: DatePickerFieldProps) {
+  const { colors, typography, radii, isDark } = useTheme();
   const [modalVisible, setModalVisible] = useState(false);
 
   // Compute today's date in the given project/profile timezone
@@ -158,7 +160,16 @@ export function DatePickerField({
   return (
     <View style={styles.container}>
       {/* Field Label */}
-      <Text style={styles.label} maxFontSizeMultiplier={1.3}>
+      <Text
+        style={[
+          styles.label,
+          {
+            color: colors.textPrimary,
+            fontFamily: typography.fontFamilies.semiBold,
+          },
+        ]}
+        maxFontSizeMultiplier={1.3}
+      >
         {label}
         {required ? ' *' : ''}
       </Text>
@@ -167,8 +178,12 @@ export function DatePickerField({
       <TouchableOpacity
         style={[
           styles.fieldTrigger,
-          !!error && styles.fieldTriggerError,
-          disabled && styles.fieldTriggerDisabled,
+          {
+            backgroundColor: colors.surface,
+            borderColor: error ? colors.coral : colors.border,
+            borderRadius: radii.input || 16,
+          },
+          disabled && { backgroundColor: colors.disabledSurface, opacity: 0.6 },
         ]}
         onPress={handleOpen}
         disabled={disabled}
@@ -177,24 +192,46 @@ export function DatePickerField({
         accessibilityLabel={`${label}: ${value ? formatDisplayDate(value) : 'No date selected'}`}
       >
         <Text
-          style={[styles.fieldText, !value && styles.fieldPlaceholder]}
+          style={[
+            styles.fieldText,
+            {
+              color: value ? colors.textPrimary : colors.textTertiary,
+              fontFamily: typography.fontFamilies.medium,
+            },
+          ]}
           numberOfLines={1}
           maxFontSizeMultiplier={1.3}
         >
           {displayDateText}
         </Text>
-        <Text style={styles.calendarIcon} maxFontSizeMultiplier={1.3}>
-          📅
-        </Text>
+        <Feather name="calendar" size={18} color={colors.coral} />
       </TouchableOpacity>
 
       {/* Error or Helper Message */}
       {error ? (
-        <Text style={styles.errorText} maxFontSizeMultiplier={1.3}>
+        <Text
+          style={[
+            styles.errorText,
+            {
+              color: colors.coral,
+              fontFamily: typography.fontFamilies.medium,
+            },
+          ]}
+          maxFontSizeMultiplier={1.3}
+        >
           {error}
         </Text>
       ) : helperText ? (
-        <Text style={styles.helperText} maxFontSizeMultiplier={1.3}>
+        <Text
+          style={[
+            styles.helperText,
+            {
+              color: colors.textSecondary,
+              fontFamily: typography.fontFamilies.regular,
+            },
+          ]}
+          maxFontSizeMultiplier={1.3}
+        >
           {helperText}
         </Text>
       ) : null}
@@ -206,9 +243,23 @@ export function DatePickerField({
         animationType="fade"
         onRequestClose={handleClose}
       >
-        <Pressable style={styles.modalOverlay} onPress={handleClose}>
+        <Pressable
+          style={[
+            styles.modalOverlay,
+            {
+              backgroundColor: isDark ? 'rgba(0, 0, 0, 0.75)' : 'rgba(15, 23, 42, 0.6)',
+            },
+          ]}
+          onPress={handleClose}
+        >
           <Pressable
-            style={styles.modalCard}
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
             onPress={(e) => e.stopPropagation()}
           >
             {/* Calendar Header with Navigation */}
@@ -216,18 +267,34 @@ export function DatePickerField({
               <TouchableOpacity
                 onPress={handlePrevMonth}
                 disabled={!canPrev}
-                style={[styles.navBtn, !canPrev && styles.navBtnDisabled]}
+                style={[
+                  styles.navBtn,
+                  {
+                    backgroundColor: colors.surfaceTint,
+                    borderColor: colors.border,
+                  },
+                  !canPrev && styles.navBtnDisabled,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Previous month"
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Text style={styles.navArrow} maxFontSizeMultiplier={1.3}>
+                <Text
+                  style={[styles.navArrow, { color: colors.textPrimary }]}
+                  maxFontSizeMultiplier={1.3}
+                >
                   ‹
                 </Text>
               </TouchableOpacity>
 
               <Text
-                style={styles.monthLabelText}
+                style={[
+                  styles.monthLabelText,
+                  {
+                    color: colors.textPrimary,
+                    fontFamily: typography.fontFamilies.bold,
+                  },
+                ]}
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.3}
               >
@@ -237,12 +304,22 @@ export function DatePickerField({
               <TouchableOpacity
                 onPress={handleNextMonth}
                 disabled={!canNext}
-                style={[styles.navBtn, !canNext && styles.navBtnDisabled]}
+                style={[
+                  styles.navBtn,
+                  {
+                    backgroundColor: colors.surfaceTint,
+                    borderColor: colors.border,
+                  },
+                  !canNext && styles.navBtnDisabled,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Next month"
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Text style={styles.navArrow} maxFontSizeMultiplier={1.3}>
+                <Text
+                  style={[styles.navArrow, { color: colors.textPrimary }]}
+                  maxFontSizeMultiplier={1.3}
+                >
                   ›
                 </Text>
               </TouchableOpacity>
@@ -253,7 +330,10 @@ export function DatePickerField({
               {monthView.daysOfWeek.map((dayName, idx) => (
                 <View key={idx} style={styles.dayOfWeekCol}>
                   <Text
-                    style={styles.dayOfWeekText}
+                    style={[
+                      styles.dayOfWeekText,
+                      { color: colors.textTertiary },
+                    ]}
                     numberOfLines={1}
                     maxFontSizeMultiplier={1.3}
                   >
@@ -282,10 +362,25 @@ export function DatePickerField({
                         activeOpacity={isDisabled ? 1 : 0.7}
                         style={[
                           styles.dayCell,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                          },
                           isPadding && styles.cellPadding,
-                          isDisabled && !isPadding && styles.cellDisabled,
-                          isToday && styles.cellToday,
-                          isSelected && styles.cellSelected,
+                          isDisabled &&
+                            !isPadding && [
+                              styles.cellDisabled,
+                              { backgroundColor: colors.surfaceTint, borderColor: colors.border },
+                            ],
+                          isToday && {
+                            borderColor: colors.blue,
+                            borderWidth: 2,
+                            backgroundColor: colors.blueSoft,
+                          },
+                          isSelected && {
+                            backgroundColor: colors.lime,
+                            borderColor: colors.lime,
+                          },
                         ]}
                         accessibilityRole={isDisabled ? 'text' : 'button'}
                         accessibilityLabel={cell.accessibleLabel}
@@ -298,16 +393,28 @@ export function DatePickerField({
                           maxFontSizeMultiplier={1.3}
                           style={[
                             styles.dayNumberText,
-                            isPadding && styles.textPadding,
-                            isDisabled && !isPadding && styles.textDisabled,
-                            isToday && styles.textToday,
-                            isSelected && styles.textSelected,
+                            { color: colors.textPrimary },
+                            isPadding && { color: colors.textTertiary },
+                            isDisabled && !isPadding && { color: colors.textTertiary },
+                            isToday && {
+                              color: isDark ? colors.blue : '#1D4ED8',
+                              fontWeight: '700',
+                            },
+                            isSelected && {
+                              color: '#242424',
+                              fontWeight: '700',
+                            },
                           ]}
                         >
                           {cell.dayOfMonth}
                         </Text>
                         {isToday ? (
-                          <View style={styles.todayIndicatorDot} />
+                          <View
+                            style={[
+                              styles.todayIndicatorDot,
+                              { backgroundColor: colors.blue },
+                            ]}
+                          />
                         ) : null}
                       </TouchableOpacity>
                     );
@@ -317,17 +424,26 @@ export function DatePickerField({
             </View>
 
             {/* Modal Footer with "Today" Shortcut & Cancel */}
-            <View style={styles.modalFooter}>
+            <View style={[styles.modalFooter, { borderTopColor: colors.border }]}>
               {isTodayAllowed ? (
                 <TouchableOpacity
-                  style={styles.todayShortcutBtn}
+                  style={[
+                    styles.todayShortcutBtn,
+                    {
+                      backgroundColor: colors.blueSoft,
+                      borderColor: colors.blue,
+                    },
+                  ]}
                   onPress={handleSelectToday}
                   activeOpacity={0.7}
                   accessibilityRole="button"
                   accessibilityLabel={`Select Today (${formatDisplayDate(todayDate)})`}
                 >
                   <Text
-                    style={styles.todayShortcutText}
+                    style={[
+                      styles.todayShortcutText,
+                      { color: isDark ? colors.blue : '#1D4ED8' },
+                    ]}
                     maxFontSizeMultiplier={1.3}
                   >
                     Today
@@ -338,13 +454,22 @@ export function DatePickerField({
               )}
 
               <TouchableOpacity
-                style={styles.cancelBtn}
+                style={[
+                  styles.cancelBtn,
+                  {
+                    backgroundColor: colors.surfaceTint,
+                    borderColor: colors.border,
+                  },
+                ]}
                 onPress={handleClose}
                 activeOpacity={0.7}
                 accessibilityRole="button"
                 accessibilityLabel="Cancel date selection"
               >
-                <Text style={styles.cancelBtnText} maxFontSizeMultiplier={1.3}>
+                <Text
+                  style={[styles.cancelBtnText, { color: colors.textSecondary }]}
+                  maxFontSizeMultiplier={1.3}
+                >
                   Cancel
                 </Text>
               </TouchableOpacity>
@@ -358,67 +483,46 @@ export function DatePickerField({
 
 const styles = StyleSheet.create({
   container: {
-    marginVertical: theme.spacing.xs + 2,
+    marginVertical: 4,
     width: '100%',
   },
   label: {
-    fontSize: theme.fontSize.md,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.infoText,
-    marginBottom: theme.spacing.sm - 2,
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 6,
   },
   fieldTrigger: {
-    height: 48,
+    minHeight: 56,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.lg,
-    paddingHorizontal: theme.spacing.md + 2,
-    backgroundColor: theme.colors.surface,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  fieldTriggerError: {
-    borderColor: theme.colors.error,
-    borderWidth: 1.5,
-  },
-  fieldTriggerDisabled: {
-    backgroundColor: theme.colors.surfaceMuted,
-    opacity: 0.6,
-  },
   fieldText: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.text,
-    fontWeight: theme.fontWeight.medium,
-  },
-  fieldPlaceholder: {
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.regular,
-  },
-  calendarIcon: {
-    fontSize: 16,
+    fontSize: 15,
+    lineHeight: 20,
   },
   errorText: {
-    color: theme.colors.error,
-    fontSize: theme.fontSize.sm,
-    marginTop: theme.spacing.xs,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 4,
   },
   helperText: {
-    color: theme.colors.textMuted,
-    fontSize: theme.fontSize.sm,
-    marginTop: theme.spacing.xs,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 4,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: theme.spacing.lg,
+    padding: 20,
   },
   modalCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
     width: '100%',
     maxWidth: 360,
     shadowColor: '#000',
@@ -431,32 +535,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: theme.spacing.md,
+    marginBottom: 16,
   },
   monthLabelText: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 16,
+    lineHeight: 22,
   },
   navBtn: {
     width: 36,
     height: 36,
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.surfaceSecondary,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
     justifyContent: 'center',
     alignItems: 'center',
   },
   navBtnDisabled: {
     opacity: 0.3,
-    backgroundColor: 'transparent',
-    borderColor: 'transparent',
   },
   navArrow: {
     fontSize: 20,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontWeight: '700',
     lineHeight: 22,
   },
   daysOfWeekRow: {
@@ -469,12 +567,11 @@ const styles = StyleSheet.create({
   },
   dayOfWeekText: {
     fontSize: 11,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textMuted,
+    fontWeight: '700',
   },
   weeksContainer: {
     gap: 6,
-    marginBottom: theme.spacing.lg,
+    marginBottom: 16,
   },
   weekRow: {
     flexDirection: 'row',
@@ -483,10 +580,8 @@ const styles = StyleSheet.create({
   dayCell: {
     flex: 1,
     aspectRatio: 1,
-    borderRadius: theme.borderRadius.md,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    backgroundColor: theme.colors.surface,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 2,
@@ -494,46 +589,19 @@ const styles = StyleSheet.create({
   cellPadding: {
     backgroundColor: 'transparent',
     borderColor: 'transparent',
-    opacity: 0.2,
+    opacity: 0.15,
   },
   cellDisabled: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderColor: theme.colors.borderSubtle,
     opacity: 0.35,
-  },
-  cellToday: {
-    borderColor: theme.colors.primary,
-    borderWidth: 2,
-    backgroundColor: theme.colors.primarySubtle,
-  },
-  cellSelected: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
   },
   dayNumberText: {
     fontSize: 13,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.text,
-  },
-  textPadding: {
-    color: theme.colors.textMuted,
-  },
-  textDisabled: {
-    color: theme.colors.textMuted,
-  },
-  textToday: {
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.bold,
-  },
-  textSelected: {
-    color: '#ffffff',
-    fontWeight: theme.fontWeight.bold,
+    fontWeight: '600',
   },
   todayIndicatorDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: theme.colors.primary,
     marginTop: 2,
   },
   modalFooter: {
@@ -541,21 +609,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     borderTopWidth: 1,
-    borderTopColor: theme.colors.borderSubtle,
-    paddingTop: theme.spacing.md,
+    paddingTop: 14,
   },
   todayShortcutBtn: {
     paddingVertical: 8,
     paddingHorizontal: 16,
-    borderRadius: theme.borderRadius.lg,
-    backgroundColor: theme.colors.primarySubtle,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.colors.primaryLight,
   },
   todayShortcutText: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
+    fontSize: 13,
+    fontWeight: '700',
   },
   todaySpacer: {
     flex: 1,
@@ -563,14 +627,11 @@ const styles = StyleSheet.create({
   cancelBtn: {
     paddingVertical: 8,
     paddingHorizontal: 16,
-    borderRadius: theme.borderRadius.lg,
-    backgroundColor: theme.colors.surfaceSecondary,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.colors.border,
   },
   cancelBtnText: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
   },
 });
