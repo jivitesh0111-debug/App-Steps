@@ -42,6 +42,7 @@ import {
   AppInput,
   ThemedRefreshControl,
   ConfirmModal,
+  SegmentedPillControl,
 } from '../src/components/ui';
 
 export default function AccountScreen() {
@@ -387,59 +388,22 @@ export default function AccountScreen() {
             Switch between Warm-White Light, Pure-Black Dark, and System modes in one tap.
           </Text>
 
-          <View
-            style={[
-              styles.themeSegmentTrack,
-              {
-                backgroundColor: colors.surfaceTint,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            {themeOptions.map((opt) => {
-              const isActive = themeMode === opt.mode;
-              return (
-                <Pressable
-                  key={opt.mode}
-                  onPress={() => setThemeMode(opt.mode)}
-                  style={({ pressed }) => [
-                    styles.themeSegmentBtn,
-                    {
-                      backgroundColor: isActive
-                        ? isDark
-                          ? '#242424'
-                          : '#FFFFFF'
-                        : 'transparent',
-                      borderColor: isActive ? colors.border : 'transparent',
-                      opacity: pressed ? 0.75 : 1,
-                    },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isActive }}
-                  accessibilityLabel={`${opt.label} mode`}
-                >
-                  <Feather
-                    name={opt.icon}
-                    size={16}
-                    color={isActive ? (isDark ? colors.lime : '#1D4ED8') : colors.textTertiary}
-                  />
-                  <Text
-                    style={[
-                      styles.themeSegmentText,
-                      {
-                        color: isActive ? colors.textPrimary : colors.textSecondary,
-                        fontFamily: isActive
-                          ? typography.fontFamilies.bold
-                          : typography.fontFamilies.regular,
-                      },
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <SegmentedPillControl
+            options={themeOptions.map((opt) => ({
+              value: opt.mode,
+              label: opt.label,
+              icon: (
+                <Feather
+                  name={opt.icon}
+                  size={15}
+                  color={themeMode === opt.mode ? (isDark ? colors.lime : '#1D4ED8') : colors.textTertiary}
+                />
+              ),
+            }))}
+            value={themeMode}
+            onChange={(mode) => setThemeMode(mode as ThemeMode)}
+            accessibilityLabel="Select appearance theme mode"
+          />
         </View>
 
         {/* 3. Settings & Legal List */}

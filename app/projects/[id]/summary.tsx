@@ -1,14 +1,29 @@
+/**
+ * app/projects/[id]/summary.tsx
+ * Sprint Completion Summary Screen for App Steps:
+ * - Adheres strictly to App Steps Design Rules:
+ *   - Themed canvas: colors.bg (#000000 Pure-Black Dark / #F5F5F0 Light).
+ *   - 24dp horizontal padding, clean open celebratory layout.
+ *   - 56x56dp soft Acid Lime/Coral geometric badge with Feather icon.
+ *   - H1 completion title and clean metadata subtitle.
+ *   - Clean 2x2 stats grid (Days Logged, Completion Rate, Longest Streak, Sprint Length)
+ *     with Acid Lime (#C6F36B) and Coral (#FF805D) highlights.
+ *   - Clean achievements section with zero emojis.
+ *   - Primary CTA in Acid Lime ("Back to Projects").
+ *   - Zero emojis anywhere — crisp Feather vector icons only.
+ */
+
 import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
-  TouchableOpacity,
   ActivityIndicator,
-  RefreshControl,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useAuth } from '../../../src/features/auth';
@@ -24,12 +39,13 @@ import {
   formatDisplayDate,
   calculateStreaks,
   getProjectTodayDate,
+  calculateProjectEndDate,
 } from '../../../src/lib/date-utils';
 import { supabase } from '../../../src/lib/supabase';
 import { getFriendlyErrorMessage } from '../../../src/lib/rpc-errors';
-import { Button } from '../../../src/components/ui';
+import { AppButton, AppCard, AppBadge, ThemedRefreshControl, ConfettiCelebration } from '../../../src/components/ui';
 import { ProjectOutcomeBanner } from '../../../src/components/ProjectOutcomeBanner';
-import { theme } from '../../../src/theme';
+import { useTheme } from '../../../src/context/ThemeContext';
 import { Project, DailyLog, Milestone, UserAchievement, AchievementKey } from '../../../src/types';
 
 interface AchievementDefinition {
@@ -68,8 +84,9 @@ const STATIC_ACHIEVEMENTS: AchievementDefinition[] = [
 
 export default function ProjectSummaryScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, celebrate } = useLocalSearchParams<{ id: string; celebrate?: string }>();
   const { user } = useAuth();
+  const { colors, typography, isDark } = useTheme();
 
   const [project, setProject] = useState<Project | null>(null);
   const [logs, setLogs] = useState<DailyLog[]>([]);
@@ -78,6 +95,7 @@ export default function ProjectSummaryScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isConfettiActive, setIsConfettiActive] = useState(celebrate === '1');
 
   const fetchData = async () => {
     if (!id) return;
@@ -176,10 +194,13 @@ export default function ProjectSummaryScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
-          <Text style={styles.loadingText}>Loading summary...</Text>
+          <ActivityIndicator size="large" color={colors.textPrimary} />
+          <Text style={[styles.loadingText, { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular }]}>
+            Loading summary...
+          </Text>
         </View>
       </SafeAreaView>
     );
@@ -187,22 +208,32 @@ export default function ProjectSummaryScreen() {
 
   if (errorMessage && !project) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Feather name="wifi-off" size={36} color={theme.colors.textSecondary} style={{ marginBottom: 12 }} />
-          <Text style={styles.errorTitle}>Connection Issue</Text>
-          <Text style={styles.errorText}>{errorMessage}</Text>
-          <Button
-            title="Retry"
-            onPress={fetchData}
-            style={styles.retryBtn}
-          />
-          <TouchableOpacity
+          <Feather name="wifi-off" size={36} color={colors.coral} style={{ marginBottom: 12 }} />
+          <Text style={[styles.errorTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+            Connection Issue
+          </Text>
+          <Text style={[styles.errorText, { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular }]}>
+            {errorMessage}
+          </Text>
+          <View style={styles.retryWrap}>
+            <AppButton
+              title="Retry"
+              variant="secondary"
+              onPress={fetchData}
+            />
+          </View>
+          <Pressable
             style={styles.backLink}
             onPress={() => router.replace('/')}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={styles.backLinkText}>← Back to Dashboard</Text>
-          </TouchableOpacity>
+            <Text style={[styles.backLinkText, { color: colors.blue, fontFamily: typography.fontFamilies.semiBold }]}>
+              Back to Dashboard
+            </Text>
+          </Pressable>
         </View>
       </SafeAreaView>
     );
@@ -215,9 +246,11 @@ export default function ProjectSummaryScreen() {
   const progressPct = calculateProgressPercentage(daysLogged, project.duration_days);
   const streaks = calculateStreaks(logs, project.start_date, project.duration_days, todayDate);
   const parsedDesc = parseProjectDescription(project.category, project.description);
+  const endDate = calculateProjectEndDate(project.start_date, project.duration_days);
 
   const completedMilestones = milestones.filter((m) => !!m.completed_at);
   const totalMilestones = milestones.length;
+  const isFullyComplete = daysLogged >= project.duration_days;
 
   const earnedKeys = new Set(userAchievements.map((a) => a.achievement_key));
 
@@ -257,39 +290,116 @@ export default function ProjectSummaryScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+
+      {/* Full-Screen 4-Accent Confetti Celebration */}
+      <ConfettiCelebration
+        active={isConfettiActive}
+        onComplete={() => setIsConfettiActive(false)}
+      />
+
+      {/* Header Bar */}
+      <View style={[styles.headerBar, { borderBottomColor: colors.border }]}>
+        <Pressable
+          onPress={() => router.replace(`/projects/${project.id}`)}
+          style={styles.headerBackBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Back to project"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Feather name="arrow-left" size={24} color={colors.textPrimary} />
+        </Pressable>
+        <Text
+          style={[styles.headerTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+        >
+          Sprint Summary
+        </Text>
+        <Pressable
+          onPress={() => router.replace('/')}
+          style={styles.headerRightBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Dashboard"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Text style={[styles.headerRightText, { color: colors.blue, fontFamily: typography.fontFamilies.bold }]}>
+            Dashboard
+          </Text>
+        </Pressable>
+      </View>
+
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={isRefreshing}
             onRefresh={onRefresh}
-            colors={[theme.colors.primary]}
           />
         }
       >
-        {/* Navigation Bar */}
-        <View style={styles.navRow}>
-          <TouchableOpacity
-            onPress={() => router.replace(`/projects/${project.id}`)}
-            style={styles.navBackBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Back to project"
+        {/* Celebratory Hero Section */}
+        <View style={styles.celebrationHero}>
+          <View
+            style={[
+              styles.celebrationBadge,
+              {
+                backgroundColor: isFullyComplete ? colors.limeSoft : colors.coralSoft,
+                borderColor: isFullyComplete ? colors.lime : colors.coral,
+              },
+            ]}
           >
-            <Text style={styles.navBackText}>← Project</Text>
-          </TouchableOpacity>
+            <Feather
+              name={isFullyComplete ? 'award' : 'check-circle'}
+              size={28}
+              color={isFullyComplete ? (isDark ? colors.lime : '#3E6B00') : colors.coral}
+            />
+          </View>
+          <Text
+            style={[
+              styles.celebrationH1,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
+            maxFontSizeMultiplier={1.3}
+          >
+            {isFullyComplete ? 'Sprint Completed!' : 'Sprint Concluded'}
+          </Text>
+          <Text
+            style={[
+              styles.celebrationSub,
+              { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular },
+            ]}
+            maxFontSizeMultiplier={1.3}
+          >
+            {project.name} • {project.duration_days}-Day {parsedDesc.displayCategory} Sprint
+          </Text>
 
-          <TouchableOpacity
-            onPress={() => router.replace('/')}
-            style={styles.navDashboardBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Dashboard"
-          >
-            <Text style={styles.navDashboardText}>Dashboard</Text>
-          </TouchableOpacity>
+          {isFullyComplete ? (
+            <Pressable
+              onPress={() => setIsConfettiActive(true)}
+              style={[
+                styles.replayPill,
+                { backgroundColor: colors.surfaceTint, borderColor: colors.border },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Replay Celebration"
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <Feather name="refresh-cw" size={12} color={colors.textTertiary} />
+              <Text
+                style={[
+                  styles.replayPillText,
+                  { color: colors.textSecondary, fontFamily: typography.fontFamilies.medium },
+                ]}
+              >
+                Replay Celebration
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
-        {/* Celebration Banner when days logged >= 1, or neutral message for empty project */}
+        {/* Outcome Banner / Reflection */}
         {daysLogged >= 1 ? (
           <ProjectOutcomeBanner
             status={project.status}
@@ -304,94 +414,140 @@ export default function ProjectSummaryScreen() {
             }}
           />
         ) : (
-          <View style={styles.neutralFinishedCard}>
+          <AppCard variant="tinted" style={styles.neutralFinishedCard}>
             <View style={styles.neutralFinishedHeader}>
-              <View style={styles.neutralFinishedPill}>
-                <Text style={styles.neutralFinishedPillText}>CHALLENGE FINISHED</Text>
-              </View>
+              <AppBadge label="CHALLENGE FINISHED" variant="neutral" size="sm" />
             </View>
-            <View style={styles.neutralFinishedTitleRow}>
-              <Feather name="flag" size={20} color={theme.colors.textSecondary} style={{ marginRight: 8 }} />
-              <Text style={styles.neutralFinishedTitle}>Project finished</Text>
-            </View>
-            <Text style={styles.neutralFinishedSubtitle}>
+            <Text style={[styles.neutralFinishedTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+              Project Concluded
+            </Text>
+            <Text style={[styles.neutralFinishedSubtitle, { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular }]}>
               This challenge has been concluded with no daily logs recorded. Every fresh start is an opportunity to build consistency.
             </Text>
-          </View>
+          </AppCard>
         )}
 
-        {/* Project Header Info */}
-        <View style={styles.card}>
-          <View style={styles.headerMetaRow}>
-            <View style={styles.categoryBadge}>
-              <Text style={styles.categoryBadgeText}>
-                {parsedDesc.displayCategory.toUpperCase()}
-              </Text>
-            </View>
-            <View style={styles.statusBadge}>
-              <Text style={styles.statusBadgeText}>
-                {project.status.toUpperCase()}
-              </Text>
-            </View>
-          </View>
-
-          <Text style={styles.projectName}>{project.name}</Text>
-          {parsedDesc.cleanDescription ? (
-            <Text style={styles.projectDesc}>{parsedDesc.cleanDescription}</Text>
-          ) : null}
-          <Text style={styles.dateMeta}>
-            {formatDisplayDate(project.start_date)} – {project.duration_days} days ({project.timezone_name})
+        {/* Clean 2x2 Stats Grid with Acid Lime & Coral Highlights */}
+        <View style={styles.statsSection}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
+            maxFontSizeMultiplier={1.3}
+          >
+            Sprint Performance
           </Text>
-        </View>
 
-        {/* Key Metrics Grid */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Challenge Summary</Text>
-
-          <View style={styles.metricsGrid}>
-            {/* Duration */}
-            <View style={styles.metricBox}>
-              <Text style={styles.metricLabel}>DURATION</Text>
-              <Text style={styles.metricValue}>{project.duration_days} Days</Text>
-              <Text style={styles.metricSub}>Full Sprint</Text>
-            </View>
-
-            {/* Days Logged */}
-            <View style={styles.metricBox}>
-              <Text style={styles.metricLabel}>DAYS LOGGED</Text>
-              <Text style={styles.metricValue}>
+          <View style={styles.statsGrid2x2}>
+            {/* Cell 1: Days Logged (Acid Lime Highlight) */}
+            <View style={[styles.statCell, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.statCellLabel, { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold }]}>
+                DAYS LOGGED
+              </Text>
+              <Text
+                style={[
+                  styles.statCellValue,
+                  { color: isDark ? colors.lime : '#3E6B00', fontFamily: typography.fontFamilies.extraBold },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
                 {daysLogged} / {project.duration_days}
               </Text>
-              <Text style={styles.metricSub}>{progressPct}% Consistency</Text>
-            </View>
-
-            {/* Milestones Completed */}
-            <View style={styles.metricBox}>
-              <Text style={styles.metricLabel}>MILESTONES</Text>
-              <Text style={styles.metricValue}>
-                {completedMilestones.length} / {totalMilestones}
+              <Text style={[styles.statCellSub, { color: colors.textSecondary }]}>
+                {daysLogged === project.duration_days ? 'Full sprint completed' : `${project.duration_days - daysLogged} days missed`}
               </Text>
-              <Text style={styles.metricSub}>Checkpoints Reached</Text>
             </View>
 
-            {/* Best Streak */}
-            {streaks.bestStreak >= 2 ? (
-              <View style={styles.metricBox}>
-                <Text style={styles.metricLabel}>BEST STREAK</Text>
-                <Text style={styles.metricValue}>{streaks.bestStreak} Days</Text>
-                <Text style={styles.metricSub}>Max Run</Text>
-              </View>
-            ) : null}
+            {/* Cell 2: Completion Rate */}
+            <View style={[styles.statCell, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.statCellLabel, { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold }]}>
+                COMPLETION RATE
+              </Text>
+              <Text
+                style={[
+                  styles.statCellValue,
+                  { color: colors.textPrimary, fontFamily: typography.fontFamilies.extraBold },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                {progressPct}%
+              </Text>
+              <Text style={[styles.statCellSub, { color: colors.textSecondary }]}>
+                Consistency score
+              </Text>
+            </View>
+
+            {/* Cell 3: Longest Streak (Coral Highlight) */}
+            <View style={[styles.statCell, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.statCellLabel, { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold }]}>
+                LONGEST STREAK
+              </Text>
+              <Text
+                style={[
+                  styles.statCellValue,
+                  { color: colors.coral, fontFamily: typography.fontFamilies.extraBold },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                {streaks.bestStreak} {streaks.bestStreak === 1 ? 'Day' : 'Days'}
+              </Text>
+              <Text style={[styles.statCellSub, { color: colors.textSecondary }]}>
+                Consecutive momentum
+              </Text>
+            </View>
+
+            {/* Cell 4: Sprint Length */}
+            <View style={[styles.statCell, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.statCellLabel, { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold }]}>
+                SPRINT LENGTH
+              </Text>
+              <Text
+                style={[
+                  styles.statCellValue,
+                  { color: colors.textPrimary, fontFamily: typography.fontFamilies.extraBold },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                {project.duration_days} Days
+              </Text>
+              <Text style={[styles.statCellSub, { color: colors.textSecondary }]}>
+                {formatDisplayDate(project.start_date)} – {formatDisplayDate(endDate)}
+              </Text>
+            </View>
           </View>
         </View>
 
-        {/* Achievements Section */}
-        <View style={styles.card}>
-          <View style={styles.achievementsHeader}>
-            <Text style={styles.sectionTitle}>Your achievements (all projects)</Text>
-            <Text style={styles.achievementsScore}>
-              {userAchievements.length} Unlocked
+        {/* Milestones Checkpoint Box if milestones exist */}
+        {totalMilestones > 0 ? (
+          <View style={[styles.milestonesCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.milestonesHeaderRow}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+                Checkpoints Reached
+              </Text>
+              <AppBadge
+                label={`${completedMilestones.length}/${totalMilestones}`}
+                variant={completedMilestones.length === totalMilestones ? 'lime' : 'neutral'}
+                size="sm"
+              />
+            </View>
+            <Text style={[styles.milestonesSub, { color: colors.textSecondary }]}>
+              {completedMilestones.length} of {totalMilestones} project milestones completed during this sprint.
             </Text>
+          </View>
+        ) : null}
+
+        {/* Achievements Section */}
+        <View style={styles.achievementsSection}>
+          <View style={styles.achievementsHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}>
+              Achievements Unlocked
+            </Text>
+            <AppBadge
+              label={`${userAchievements.length} Unlocked`}
+              variant="lilac"
+              size="sm"
+            />
           </View>
 
           <View style={styles.achievementsList}>
@@ -405,14 +561,25 @@ export default function ProjectSummaryScreen() {
                   key={ach.key}
                   style={[
                     styles.achievementItem,
-                    isEarned && styles.achievementItemEarned,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: isEarned ? colors.border : colors.border,
+                      opacity: isEarned ? 1 : 0.65,
+                    },
                   ]}
                 >
-                  <View style={styles.achievementEmojiBox}>
+                  <View
+                    style={[
+                      styles.achievementIconBox,
+                      {
+                        backgroundColor: isEarned ? colors.limeSoft : colors.surfaceTint,
+                      },
+                    ]}
+                  >
                     <Feather
                       name={ach.iconName}
                       size={20}
-                      color={isEarned ? theme.colors.primary : theme.colors.textMuted}
+                      color={isEarned ? (isDark ? colors.lime : '#3E6B00') : colors.textTertiary}
                     />
                   </View>
 
@@ -421,33 +588,32 @@ export default function ProjectSummaryScreen() {
                       <Text
                         style={[
                           styles.achievementTitle,
-                          !isEarned && styles.achievementTitleLocked,
+                          {
+                            color: colors.textPrimary,
+                            fontFamily: typography.fontFamilies.bold,
+                          },
                         ]}
                       >
                         {ach.title}
                       </Text>
                       <View style={styles.badgeTagsGroup}>
                         {isThisProject ? (
-                          <View style={styles.thisProjectBadge}>
-                            <Text style={styles.thisProjectBadgeText}>This project</Text>
-                          </View>
+                          <AppBadge label="This sprint" variant="blue" size="sm" />
                         ) : null}
                         {isEarned ? (
-                          <View style={styles.earnedBadge}>
-                            <Text style={styles.earnedBadgeText}>✓ Earned</Text>
-                          </View>
+                          <AppBadge label="Earned" variant="lime" size="sm" />
                         ) : (
-                          <View style={styles.lockedBadge}>
-                            <Text style={styles.lockedBadgeText}>Locked</Text>
-                          </View>
+                          <AppBadge label="Locked" variant="neutral" size="sm" />
                         )}
                       </View>
                     </View>
 
-                    <Text style={styles.achievementDesc}>{ach.description}</Text>
+                    <Text style={[styles.achievementDesc, { color: colors.textSecondary }]}>
+                      {ach.description}
+                    </Text>
 
                     {isEarned && earnedRecord?.earned_at ? (
-                      <Text style={styles.achievementDate}>
+                      <Text style={[styles.achievementDate, { color: colors.textTertiary }]}>
                         Unlocked on {formatDisplayDate(earnedRecord.earned_at.slice(0, 10))}
                       </Text>
                     ) : null}
@@ -458,19 +624,19 @@ export default function ProjectSummaryScreen() {
           </View>
         </View>
 
-        {/* Action Buttons */}
+        {/* Action Buttons: Primary Acid Lime "Back to Projects" */}
         <View style={styles.actionsContainer}>
-          <Button
-            title="View Project Details"
-            variant="outline"
-            onPress={() => router.replace(`/projects/${project.id}`)}
-            style={styles.actionBtn}
-          />
-          <Button
-            title="Return to Dashboard"
+          <AppButton
+            title="Back to Projects"
             variant="primary"
-            onPress={() => router.replace('/')}
-            style={styles.actionBtn}
+            size="lg"
+            onPress={() => router.replace('/projects')}
+          />
+          <AppButton
+            title="View Project Details"
+            variant="secondary"
+            size="md"
+            onPress={() => router.replace(`/projects/${project.id}`)}
           />
         </View>
       </ScrollView>
@@ -481,333 +647,235 @@ export default function ProjectSummaryScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
+  },
+  headerBar: {
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+  },
+  headerBackBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  headerRightBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  headerRightText: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  scrollContent: {
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    paddingBottom: 48,
+    gap: 20,
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: theme.spacing.xl,
+    padding: 24,
   },
   loadingText: {
-    marginTop: theme.spacing.md,
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-  },
-  offlineIcon: {
-    fontSize: 40,
-    marginBottom: theme.spacing.sm,
+    marginTop: 12,
+    fontSize: 14,
   },
   errorTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: 4,
+    fontSize: 18,
+    lineHeight: 24,
+    marginBottom: 6,
   },
   errorText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
     textAlign: 'center',
-    marginBottom: theme.spacing.lg,
-    lineHeight: 20,
+    marginBottom: 16,
   },
-  retryBtn: {
+  retryWrap: {
     minWidth: 140,
-    marginBottom: theme.spacing.md,
+    marginBottom: 8,
   },
   backLink: {
-    padding: theme.spacing.sm,
+    padding: 8,
   },
   backLinkText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  scrollContent: {
-    paddingHorizontal: theme.spacing.lg,
-    paddingTop: theme.spacing.sm,
-    paddingBottom: theme.spacing.xxxl,
-  },
-  navRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: theme.spacing.md,
-  },
-  navBackBtn: {
-    paddingVertical: theme.spacing.xs,
-  },
-  navBackText: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  navDashboardBtn: {
-    paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.sm,
-  },
-  navDashboardText: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.bold,
-  },
-  card: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  headerMetaRow: {
-    flexDirection: 'row',
-    gap: theme.spacing.xs + 2,
-    marginBottom: theme.spacing.xs,
-  },
-  categoryBadge: {
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  categoryBadgeText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  statusBadge: {
-    backgroundColor: theme.colors.successBg,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusBadgeText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.successText,
-    fontWeight: theme.fontWeight.bold,
-  },
-  projectName: {
-    fontSize: theme.fontSize.xxl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginVertical: 4,
-  },
-  projectDesc: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
+    fontSize: 14,
     lineHeight: 20,
-    marginBottom: theme.spacing.xs,
   },
-  dateMeta: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
+  celebrationHero: {
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  celebrationBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    marginBottom: 14,
+  },
+  celebrationH1: {
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.5,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  celebrationSub: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  neutralFinishedCard: {
+    padding: 18,
+    borderRadius: 18,
+    gap: 8,
+  },
+  neutralFinishedHeader: {
+    alignSelf: 'flex-start',
+  },
+  neutralFinishedTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+  },
+  neutralFinishedSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  statsSection: {
+    gap: 12,
   },
   sectionTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.sm,
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
   },
-  metricsGrid: {
+  statsGrid2x2: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: theme.spacing.sm,
-    marginTop: theme.spacing.xs,
+    gap: 12,
   },
-  metricBox: {
+  statCell: {
     width: '48%',
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
+    borderRadius: 16,
     borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
+    padding: 14,
+    gap: 4,
   },
-  metricLabel: {
+  statCellLabel: {
     fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textMuted,
     letterSpacing: 0.6,
-    marginBottom: 4,
   },
-  metricValue: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.extraBold,
-    color: theme.colors.text,
+  statCellValue: {
+    fontSize: 22,
+    lineHeight: 28,
   },
-  metricSub: {
+  statCellSub: {
     fontSize: 11,
-    color: theme.colors.textSecondary,
-    marginTop: 2,
+    lineHeight: 15,
+  },
+  milestonesCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    gap: 6,
+  },
+  milestonesHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  milestonesSub: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  achievementsSection: {
+    gap: 12,
   },
   achievementsHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: theme.spacing.xs,
-  },
-  achievementsScore: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
   },
   achievementsList: {
-    gap: theme.spacing.sm,
-    marginTop: theme.spacing.xs,
+    gap: 10,
   },
   achievementItem: {
     flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
+    alignItems: 'flex-start',
     borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    gap: theme.spacing.md,
-    opacity: 0.6,
+    borderRadius: 16,
+    padding: 14,
+    gap: 12,
   },
-  achievementItemEarned: {
-    backgroundColor: '#fffdf5',
-    borderColor: '#fef08a',
-    opacity: 1,
-  },
-  achievementEmojiBox: {
+  achievementIconBox: {
     width: 40,
     height: 40,
-    borderRadius: theme.borderRadius.full,
-    backgroundColor: '#ffffff',
-    justifyContent: 'center',
+    borderRadius: 12,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-  },
-  achievementEmoji: {
-    fontSize: 20,
+    justifyContent: 'center',
+    marginTop: 2,
   },
   achievementTextWrap: {
     flex: 1,
+    gap: 3,
   },
   achievementTitleRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 2,
+    justifyContent: 'space-between',
+    gap: 8,
   },
   achievementTitle: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  achievementTitleLocked: {
-    color: theme.colors.textSecondary,
-  },
-  earnedBadge: {
-    backgroundColor: theme.colors.successBg,
-    borderColor: theme.colors.successBorder,
-    borderWidth: 1,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 1,
-    borderRadius: theme.borderRadius.sm,
-  },
-  earnedBadgeText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.successText,
-  },
-  lockedBadge: {
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 1,
-    borderRadius: theme.borderRadius.sm,
-  },
-  lockedBadgeText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.medium,
-    color: theme.colors.textMuted,
-  },
-  achievementDesc: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 16,
-  },
-  achievementDate: {
-    fontSize: 10,
-    color: theme.colors.textMuted,
-    marginTop: 2,
+    fontSize: 14,
+    lineHeight: 19,
+    flex: 1,
   },
   badgeTagsGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    flexWrap: 'wrap',
   },
-  thisProjectBadge: {
-    backgroundColor: theme.colors.primarySubtle,
-    borderColor: theme.colors.primaryLight,
-    borderWidth: 1,
-    paddingHorizontal: theme.spacing.xs + 2,
-    paddingVertical: 1,
-    borderRadius: theme.borderRadius.sm,
+  achievementDesc: {
+    fontSize: 12,
+    lineHeight: 17,
   },
-  thisProjectBadgeText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.primary,
-  },
-  neutralFinishedCard: {
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.lg,
-  },
-  neutralFinishedHeader: {
-    marginBottom: theme.spacing.xs,
-  },
-  neutralFinishedPill: {
-    alignSelf: 'flex-start',
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-  },
-  neutralFinishedPillText: {
-    fontSize: 10,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textMuted,
-    letterSpacing: 0.8,
-  },
-  neutralFinishedTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.xs + 2,
-    marginBottom: theme.spacing.xs,
-  },
-  neutralFinishedEmoji: {
-    fontSize: 24,
-  },
-  neutralFinishedTitle: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  neutralFinishedSubtitle: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    lineHeight: 20,
+  achievementDate: {
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 2,
   },
   actionsContainer: {
-    gap: theme.spacing.sm,
-    marginTop: theme.spacing.sm,
+    gap: 12,
+    marginTop: 8,
   },
-  actionBtn: {
-    width: '100%',
+  replayPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  replayPillText: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });

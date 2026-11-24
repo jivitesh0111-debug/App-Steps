@@ -112,8 +112,9 @@ export default function StrideAiScreen() {
                 fontFamily: typography.fontFamilies.semiBold,
               },
             ]}
+            numberOfLines={1}
           >
-            Coming soon
+            Coming soon · Sample data
           </Text>
         </View>
       </View>

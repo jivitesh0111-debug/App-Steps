@@ -41,7 +41,7 @@ import {
   getEligibleProjectsForGroup,
   parseGroupError,
 } from '../../src/services/groups.service';
-import { AppButton, AppInput, AppCard } from '../../src/components/ui';
+import { AppButton, AppInput, AppCard, SegmentedPillControl } from '../../src/components/ui';
 import { DatePickerField } from '../../src/components';
 import { useTheme } from '../../src/context/ThemeContext';
 import { Project, ProjectCategory } from '../../src/types';
@@ -638,69 +638,16 @@ export default function CreateChallengeGroupScreen() {
               Every group member links an individual project whose start date and duration match the group window exactly. Daily logs from your project feed your group leaderboard score.
             </Text>
 
-            {/* Project Mode Toggle */}
-            <View
-              style={[
-                styles.projectModeTabs,
-                { backgroundColor: colors.surfaceTint, borderColor: colors.border },
+            {/* Project Mode Draggable Animated Pill Toggle */}
+            <SegmentedPillControl
+              options={[
+                { value: 'create', label: 'New Project' },
+                { value: 'select', label: `Existing (${eligibleProjects.length})` },
               ]}
-            >
-              <TouchableOpacity
-                style={[
-                  styles.projectModeTab,
-                  projectMode === 'create' && [
-                    styles.projectModeTabActive,
-                    { backgroundColor: colors.surface },
-                  ],
-                ]}
-                onPress={() => setProjectMode('create')}
-                accessibilityRole="button"
-                accessibilityLabel="New Project"
-                activeOpacity={0.8}
-              >
-                <Text
-                  style={[
-                    styles.projectModeTabText,
-                    {
-                      color: projectMode === 'create' ? colors.textPrimary : colors.textSecondary,
-                      fontFamily: projectMode === 'create' ? typography.fontFamilies.bold : typography.fontFamilies.medium,
-                    },
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                >
-                  New Project
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.projectModeTab,
-                  projectMode === 'select' && [
-                    styles.projectModeTabActive,
-                    { backgroundColor: colors.surface },
-                  ],
-                ]}
-                onPress={() => setProjectMode('select')}
-                accessibilityRole="button"
-                accessibilityLabel={`Existing (${eligibleProjects.length})`}
-                activeOpacity={0.8}
-              >
-                <Text
-                  style={[
-                    styles.projectModeTabText,
-                    {
-                      color: projectMode === 'select' ? colors.textPrimary : colors.textSecondary,
-                      fontFamily: projectMode === 'select' ? typography.fontFamilies.bold : typography.fontFamilies.medium,
-                    },
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                >
-                  Existing ({eligibleProjects.length})
-                </Text>
-              </TouchableOpacity>
-            </View>
+              value={projectMode}
+              onChange={setProjectMode}
+              accessibilityLabel="Select project linking mode"
+            />
 
             {projectMode === 'create' ? (
               <View style={styles.inlineProjectForm}>

@@ -214,7 +214,7 @@ export default function ProjectDetailScreen() {
     } else {
       setCompleteLoading(false);
       setIsFinishModalVisible(false);
-      router.push(`/projects/${project.id}/summary`);
+      router.push({ pathname: '/projects/[id]/summary', params: { id: project.id, celebrate: '1' } });
     }
   };
 
@@ -605,6 +605,19 @@ export default function ProjectDetailScreen() {
                 variant="secondary"
                 leftIcon={<Feather name="check" size={16} color={colors.textPrimary} style={{ marginRight: 6 }} />}
                 onPress={() => router.push(`/projects/${project.id}/log`)}
+                style={styles.actionBtn}
+              />
+            </View>
+          ) : project.status === 'abandoned' ? (
+            <View style={styles.unloggedBox}>
+              <Text style={[styles.noticeText, { color: colors.textSecondary }]}>
+                This project was permanently archived and is preserved in read-only mode.
+              </Text>
+              <AppButton
+                title="View Archived Summary"
+                variant="secondary"
+                leftIcon={<Feather name="archive" size={16} color={colors.textPrimary} style={{ marginRight: 6 }} />}
+                onPress={() => router.push(`/projects/${project.id}/abandoned`)}
                 style={styles.actionBtn}
               />
             </View>

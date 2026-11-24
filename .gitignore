@@ -45,3 +45,4 @@ yarn-error.*
 # supabase CLI temporary artifacts
 supabase/.temp/
 docs/*.pdf
+docs/*.pdf

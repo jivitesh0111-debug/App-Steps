@@ -10,3 +10,5 @@ export * from './OtpInput';
 export * from './ThemedRefreshControl';
 export * from './ConfirmModal';
 export * from './PillSwitch';
+export * from './SegmentedPillControl';
+export * from './ConfettiCelebration';

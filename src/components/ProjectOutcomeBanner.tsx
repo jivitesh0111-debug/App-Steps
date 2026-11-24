@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import {
   StyleSheet,
   Text,
   View,
-  Animated,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import Svg, { Path, Circle } from 'react-native-svg';
@@ -78,94 +77,7 @@ const EMPATHETIC_QUOTES: Record<ProjectCategory, string> = {
     'Showing up and building discipline is a victory in itself. Every attempt strengthens your consistency muscle.',
 };
 
-interface ParticleConfig {
-  id: number;
-  x: number;
-  color: string;
-  size: number;
-  delay: number;
-  duration: number;
-  distance: number;
-}
 
-const STATIC_PARTICLES: ParticleConfig[] = [
-  { id: 0, x: 10, color: '#C6F36B', size: 6, delay: 0, duration: 1800, distance: -65 },
-  { id: 1, x: 22, color: '#82B8FF', size: 8, delay: 100, duration: 2000, distance: -75 },
-  { id: 2, x: 35, color: '#C5A5FF', size: 5, delay: 200, duration: 1700, distance: -60 },
-  { id: 3, x: 48, color: '#FF805D', size: 7, delay: 80, duration: 2200, distance: -80 },
-  { id: 4, x: 60, color: '#C6F36B', size: 6, delay: 150, duration: 1900, distance: -70 },
-  { id: 5, x: 72, color: '#82B8FF', size: 7, delay: 250, duration: 1800, distance: -65 },
-  { id: 6, x: 85, color: '#C5A5FF', size: 8, delay: 120, duration: 2100, distance: -75 },
-  { id: 7, x: 16, color: '#C6F36B', size: 5, delay: 300, duration: 1900, distance: -70 },
-  { id: 8, x: 28, color: '#FF805D', size: 7, delay: 180, duration: 1750, distance: -60 },
-  { id: 9, x: 42, color: '#82B8FF', size: 6, delay: 220, duration: 2050, distance: -75 },
-  { id: 10, x: 55, color: '#C5A5FF', size: 5, delay: 70, duration: 1850, distance: -65 },
-  { id: 11, x: 67, color: '#C6F36B', size: 7, delay: 270, duration: 2150, distance: -80 },
-  { id: 12, x: 80, color: '#FF805D', size: 6, delay: 140, duration: 1800, distance: -65 },
-  { id: 13, x: 92, color: '#82B8FF', size: 5, delay: 320, duration: 1950, distance: -70 },
-];
-
-function FloatingParticle({
-  config,
-  active,
-}: {
-  config: ParticleConfig;
-  active: boolean;
-}) {
-  const [yAnim] = useState(() => new Animated.Value(0));
-  const [opacityAnim] = useState(() => new Animated.Value(1));
-
-  useEffect(() => {
-    if (!active) return;
-
-    yAnim.setValue(0);
-    opacityAnim.setValue(1);
-
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.delay(config.delay),
-        Animated.parallel([
-          Animated.timing(yAnim, {
-            toValue: config.distance,
-            duration: config.duration,
-            useNativeDriver: true,
-          }),
-          Animated.sequence([
-            Animated.delay(config.duration * 0.4),
-            Animated.timing(opacityAnim, {
-              toValue: 0,
-              duration: config.duration * 0.6,
-              useNativeDriver: true,
-            }),
-          ]),
-        ]),
-      ])
-    );
-
-    loop.start();
-
-    return () => {
-      loop.stop();
-    };
-  }, [active, config, opacityAnim, yAnim]);
-
-  return (
-    <Animated.View
-      style={[
-        styles.particle,
-        {
-          left: `${config.x}%`,
-          width: config.size,
-          height: config.size,
-          borderRadius: config.size / 2,
-          backgroundColor: config.color,
-          transform: [{ translateY: yAnim }],
-          opacity: opacityAnim,
-        },
-      ]}
-    />
-  );
-}
 
 function HourglassArcIllustration({ color = '#FF805D' }: { color?: string }) {
   return (
@@ -231,7 +143,8 @@ export function ProjectOutcomeBanner({
   const { colors, typography } = useTheme();
 
   const isCompleted = status === 'completed';
-  const isFailedOrExpired = status === 'abandoned' || isExpired;
+  const isAbandoned = status === 'abandoned';
+  const isExpiredWindow = isExpired && !isCompleted && !isAbandoned;
 
   if (isCompleted) {
     const config = CELEBRATION_CONFIGS[category] || CELEBRATION_CONFIGS.other;
@@ -247,13 +160,6 @@ export function ProjectOutcomeBanner({
           },
         ]}
       >
-        {/* Subtle decorative particles layer */}
-        <View style={styles.particlesContainer} pointerEvents="none">
-          {STATIC_PARTICLES.map((p) => (
-            <FloatingParticle key={p.id} config={p} active={isCompleted} />
-          ))}
-        </View>
-
         <View style={styles.cardContent}>
           {/* Header Row */}
           <View style={styles.completedHeaderRow}>
@@ -395,7 +301,83 @@ export function ProjectOutcomeBanner({
     );
   }
 
-  if (isFailedOrExpired) {
+  if (isAbandoned) {
+    return (
+      <View
+        style={[
+          styles.cardContainer,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        <View style={styles.cardContent}>
+          {/* Header Row: 52x52dp soft Coral squircle + Feather archive */}
+          <View style={styles.expiredHeaderRow}>
+            <View style={[styles.expiredIconSquircle, { backgroundColor: colors.coralSoft }]}>
+              <Feather name="archive" size={24} color={colors.coral} />
+            </View>
+
+            <View style={styles.expiredHeaderTextWrap}>
+              <Text
+                style={[
+                  styles.expiredTitle,
+                  {
+                    color: colors.textPrimary,
+                    fontFamily: typography.fontFamilies.bold,
+                  },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                Project Abandoned
+              </Text>
+              <Text
+                style={[
+                  styles.expiredSub,
+                  {
+                    color: colors.textSecondary,
+                    fontFamily: typography.fontFamilies.regular,
+                  },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                This challenge was permanently closed and is preserved in read-only mode.
+              </Text>
+            </View>
+          </View>
+
+          {/* Understated reflection text directly inside the outer card */}
+          <Text
+            style={[
+              styles.reflectionText,
+              {
+                color: colors.textSecondary,
+                fontFamily: typography.fontFamilies.regular,
+              },
+            ]}
+            maxFontSizeMultiplier={1.3}
+          >
+            &ldquo;Every attempt clarifies what works. Your logged progress remains preserved in read-only history.&rdquo;
+          </Text>
+
+          {/* Primary Acid Lime CTA Button */}
+          {onNewChallengePress ? (
+            <AppButton
+              title="Start Your Next Challenge"
+              variant="primary"
+              size="md"
+              onPress={onNewChallengePress}
+              leftIcon={<Feather name="plus-circle" size={16} color="#242424" />}
+              style={styles.ctaButton}
+            />
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
+  if (isExpiredWindow) {
     const quote = EMPATHETIC_QUOTES[category] || EMPATHETIC_QUOTES.other;
 
     return (
@@ -489,18 +471,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 6,
     elevation: 3,
-  },
-  particlesContainer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    overflow: 'hidden',
-  },
-  particle: {
-    position: 'absolute',
-    bottom: 10,
   },
   cardContent: {
     zIndex: 1,

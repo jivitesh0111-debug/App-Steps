@@ -1,3 +1,20 @@
+/**
+ * app/projects/[id]/edit.tsx
+ * Edit Project Screen for App Steps:
+ * - Adheres strictly to App Steps Design Rules:
+ *   - Themed canvas: colors.bg (#000000 Pure-Black Dark / #F5F5F0 Light).
+ *   - 24dp horizontal padding, clean open section hierarchy.
+ *   - Top header with >= 48x48dp back button (Feather arrow-left).
+ *   - Read-only challenge window card (duration, dates, timezone locked).
+ *   - AppInput fields with Code Blue focus border.
+ *   - Selectable category pills in Lilac (#C5A5FF) when active.
+ *   - Project status radio cards with Acid Lime (#C6F36B) active state.
+ *   - Coral alert banner for permanent abandonment warning.
+ *   - Primary CTA in Acid Lime ("Save Changes").
+ *   - Themed ConfirmModal for permanent abandonment confirmation.
+ *   - ZERO emojis anywhere.
+ */
+
 import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
@@ -8,9 +25,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
 import {
   getProjectById,
   updateProject,
@@ -23,9 +43,8 @@ import {
   isOfflineOrNetworkError,
   OFFLINE_ERROR_MESSAGE,
 } from '../../../src/lib/rpc-errors';
-import { Button, Input, ConfirmModal } from '../../../src/components/ui';
-import { Feather } from '@expo/vector-icons';
-import { theme } from '../../../src/theme';
+import { AppButton, AppInput, AppCard, ConfirmModal } from '../../../src/components/ui';
+import { useTheme } from '../../../src/context/ThemeContext';
 import { Project, ProjectCategory, ProjectStatus } from '../../../src/types';
 
 const CATEGORIES: { label: string; value: ProjectCategory }[] = [
@@ -46,6 +65,8 @@ const STATUSES: { label: string; value: ProjectStatus; description: string }[] =
 export default function EditProjectScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { colors, typography, isDark } = useTheme();
+
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const fieldPositions = useRef<Record<string, number>>({});
 
@@ -217,7 +238,13 @@ export default function EditProjectScreen() {
         return;
       }
 
-      router.replace(`/projects/${project.id}`);
+      if (status === 'abandoned') {
+        router.replace(`/projects/${project.id}/abandoned`);
+      } else if (status === 'completed') {
+        router.replace({ pathname: '/projects/[id]/summary', params: { id: project.id, celebrate: '1' } });
+      } else {
+        router.replace(`/projects/${project.id}`);
+      }
     } catch (err: unknown) {
       setErrorMessage(getFriendlyErrorMessage(err));
       setIsSaving(false);
@@ -226,9 +253,10 @@ export default function EditProjectScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
+          <ActivityIndicator size="large" color={colors.textPrimary} />
         </View>
       </SafeAreaView>
     );
@@ -237,22 +265,31 @@ export default function EditProjectScreen() {
   if (!project) {
     const isOffline = isOfflineOrNetworkError(errorMessage);
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>
+          <Text
+            style={[styles.errorScreenText, { color: colors.coral, fontFamily: typography.fontFamilies.medium }]}
+            maxFontSizeMultiplier={1.3}
+          >
             {isOffline ? OFFLINE_ERROR_MESSAGE : errorMessage || 'Project could not be found.'}
           </Text>
-          <Button
-            title="Retry"
-            onPress={fetchProject}
-            style={styles.retryBtn}
-          />
-          <TouchableOpacity
+          <View style={styles.retryWrap}>
+            <AppButton
+              title="Retry"
+              variant="secondary"
+              onPress={fetchProject}
+            />
+          </View>
+          <Pressable
             style={styles.backLink}
             onPress={() => router.replace('/')}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={styles.backLinkText} maxFontSizeMultiplier={1.3}>← Back to Dashboard</Text>
-          </TouchableOpacity>
+            <Text style={[styles.backLinkText, { color: colors.blue, fontFamily: typography.fontFamilies.semiBold }]} maxFontSizeMultiplier={1.3}>
+              Back to Dashboard
+            </Text>
+          </Pressable>
         </View>
       </SafeAreaView>
     );
@@ -260,25 +297,35 @@ export default function EditProjectScreen() {
 
   if (project.status === 'completed') {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Feather name="award" size={40} color={theme.colors.primary} style={{ marginBottom: 12 }} />
-          <Text style={styles.statusScreenTitle} maxFontSizeMultiplier={1.3}>Challenge Completed</Text>
-          <Text style={styles.statusScreenDesc} maxFontSizeMultiplier={1.3}>
+          <View style={[styles.statusIconWrap, { backgroundColor: colors.limeSoft }]}>
+            <Feather name="award" size={32} color={colors.lime} />
+          </View>
+          <Text style={[styles.statusScreenTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]} maxFontSizeMultiplier={1.3}>
+            Challenge Completed
+          </Text>
+          <Text style={[styles.statusScreenDesc, { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular }]} maxFontSizeMultiplier={1.3}>
             This project has been completed and locked. Completed challenges cannot be edited.
           </Text>
-          <Button
-            title="View Summary"
-            variant="primary"
-            onPress={() => router.replace(`/projects/${project.id}/summary`)}
-            style={styles.statusActionBtn}
-          />
-          <TouchableOpacity
+          <View style={styles.statusActionWrap}>
+            <AppButton
+              title="View Summary"
+              variant="primary"
+              size="lg"
+              onPress={() => router.replace(`/projects/${project.id}/summary`)}
+            />
+          </View>
+          <Pressable
             style={styles.backLink}
             onPress={() => router.replace(`/projects/${project.id}`)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={styles.backLinkText} maxFontSizeMultiplier={1.3}>Back to Project Details</Text>
-          </TouchableOpacity>
+            <Text style={[styles.backLinkText, { color: colors.blue, fontFamily: typography.fontFamilies.semiBold }]} maxFontSizeMultiplier={1.3}>
+              Back to Project Details
+            </Text>
+          </Pressable>
         </View>
       </SafeAreaView>
     );
@@ -286,18 +333,26 @@ export default function EditProjectScreen() {
 
   if (project.status === 'abandoned') {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.centerContainer}>
-          <Feather name="x-circle" size={40} color={theme.colors.error} style={{ marginBottom: 12 }} />
-          <Text style={styles.statusScreenTitle} maxFontSizeMultiplier={1.3}>Challenge Abandoned</Text>
-          <Text style={styles.statusScreenDesc} maxFontSizeMultiplier={1.3}>
+          <View style={[styles.statusIconWrap, { backgroundColor: colors.coralSoft }]}>
+            <Feather name="x-circle" size={32} color={colors.coral} />
+          </View>
+          <Text style={[styles.statusScreenTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]} maxFontSizeMultiplier={1.3}>
+            Challenge Abandoned
+          </Text>
+          <Text style={[styles.statusScreenDesc, { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular }]} maxFontSizeMultiplier={1.3}>
             This project was abandoned and is permanently locked. It cannot be edited.
           </Text>
-          <Button
-            title="Back to Dashboard"
-            onPress={() => router.replace('/')}
-            style={styles.statusActionBtn}
-          />
+          <View style={styles.statusActionWrap}>
+            <AppButton
+              title="Back to Dashboard"
+              variant="secondary"
+              size="lg"
+              onPress={() => router.replace('/')}
+            />
+          </View>
         </View>
       </SafeAreaView>
     );
@@ -306,85 +361,141 @@ export default function EditProjectScreen() {
   const endDate = calculateProjectEndDate(project.start_date, project.duration_days);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <KeyboardAvoidingView
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        {/* Header Bar */}
+        <View style={[styles.headerBar, { borderBottomColor: colors.border }]}>
+          <Pressable
+            onPress={() => router.back()}
+            style={styles.headerBackBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel editing"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Feather name="arrow-left" size={24} color={colors.textPrimary} />
+          </Pressable>
+          <Text
+            style={[styles.headerTitle, { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+          >
+            Edit Project
+          </Text>
+          <View style={styles.headerSpacer} />
+        </View>
+
         <ScrollView
           ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Header */}
-          <View style={styles.headerRow}>
-            <TouchableOpacity
-              onPress={() => router.back()}
-              style={styles.backButton}
-              accessibilityRole="button"
-              accessibilityLabel="Cancel editing"
-            >
-              <Text style={styles.backButtonText} maxFontSizeMultiplier={1.3}>← Cancel</Text>
-            </TouchableOpacity>
-            <Text style={styles.screenTitle} maxFontSizeMultiplier={1.3}>Edit Project</Text>
-            <View style={styles.headerSpacer} />
-          </View>
-
           {/* Immutable attributes context */}
-          <View style={styles.readOnlyCard}>
-            <Text style={styles.readOnlyTitle} maxFontSizeMultiplier={1.3}>Challenge Window (Locked)</Text>
-            <Text style={styles.readOnlyText} maxFontSizeMultiplier={1.3}>
-              Duration: <Text style={styles.boldText}>{project.duration_days} Days</Text> •{' '}
+          <AppCard variant="tinted" style={styles.readOnlyCard}>
+            <Text
+              style={[
+                styles.readOnlyTitle,
+                { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
+              CHALLENGE WINDOW (LOCKED)
+            </Text>
+            <Text
+              style={[
+                styles.readOnlyText,
+                { color: colors.textPrimary, fontFamily: typography.fontFamilies.regular },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
+              Duration: <Text style={{ fontFamily: typography.fontFamilies.bold }}>{project.duration_days} Days</Text> •{' '}
               {formatDisplayDate(project.start_date)} to {formatDisplayDate(endDate)} ({project.timezone_name})
             </Text>
-            <Text style={styles.readOnlySubtext} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[
+                styles.readOnlySubtext,
+                { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
               Start date, duration, and timezone cannot be changed after project creation.
             </Text>
-          </View>
+          </AppCard>
 
           {/* Error Banner */}
           {errorMessage ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText} maxFontSizeMultiplier={1.3}>{errorMessage}</Text>
+            <View
+              style={[
+                styles.errorBanner,
+                { backgroundColor: colors.coralSoft, borderColor: colors.coral },
+              ]}
+            >
+              <Feather name="alert-circle" size={16} color={colors.coral} style={{ marginRight: 8 }} />
+              <Text
+                style={[
+                  styles.errorBannerText,
+                  { color: colors.coral, fontFamily: typography.fontFamilies.medium },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
+                {errorMessage}
+              </Text>
             </View>
           ) : null}
 
           {/* Project Name */}
           <View
+            style={styles.fieldSection}
             onLayout={(e) => {
               fieldPositions.current['name'] = e.nativeEvent.layout.y;
             }}
           >
-            <Input
+            <AppInput
               label="Project Name *"
               value={name}
               onChangeText={handleNameChange}
               maxLength={80}
               placeholder="Project Name"
               error={nameError}
+              focusAccent="blue"
             />
           </View>
 
           {/* Description */}
           <View
+            style={styles.fieldSection}
             onLayout={(e) => {
               fieldPositions.current['description'] = e.nativeEvent.layout.y;
             }}
           >
-            <Input
+            <AppInput
               label="Description (optional)"
               value={description}
               onChangeText={handleDescriptionChange}
               maxLength={500}
               multiline
               numberOfLines={3}
-              style={styles.textArea}
-              placeholder="Description"
+              placeholder="What are you building or committing to?"
               error={descriptionError}
+              focusAccent="blue"
             />
-            <View style={styles.specificityTipBox}>
-              <Feather name="info" size={14} color={theme.colors.textSecondary} style={{ marginRight: 6, marginTop: 2 }} />
-              <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
+            <View
+              style={[
+                styles.specificityTipBox,
+                { backgroundColor: colors.surfaceTint, borderColor: colors.border },
+              ]}
+            >
+              <Feather name="info" size={14} color={colors.blue} style={{ marginRight: 6, marginTop: 2 }} />
+              <Text
+                style={[
+                  styles.specificityTipText,
+                  { color: colors.textSecondary, fontFamily: typography.fontFamilies.regular },
+                ]}
+                maxFontSizeMultiplier={1.3}
+              >
                 Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
               </Text>
             </View>
@@ -397,24 +508,51 @@ export default function EditProjectScreen() {
               fieldPositions.current['category'] = e.nativeEvent.layout.y;
             }}
           >
-            <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>Category</Text>
+            <Text
+              style={[
+                styles.fieldLabel,
+                { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
+              Category
+            </Text>
+
             <View style={styles.pillContainer}>
               {CATEGORIES.map((cat) => {
                 const isSelected = category === cat.value;
                 return (
                   <TouchableOpacity
                     key={cat.value}
-                    style={[styles.pill, isSelected && styles.pillSelected]}
+                    style={[
+                      styles.pill,
+                      {
+                        backgroundColor: isSelected ? colors.lilacSoft : colors.surfaceTint,
+                        borderColor: isSelected ? colors.lilac : colors.border,
+                      },
+                    ]}
                     onPress={() => {
                       setCategory(cat.value);
                       if (cat.value !== 'other') {
                         setCustomCategoryError(null);
                       }
                     }}
-                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={cat.label}
+                    activeOpacity={0.8}
                   >
                     <Text
-                      style={[styles.pillText, isSelected && styles.pillTextSelected]}
+                      style={[
+                        styles.pillText,
+                        {
+                          color: isSelected
+                            ? (isDark ? colors.lilac : '#6D28D9')
+                            : colors.textSecondary,
+                          fontFamily: isSelected
+                            ? typography.fontFamilies.bold
+                            : typography.fontFamilies.medium,
+                        },
+                      ]}
                       maxFontSizeMultiplier={1.3}
                     >
                       {cat.label}
@@ -432,7 +570,7 @@ export default function EditProjectScreen() {
                     (fieldPositions.current['category'] || 0) + e.nativeEvent.layout.y;
                 }}
               >
-                <Input
+                <AppInput
                   label="Specify your category *"
                   placeholder="e.g. Marathon Training"
                   value={customCategory}
@@ -440,21 +578,24 @@ export default function EditProjectScreen() {
                   maxLength={40}
                   helperText={customCategoryError ? undefined : '2 to 40 characters'}
                   error={customCategoryError}
+                  focusAccent="blue"
                   autoFocus
                 />
-                <View style={styles.specificityTipBox}>
-                  <Feather name="info" size={14} color={theme.colors.textSecondary} style={{ marginRight: 6, marginTop: 2 }} />
-                  <Text style={styles.specificityTipText} maxFontSizeMultiplier={1.3}>
-                    Tip: Be specific about your stack, goal, and workflow so your roadblock solutions and daily guidance are narrowly tailored instead of generic.
-                  </Text>
-                </View>
               </View>
             ) : null}
           </View>
 
           {/* Status */}
           <View style={styles.fieldSection}>
-            <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.3}>Project Status</Text>
+            <Text
+              style={[
+                styles.fieldLabel,
+                { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
+              Project Status
+            </Text>
             <View style={styles.statusList}>
               {STATUSES.map((st) => {
                 const isSelected = status === st.value;
@@ -463,26 +604,59 @@ export default function EditProjectScreen() {
                     key={st.value}
                     style={[
                       styles.statusOption,
-                      isSelected && styles.statusOptionSelected,
+                      {
+                        backgroundColor: isSelected
+                          ? (isDark ? '#1F2913' : '#F4FCE8')
+                          : colors.surface,
+                        borderColor: isSelected ? colors.lime : colors.border,
+                      },
                     ]}
                     onPress={() => setStatus(st.value)}
-                    activeOpacity={0.7}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
+                    activeOpacity={0.8}
                   >
                     <View style={styles.statusOptionHeader}>
-                      <View style={[styles.radioCircle, isSelected && styles.radioCircleSelected]}>
-                        {isSelected ? <View style={styles.radioInner} /> : null}
+                      <View
+                        style={[
+                          styles.radioCircle,
+                          { borderColor: isSelected ? colors.lime : colors.border },
+                        ]}
+                      >
+                        {isSelected ? (
+                          <View
+                            style={[
+                              styles.radioInner,
+                              { backgroundColor: colors.lime },
+                            ]}
+                          />
+                        ) : null}
                       </View>
                       <Text
                         style={[
                           styles.statusOptionLabel,
-                          isSelected && styles.statusOptionLabelSelected,
+                          {
+                            color: colors.textPrimary,
+                            fontFamily: typography.fontFamilies.bold,
+                          },
                         ]}
                         maxFontSizeMultiplier={1.3}
                       >
                         {st.label}
                       </Text>
                     </View>
-                    <Text style={styles.statusOptionDesc} maxFontSizeMultiplier={1.3}>{st.description}</Text>
+                    <Text
+                      style={[
+                        styles.statusOptionDesc,
+                        {
+                          color: colors.textSecondary,
+                          fontFamily: typography.fontFamilies.regular,
+                        },
+                      ]}
+                      maxFontSizeMultiplier={1.3}
+                    >
+                      {st.description}
+                    </Text>
                   </TouchableOpacity>
                 );
               })}
@@ -490,9 +664,20 @@ export default function EditProjectScreen() {
 
             {/* Permanent Abandonment Warning Note when abandoned is selected */}
             {status === 'abandoned' ? (
-              <View style={styles.abandonWarningBox}>
-                <Feather name="alert-triangle" size={16} color={theme.colors.error} style={{ marginTop: 2 }} />
-                <Text style={styles.abandonWarningText} maxFontSizeMultiplier={1.3}>
+              <View
+                style={[
+                  styles.abandonWarningBox,
+                  { backgroundColor: colors.coralSoft, borderColor: colors.coral },
+                ]}
+              >
+                <Feather name="alert-triangle" size={16} color={colors.coral} style={{ marginTop: 2, marginRight: 8 }} />
+                <Text
+                  style={[
+                    styles.abandonWarningText,
+                    { color: colors.coral, fontFamily: typography.fontFamilies.semiBold },
+                  ]}
+                  maxFontSizeMultiplier={1.3}
+                >
                   Warning: Abandoning a project is permanent. Once abandoned, this challenge is locked and cannot be reopened, resumed, or reused.
                 </Text>
               </View>
@@ -501,11 +686,12 @@ export default function EditProjectScreen() {
 
           {/* Save Button */}
           <View style={styles.actionContainer}>
-            <Button
+            <AppButton
               title="Save Changes"
               onPress={() => handleSave(false)}
               isLoading={isSaving}
               variant="primary"
+              size="lg"
             />
           </View>
         </ScrollView>
@@ -532,142 +718,128 @@ export default function EditProjectScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: theme.colors.background,
+  },
+  keyboardView: {
+    flex: 1,
+  },
+  headerBar: {
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+  },
+  headerBackBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  headerSpacer: {
+    width: 48,
+  },
+  scrollContent: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 48,
+    gap: 16,
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: theme.spacing.xl,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: theme.spacing.xl,
-    paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.xxxl + 20,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: theme.spacing.lg,
-  },
-  backButton: {
-    paddingVertical: theme.spacing.xs,
-    paddingRight: theme.spacing.sm,
-  },
-  backButtonText: {
-    fontSize: theme.fontSize.base,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.semiBold,
-  },
-  screenTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  headerSpacer: {
-    width: 60,
+    padding: 24,
   },
   readOnlyCard: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
+    padding: 16,
+    borderRadius: 16,
+    gap: 6,
   },
   readOnlyTitle: {
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textMuted,
-    textTransform: 'uppercase',
-    marginBottom: 4,
+    fontSize: 11,
+    letterSpacing: 0.6,
   },
   readOnlyText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.text,
+    fontSize: 13,
     lineHeight: 18,
   },
   readOnlySubtext: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textMuted,
-    marginTop: 4,
-  },
-  boldText: {
-    fontWeight: theme.fontWeight.bold,
+    fontSize: 12,
+    lineHeight: 16,
   },
   errorBanner: {
-    backgroundColor: theme.colors.errorBg,
-    borderColor: theme.colors.errorBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+    borderRadius: 14,
+    padding: 12,
   },
   errorBannerText: {
-    color: theme.colors.errorText,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.medium,
+    fontSize: 13,
+    lineHeight: 18,
+    flex: 1,
   },
-  textArea: {
-    height: 80,
-    textAlignVertical: 'top',
-    paddingTop: theme.spacing.sm,
+  errorScreenText: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  retryWrap: {
+    minWidth: 160,
+    marginTop: 8,
   },
   fieldSection: {
-    marginVertical: theme.spacing.sm,
+    gap: 8,
   },
   fieldLabel: {
-    fontSize: theme.fontSize.md,
-    fontWeight: theme.fontWeight.semiBold,
-    color: theme.colors.infoText,
-    marginBottom: theme.spacing.sm,
+    fontSize: 13,
+    lineHeight: 18,
   },
   pillContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: theme.spacing.xs + 2,
+    gap: 8,
   },
   pill: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.borderRadius.full,
-    paddingVertical: theme.spacing.xs + 2,
-    paddingHorizontal: theme.spacing.md,
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-  },
-  pillSelected: {
-    backgroundColor: theme.colors.primaryLight,
-    borderColor: theme.colors.primary,
   },
   pillText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
-  },
-  pillTextSelected: {
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.bold,
+    fontSize: 13,
+    lineHeight: 18,
   },
   customCategoryWrapper: {
-    marginTop: theme.spacing.sm,
+    marginTop: 4,
+  },
+  specificityTipBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 4,
+  },
+  specificityTipText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
   },
   statusList: {
-    gap: theme.spacing.sm,
+    gap: 10,
   },
   statusOption: {
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    backgroundColor: theme.colors.surface,
-  },
-  statusOptionSelected: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primarySubtle,
+    borderRadius: 16,
+    padding: 14,
   },
   statusOptionHeader: {
     flexDirection: 'row',
@@ -675,129 +847,75 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   radioCircle: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     borderWidth: 2,
-    borderColor: theme.colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: theme.spacing.sm,
-  },
-  radioCircleSelected: {
-    borderColor: theme.colors.primary,
+    marginRight: 10,
   },
   radioInner: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: theme.colors.primary,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   statusOptionLabel: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
-  },
-  statusOptionLabelSelected: {
-    color: theme.colors.primary,
+    fontSize: 14,
+    lineHeight: 18,
   },
   statusOptionDesc: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    marginLeft: 26,
-  },
-  actionContainer: {
-    marginTop: theme.spacing.xl,
-  },
-  backBtn: {
-    minWidth: 160,
-    marginTop: theme.spacing.md,
-  },
-  specificityTipBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: theme.colors.surfaceSecondary,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.sm,
-    marginTop: 2,
-    marginBottom: theme.spacing.sm,
-  },
-  specificityTipText: {
-    flex: 1,
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 17,
+    fontSize: 12,
+    lineHeight: 16,
+    marginLeft: 30,
   },
   abandonWarningBox: {
     flexDirection: 'row',
-    gap: 8,
     alignItems: 'flex-start',
-    backgroundColor: '#FEF2F2',
-    borderColor: '#F87171',
     borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginTop: theme.spacing.sm,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 4,
   },
   abandonWarningText: {
     flex: 1,
-    fontSize: theme.fontSize.xs,
-    fontWeight: theme.fontWeight.semiBold,
-    color: '#991B1B',
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 17,
   },
-  lockedAbandonNotice: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderColor: theme.colors.border,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.sm + 2,
-    marginBottom: theme.spacing.sm,
+  actionContainer: {
+    marginTop: 12,
   },
-  lockedAbandonText: {
-    fontSize: theme.fontSize.xs,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.fontWeight.medium,
-    lineHeight: 18,
-  },
-  statusOptionDisabled: {
-    opacity: 0.4,
-  },
-  statusEmoji: {
-    fontSize: 40,
-    marginBottom: theme.spacing.md,
+  statusIconWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
   },
   statusScreenTitle: {
-    fontSize: theme.fontSize.xl,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.text,
+    fontSize: 22,
+    lineHeight: 28,
     textAlign: 'center',
-    marginBottom: theme.spacing.xs,
+    marginBottom: 8,
   },
   statusScreenDesc: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
     textAlign: 'center',
-    marginBottom: theme.spacing.xl,
-    lineHeight: 20,
-    maxWidth: 320,
+    marginBottom: 24,
+    maxWidth: 300,
   },
-  statusActionBtn: {
+  statusActionWrap: {
     minWidth: 200,
   },
-  retryBtn: {
-    minWidth: 160,
-    marginTop: theme.spacing.md,
-  },
   backLink: {
-    marginTop: theme.spacing.lg,
-    paddingVertical: theme.spacing.xs,
+    marginTop: 16,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
   backLinkText: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semiBold,
+    fontSize: 14,
+    lineHeight: 20,
   },
 });
