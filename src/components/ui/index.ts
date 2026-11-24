@@ -9,3 +9,4 @@ export * from './BrandIcons';
 export * from './OtpInput';
 export * from './ThemedRefreshControl';
 export * from './ConfirmModal';
+export * from './PillSwitch';

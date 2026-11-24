@@ -24,7 +24,6 @@ import {
   ScrollView,
   Platform,
   Share,
-  Switch,
   Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -55,6 +54,7 @@ import {
   AppBadge,
   ThemedRefreshControl,
   ConfirmModal,
+  PillSwitch,
 } from '../../src/components/ui';
 import { OfflineBanner, SkeletonCard } from '../../src/components';
 import { useTheme } from '../../src/context/ThemeContext';
@@ -116,11 +116,14 @@ export default function GroupDetailScreen() {
 
       if (hasNetErr) {
         setIsOffline(true);
-        if (!overview && !ovData) {
-          setErrorMessage(OFFLINE_ERROR_MESSAGE);
-        } else {
-          setErrorMessage(null);
-        }
+        setOverview((curr) => {
+          if (!curr && !ovData) {
+            setErrorMessage(OFFLINE_ERROR_MESSAGE);
+          } else {
+            setErrorMessage(null);
+          }
+          return curr;
+        });
       } else {
         setIsOffline(false);
         if (ovErr) {
@@ -143,11 +146,14 @@ export default function GroupDetailScreen() {
     } catch (err: unknown) {
       if (isNetworkError(err) || isOfflineOrNetworkError(err)) {
         setIsOffline(true);
-        if (!overview) {
-          setErrorMessage(OFFLINE_ERROR_MESSAGE);
-        } else {
-          setErrorMessage(null);
-        }
+        setOverview((curr) => {
+          if (!curr) {
+            setErrorMessage(OFFLINE_ERROR_MESSAGE);
+          } else {
+            setErrorMessage(null);
+          }
+          return curr;
+        });
       } else {
         setErrorMessage(parseGroupError(err));
       }
@@ -155,7 +161,7 @@ export default function GroupDetailScreen() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [groupId, cacheKey, overview]);
+  }, [groupId, cacheKey]);
 
   useEffect(() => {
     let ignore = false;
@@ -217,21 +223,43 @@ export default function GroupDetailScreen() {
   const handleToggleShareMilestones = (newValue: boolean) => {
     guardOfflineWrite(async () => {
       if (!groupId || !user?.id || !overview) return;
+      if (overview.status === 'closed') return;
 
-      setOverview({
+      const previousValue = overview.my_share_milestones;
+      const updatedOverview: GroupOverview = {
         ...overview,
         my_share_milestones: newValue,
+      };
+      setOverview(updatedOverview);
+
+      const updatedLeaderboard = leaderboard.map((entry) =>
+        entry.user_id === user.id ? { ...entry, share_milestones: newValue } : entry
+      );
+      setLeaderboard(updatedLeaderboard);
+
+      await setCachedData(cacheKey, {
+        overview: updatedOverview,
+        leaderboard: updatedLeaderboard,
       });
+      await setCachedData(`group_${groupId}`, updatedOverview);
 
       const { success, error } = await setShareMilestones(groupId, user.id, newValue);
       if (!success || error) {
-        setOverview({
+        const revertedOverview: GroupOverview = {
           ...overview,
-          my_share_milestones: !newValue,
+          my_share_milestones: previousValue,
+        };
+        const revertedLeaderboard = leaderboard.map((entry) =>
+          entry.user_id === user.id ? { ...entry, share_milestones: previousValue } : entry
+        );
+        setOverview(revertedOverview);
+        setLeaderboard(revertedLeaderboard);
+        await setCachedData(cacheKey, {
+          overview: revertedOverview,
+          leaderboard: revertedLeaderboard,
         });
+        await setCachedData(`group_${groupId}`, revertedOverview);
         setErrorMessage(error || 'Failed to update milestone sharing preference.');
-      } else {
-        await loadGroupData();
       }
     }, 'Connect to the internet to update milestone sharing preferences.');
   };
@@ -726,7 +754,7 @@ export default function GroupDetailScreen() {
           </View>
         ) : null}
 
-        {/* Share Milestone Count Row (Standard clean React Native Switch) */}
+        {/* Share Milestone Count Row (Custom Animated Pill Toggle) */}
         <View style={[styles.flatSectionRow, { borderTopColor: colors.border }]}>
           <View style={styles.switchRowContainer}>
             <View style={styles.switchTextCol}>
@@ -738,11 +766,11 @@ export default function GroupDetailScreen() {
               </Text>
             </View>
 
-            <Switch
+            <PillSwitch
               value={overview.my_share_milestones}
               onValueChange={handleToggleShareMilestones}
-              trackColor={{ false: colors.border, true: '#C6F36B' }}
-              thumbColor="#FFFFFF"
+              disabled={isClosed}
+              accessibilityLabel="Share Milestone Count"
             />
           </View>
         </View>

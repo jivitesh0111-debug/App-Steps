@@ -443,29 +443,19 @@ export function ProjectOutcomeBanner({
             </View>
           </View>
 
-          {/* Quote / Reflection Block with 3dp Coral left accent bar */}
-          <View
+          {/* Understated, well-spaced reflection text directly inside the outer card */}
+          <Text
             style={[
-              styles.quoteBox,
+              styles.reflectionText,
               {
-                backgroundColor: colors.surfaceTint,
-                borderLeftColor: colors.coral,
+                color: colors.textSecondary,
+                fontFamily: typography.fontFamilies.regular,
               },
             ]}
+            maxFontSizeMultiplier={1.3}
           >
-            <Text
-              style={[
-                styles.quoteText,
-                {
-                  color: colors.textSecondary,
-                  fontFamily: typography.fontFamilies.regular,
-                },
-              ]}
-              maxFontSizeMultiplier={1.3}
-            >
-              &ldquo;{quote}&rdquo;
-            </Text>
-          </View>
+            &ldquo;{quote}&rdquo;
+          </Text>
 
           {/* Primary Acid Lime CTA Button */}
           {onNewChallengePress ? (
@@ -602,15 +592,10 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 2,
   },
-  quoteBox: {
-    borderLeftWidth: 3,
-    padding: 14,
-    borderRadius: 12,
-  },
-  quoteText: {
-    fontSize: 13,
-    fontStyle: 'italic',
-    lineHeight: 19,
+  reflectionText: {
+    fontSize: 14,
+    lineHeight: 21,
+    marginVertical: 4,
   },
   ctaButton: {
     marginTop: 4,

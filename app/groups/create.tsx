@@ -274,7 +274,7 @@ export default function CreateChallengeGroupScreen() {
     return (
       <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView contentContainerStyle={styles.successScrollContent}>
           <AppCard style={styles.successCard}>
             <View style={[styles.successIconBadge, { backgroundColor: colors.limeSoft }]}>
               <Feather name="check-circle" size={36} color={colors.lime} />
@@ -475,7 +475,7 @@ export default function CreateChallengeGroupScreen() {
           ) : null}
 
           {/* Section: Group Info */}
-          <AppCard style={styles.sectionCard}>
+          <View style={styles.sectionBlock}>
             <Text
               style={[
                 styles.sectionTitle,
@@ -615,10 +615,10 @@ export default function CreateChallengeGroupScreen() {
               error={startDateError}
               helperText={`Challenge starts in timezone ${timezoneName}. Must be tomorrow or later.`}
             />
-          </AppCard>
+          </View>
 
           {/* Section: Linked Project */}
-          <AppCard style={styles.sectionCard}>
+          <View style={[styles.sectionBlock, styles.sectionBlockBordered, { borderTopColor: colors.border }]}>
             <Text
               style={[
                 styles.sectionTitle,
@@ -655,7 +655,7 @@ export default function CreateChallengeGroupScreen() {
                 ]}
                 onPress={() => setProjectMode('create')}
                 accessibilityRole="button"
-                accessibilityLabel="Create matching project"
+                accessibilityLabel="New Project"
                 activeOpacity={0.8}
               >
                 <Text
@@ -666,9 +666,10 @@ export default function CreateChallengeGroupScreen() {
                       fontFamily: projectMode === 'create' ? typography.fontFamilies.bold : typography.fontFamilies.medium,
                     },
                   ]}
-                  maxFontSizeMultiplier={1.3}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
                 >
-                  Create New Matching Project
+                  New Project
                 </Text>
               </TouchableOpacity>
 
@@ -682,7 +683,7 @@ export default function CreateChallengeGroupScreen() {
                 ]}
                 onPress={() => setProjectMode('select')}
                 accessibilityRole="button"
-                accessibilityLabel="Select existing project"
+                accessibilityLabel={`Existing (${eligibleProjects.length})`}
                 activeOpacity={0.8}
               >
                 <Text
@@ -693,9 +694,10 @@ export default function CreateChallengeGroupScreen() {
                       fontFamily: projectMode === 'select' ? typography.fontFamilies.bold : typography.fontFamilies.medium,
                     },
                   ]}
-                  maxFontSizeMultiplier={1.3}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
                 >
-                  Select Existing ({eligibleProjects.length})
+                  Existing ({eligibleProjects.length})
                 </Text>
               </TouchableOpacity>
             </View>
@@ -902,7 +904,7 @@ export default function CreateChallengeGroupScreen() {
                 )}
               </View>
             )}
-          </AppCard>
+          </View>
 
           {/* Submit Button */}
           <View style={styles.submitSection}>
@@ -950,15 +952,20 @@ const styles = StyleSheet.create({
     width: 48,
   },
   scrollContent: {
+    paddingVertical: 12,
+    gap: 0,
+  },
+  successScrollContent: {
     padding: 16,
     paddingBottom: 40,
-    gap: 16,
   },
   heroRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 14,
-    paddingVertical: 6,
+    paddingHorizontal: 24,
+    paddingTop: 8,
+    paddingBottom: 16,
   },
   heroSquircle: {
     width: 48,
@@ -987,6 +994,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 14,
     padding: 12,
+    marginHorizontal: 24,
+    marginBottom: 8,
     gap: 10,
   },
   errorBannerText: {
@@ -994,20 +1003,23 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     flex: 1,
   },
-  sectionCard: {
-    padding: 18,
-    borderRadius: 20,
-    gap: 14,
+  sectionBlock: {
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+    gap: 16,
+  },
+  sectionBlockBordered: {
+    borderTopWidth: 1,
   },
   sectionTitle: {
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 18,
+    lineHeight: 24,
     letterSpacing: -0.3,
   },
   sectionDesc: {
     fontSize: 13,
     lineHeight: 18,
-    marginTop: -6,
+    marginTop: -8,
   },
   fieldGroup: {
     gap: 6,
@@ -1039,15 +1051,17 @@ const styles = StyleSheet.create({
   },
   projectModeTabs: {
     flexDirection: 'row',
-    borderRadius: 12,
+    borderRadius: 999,
     padding: 4,
     borderWidth: 1,
   },
   projectModeTab: {
     flex: 1,
-    paddingVertical: 10,
+    height: 44,
+    borderRadius: 999,
     alignItems: 'center',
-    borderRadius: 8,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
   },
   projectModeTabActive: {
     shadowColor: '#000',
@@ -1057,8 +1071,8 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   projectModeTabText: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
   },
   inlineProjectForm: {
     gap: 12,
@@ -1144,7 +1158,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   submitSection: {
-    marginTop: 4,
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 40,
   },
   // Success View Styles
   successCard: {

@@ -526,6 +526,8 @@ export async function setShareMilestones(
   }
 }
 
+export const updateShareMilestones = setShareMilestones;
+
 // ---------------------------------------------------------------------
 // Auto-Aligned Project Creation & Eligibility Helpers
 // ---------------------------------------------------------------------
