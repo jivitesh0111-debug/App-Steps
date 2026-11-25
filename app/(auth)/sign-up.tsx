@@ -24,10 +24,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import { AppButton, AppInput, AppCheckbox, GoogleIcon, GitHubIcon } from '../../src/components/ui';
+import { AppButton, AppInput, AppCheckbox, GoogleIcon, GitHubIcon, UsernameInput } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { signInWithOAuth } from '../../src/lib/oauth';
 import { setPendingOAuthConsent, clearPendingOAuthConsent } from '../../src/lib/consent-storage';
+import { validateUsername } from '../../src/lib/avatars';
 import { GOOGLE_LOGIN_ENABLED } from '../../src/config';
 import { useTheme } from '../../src/context/ThemeContext';
 
@@ -37,6 +38,8 @@ export default function SignUpScreen() {
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [isUsernameAvailable, setIsUsernameAvailable] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -109,6 +112,17 @@ export default function SignUpScreen() {
       return;
     }
 
+    const usernameValidation = validateUsername(username);
+    if (!usernameValidation.valid) {
+      showError(usernameValidation.error || 'Please enter a valid @username.');
+      return;
+    }
+
+    if (!isUsernameAvailable) {
+      showError('Please choose an available @username.');
+      return;
+    }
+
     if (!trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
       showError('Please enter a valid email address.');
       return;
@@ -146,6 +160,7 @@ export default function SignUpScreen() {
         options: {
           data: {
             display_name: trimmedName,
+            username: usernameValidation.normalized,
             timezone_name: userTimezone,
             consent_confirmed: true,
           },
@@ -294,6 +309,14 @@ export default function SignUpScreen() {
                 autoCapitalize="words"
               />
 
+              <UsernameInput
+                label="Username"
+                placeholder="alex_builds"
+                value={username}
+                onChangeText={setUsername}
+                onAvailabilityChange={setIsUsernameAvailable}
+              />
+
               <AppInput
                 label="Email Address"
                 placeholder="name@example.com"
@@ -399,7 +422,7 @@ export default function SignUpScreen() {
               size="lg"
               onPress={handleSignUp}
               isLoading={isLoading}
-              disabled={!canProceed || isLoading || !!oauthLoadingProvider}
+              disabled={!canProceed || !isUsernameAvailable || isLoading || !!oauthLoadingProvider}
               style={styles.submitBtn}
             />
 

@@ -24,6 +24,9 @@ export interface Database {
         Row: {
           id: string;
           display_name: string;
+          username: string | null;
+          username_changed_at: string | null;
+          avatar_url: string | null;
           timezone_name: string;
           adult_attested_at: string | null;
           accepted_terms_version: string | null;
@@ -36,6 +39,9 @@ export interface Database {
         Insert: {
           id: string;
           display_name: string;
+          username?: string | null;
+          username_changed_at?: string | null;
+          avatar_url?: string | null;
           timezone_name?: string;
           adult_attested_at?: string | null;
           accepted_terms_version?: string | null;
@@ -48,6 +54,9 @@ export interface Database {
         Update: {
           id?: string;
           display_name?: string;
+          username?: string | null;
+          username_changed_at?: string | null;
+          avatar_url?: string | null;
           timezone_name?: string;
           adult_attested_at?: string | null;
           accepted_terms_version?: string | null;
@@ -504,6 +513,18 @@ export interface Database {
       update_display_name: {
         Args: { p_display_name: string };
         Returns: string;
+      };
+      update_user_profile_identity: {
+        Args: {
+          p_display_name: string;
+          p_username: string | null;
+          p_avatar_url?: string | null;
+        };
+        Returns: Database['public']['Tables']['profiles']['Row'];
+      };
+      check_username_available: {
+        Args: { p_username: string };
+        Returns: boolean;
       };
     };
     Enums: {

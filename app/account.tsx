@@ -1,16 +1,19 @@
 /**
  * app/account.tsx
- * Profile & Settings Screen adhering to App Steps Design Rules (Section 13).
- * Features:
- * - Clean 4th tab Profile screen with BottomNav.
- * - Profile header card with Lilac monogram squircle, user metadata, and inline/modal display name editor.
- * - Appearance & Theme Selector (Section 13.2) with 3 modes (Light, Dark, System) in 1 tap.
- * - Settings & Legal list with clean rows and >= 48dp touch targets.
- * - Self-service Danger Zone account deletion flow with confirmation.
+ * Profile & Settings Screen adhering to App Steps Design Rules (Sections 8, 11, 12, 13, 14, 15):
+ * - Clean editorial sectioned layout directly on colors.bg with 24dp horizontal padding.
+ * - Identity Hero Section: 76x76dp UserAvatar, display_name, Code Blue @username badge,
+ *   and email (internal user ID kept strictly hidden).
+ * - Edit Identity & Avatar Section: 1:1 image gallery upload (expo-image-picker), 4x2 grid
+ *   of 8 geometric preset avatars with Acid Lime selection ring, live client username
+ *   validation, and server-enforced 30-day cooldown banner with unlock date.
+ * - Appearance & Theme Selector: draggable SegmentedPillControl (Light | Dark | System).
+ * - Settings & Legal list separated by 1dp colors.border hairlines (no bento boxes).
  * - ZERO emojis across the entire screen.
+ * - ZERO stacked button text (numberOfLines={1}).
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -25,6 +28,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../src/features/auth';
 import { supabase } from '../src/lib/supabase';
 import {
@@ -33,16 +37,25 @@ import {
   ACCOUNT_DELETION_ERASED_ITEMS,
 } from '../src/lib/account-service';
 import { clearAllUserCaches, setCachedData } from '../src/lib/offlineCache';
+import {
+  PRESET_AVATARS,
+  isPresetAvatarId,
+  validateUsername,
+  getUsernameCooldownStatus,
+  uploadUserAvatar,
+} from '../src/lib/avatars';
 import { BottomNav } from '../src/components/BottomNav';
 import { useTheme } from '../src/context/ThemeContext';
 import { ThemeMode } from '../src/theme';
 import {
   AppButton,
-  AppCard,
   AppInput,
   ThemedRefreshControl,
   ConfirmModal,
   SegmentedPillControl,
+  UserAvatar,
+  UsernameInput,
+  AvatarCropModal,
 } from '../src/components/ui';
 
 export default function AccountScreen() {
@@ -53,26 +66,55 @@ export default function AccountScreen() {
   // Refresh state
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Edit Display Name state
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [editNameValue, setEditNameValue] = useState('');
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [isSavingName, setIsSavingName] = useState(false);
+  // Identity Editing state
+  const [isEditingIdentity, setIsEditingIdentity] = useState(false);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editUsername, setEditUsername] = useState('');
+  const [isUsernameAvailable, setIsUsernameAvailable] = useState(false);
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+  const [localGalleryUri, setLocalGalleryUri] = useState<string | null>(null);
+  const [localGalleryBase64, setLocalGalleryBase64] = useState<string | null>(null);
+  const [pendingCrop, setPendingCrop] = useState<{
+    uri: string;
+    width?: number;
+    height?: number;
+  } | null>(null);
+  const [savedAvatarState, setSavedAvatarState] = useState<{
+    userId: string;
+    url: string | null;
+  } | null>(null);
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const [isSavingIdentity, setIsSavingIdentity] = useState(false);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
 
-  // Delete modal state
-  const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
+  // Sign out confirmation modal state
   const [isSignOutModalVisible, setIsSignOutModalVisible] = useState(false);
+  const [isSignOutLoading, setIsSignOutLoading] = useState(false);
+
+  // Delete account modal state
+  const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
   const [confirmationInput, setConfirmationInput] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteErrorMessage, setDeleteErrorMessage] = useState<string | null>(null);
   const [isRetryableError, setIsRetryableError] = useState(false);
-  const [isSignOutLoading, setIsSignOutLoading] = useState(false);
 
   const canConfirmDelete = isDeleteConfirmationValid(confirmationInput);
 
+  // Compute 30-day username change cooldown
+  const cooldownStatus = useMemo(() => {
+    return getUsernameCooldownStatus(profile?.username_changed_at);
+  }, [profile?.username_changed_at]);
+
+  const canChangeUsername = cooldownStatus.canChange || !profile?.username;
+
+  const activeProfileAvatarUrl =
+    (savedAvatarState && savedAvatarState.userId === user?.id
+      ? savedAvatarState.url
+      : undefined) ?? profile?.avatar_url ?? null;
+
   const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
+    setSavedAvatarState(null);
     try {
       await refreshProfile();
     } catch {
@@ -82,77 +124,162 @@ export default function AccountScreen() {
     }
   }, [refreshProfile]);
 
-  // Edit Display Name Handlers
-  const openEditName = () => {
-    setEditNameValue(profile?.display_name || '');
-    setNameError(null);
+  // Open Identity Editor
+  const openEditIdentity = () => {
+    const activeAvatarUrl = activeProfileAvatarUrl;
+    setEditDisplayName(profile?.display_name || '');
+    setEditUsername(profile?.username || '');
+    setIsUsernameAvailable(Boolean(profile?.username));
+    setLocalGalleryBase64(null);
+    if (activeAvatarUrl && isPresetAvatarId(activeAvatarUrl)) {
+      setSelectedPresetId(activeAvatarUrl);
+      setLocalGalleryUri(null);
+    } else if (activeAvatarUrl) {
+      setSelectedPresetId(null);
+      setLocalGalleryUri(activeAvatarUrl);
+    } else {
+      setSelectedPresetId(null);
+      setLocalGalleryUri(null);
+    }
+    setIdentityError(null);
     setSaveSuccessMessage(null);
-    setIsEditingName(true);
+    setIsEditingIdentity(true);
   };
 
-  const closeEditName = () => {
-    if (isSavingName) return;
-    setIsEditingName(false);
-    setNameError(null);
+  const closeEditIdentity = () => {
+    if (isSavingIdentity) return;
+    setIsEditingIdentity(false);
+    setLocalGalleryBase64(null);
+    setIdentityError(null);
   };
 
-  const handleSaveDisplayName = async () => {
-    const trimmed = editNameValue.trim();
-    if (trimmed.length < 2) {
-      setNameError('Display name must be at least 2 characters.');
-      return;
-    }
-    if (trimmed.length > 32) {
-      setNameError('Display name cannot exceed 32 characters.');
-      return;
-    }
-
-    if (!user) {
-      setNameError('User session expired. Please sign in again.');
-      return;
-    }
-
-    setIsSavingName(true);
-    setNameError(null);
-
+  // Pick Image from Device Gallery -> open in-app circular AvatarCropModal
+  const handlePickFromGallery = async () => {
     try {
-      // 1. Try update_display_name RPC first
-      const { error: rpcErr } = await supabase.rpc('update_display_name', {
-        p_display_name: trimmed,
-      });
-
-      if (rpcErr) {
-        // Fallback to direct table update (strictly display_name only, no updated_at)
-        const { error: tableErr } = await supabase
-          .from('profiles')
-          .update({ display_name: trimmed })
-          .eq('id', user.id);
-
-        if (tableErr) {
-          setNameError(tableErr.message || rpcErr.message || 'Failed to update display name.');
-          return;
-        }
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        setIdentityError('Photo library permission is required to select an avatar.');
+        return;
       }
 
-      // Update local offline cache and refresh AuthContext
-      if (profile) {
-        const updated = { ...profile, display_name: trimmed };
-        await setCachedData(`profile_${user.id}`, updated).catch(() => {});
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 1,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setPendingCrop({
+          uri: asset.uri,
+          width: asset.width,
+          height: asset.height,
+        });
+        setIdentityError(null);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to pick photo.';
+      setIdentityError(msg);
+    }
+  };
+
+  // Save Identity Changes (Display Name, Username, Avatar)
+  const handleSaveIdentity = async () => {
+    if (!user) {
+      setIdentityError('Session expired. Please sign in again.');
+      return;
+    }
+
+    const trimmedDisplay = editDisplayName.trim();
+    if (trimmedDisplay.length < 2) {
+      setIdentityError('Display name must be at least 2 characters.');
+      return;
+    }
+    if (trimmedDisplay.length > 32) {
+      setIdentityError('Display name cannot exceed 32 characters.');
+      return;
+    }
+
+    // Validate username if user can change and entered one
+    let normalizedUsername: string | null = null;
+    const trimmedUser = editUsername.trim().replace(/^@+/, '');
+
+    if (canChangeUsername && trimmedUser) {
+      const userValidation = validateUsername(trimmedUser);
+      if (!userValidation.valid) {
+        setIdentityError(userValidation.error || 'Invalid username format.');
+        return;
+      }
+      if (!isUsernameAvailable) {
+        setIdentityError('Please choose an available @username.');
+        return;
+      }
+      normalizedUsername = userValidation.normalized;
+    } else if (!canChangeUsername && profile?.username) {
+      normalizedUsername = profile.username;
+    }
+
+    setIsSavingIdentity(true);
+    setIdentityError(null);
+
+    try {
+      let finalAvatarUrl: string | null = activeProfileAvatarUrl;
+
+      // 1. If a new local gallery image was picked, upload bytes to Supabase Storage
+      const hasPickedNewGalleryImage =
+        Boolean(localGalleryBase64) ||
+        Boolean(
+          localGalleryUri &&
+            (localGalleryUri.startsWith('file://') ||
+              localGalleryUri.startsWith('content://'))
+        );
+
+      if (hasPickedNewGalleryImage) {
+        finalAvatarUrl = await uploadUserAvatar(user.id, {
+          base64: localGalleryBase64,
+          localUri: localGalleryUri,
+        });
+      } else if (selectedPresetId) {
+        finalAvatarUrl = selectedPresetId;
+      }
+
+      // 2. Call update_user_profile_identity RPC
+      const { data: updatedProfile, error: rpcErr } = await supabase.rpc(
+        'update_user_profile_identity',
+        {
+          p_display_name: trimmedDisplay,
+          p_username: normalizedUsername,
+          p_avatar_url: finalAvatarUrl,
+        }
+      );
+
+      if (rpcErr) {
+        setIdentityError(rpcErr.message || 'Failed to update profile identity.');
+        return;
+      }
+
+      // 3. Update local cache and component state immediately, then refresh profile
+      const nextAvatarUrl = updatedProfile?.avatar_url ?? finalAvatarUrl ?? null;
+      setSavedAvatarState({ userId: user.id, url: nextAvatarUrl });
+      setLocalGalleryBase64(null);
+      setLocalGalleryUri(null);
+      if (updatedProfile) {
+        await setCachedData(`profile_${user.id}`, updatedProfile).catch(() => {});
       }
       await refreshProfile().catch(() => {});
 
-      setIsEditingName(false);
-      setSaveSuccessMessage('Display name updated successfully.');
+      setIsEditingIdentity(false);
+      setSaveSuccessMessage('Profile identity updated successfully.');
       setTimeout(() => setSaveSuccessMessage(null), 3500);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
-      setNameError(msg);
+      setIdentityError(msg);
     } finally {
-      setIsSavingName(false);
+      setIsSavingIdentity(false);
     }
   };
 
-  // Sign out confirmation
+  // Sign out confirmation handlers
   const handleSignOutPress = () => {
     setIsSignOutModalVisible(true);
   };
@@ -215,19 +342,17 @@ export default function AccountScreen() {
     }
   };
 
-  // Avatar initial letter
-  const avatarLetter = (
-    profile?.display_name?.trim()?.charAt(0) ||
-    user?.email?.charAt(0) ||
-    'U'
-  ).toUpperCase();
-
-  // Theme mode selector options
+  // Appearance theme options
   const themeOptions: { mode: ThemeMode; label: string; icon: 'sun' | 'moon' | 'smartphone' }[] = [
     { mode: 'light', label: 'Light', icon: 'sun' },
     { mode: 'dark', label: 'Dark', icon: 'moon' },
     { mode: 'system', label: 'System', icon: 'smartphone' },
   ];
+
+  const isUsernameSaveBlocked =
+    canChangeUsername &&
+    Boolean(editUsername.trim().replace(/^@+/, '')) &&
+    !isUsernameAvailable;
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
@@ -244,7 +369,7 @@ export default function AccountScreen() {
           />
         }
       >
-        {/* Header Title Section */}
+        {/* Screen Header */}
         <View style={styles.screenHeader}>
           <Text
             style={[
@@ -255,7 +380,7 @@ export default function AccountScreen() {
             Profile & Settings
           </Text>
           <Text style={[styles.screenSubtitle, { color: colors.textSecondary }]}>
-            Account preferences, appearance, and data stewardship
+            Identity, appearance, and account preferences
           </Text>
         </View>
 
@@ -269,113 +394,272 @@ export default function AccountScreen() {
           </View>
         )}
 
-        {/* 1. Profile Header Card */}
-        <AppCard style={styles.profileCard}>
-          <View style={styles.profileCardContent}>
-            {/* Lilac Monogram Avatar Squircle */}
+        {/* ================================================================= */}
+        {/* A. Identity Hero Section (Clean Editorial Header on colors.bg)    */}
+        {/* ================================================================= */}
+        <View style={styles.identityHero}>
+          {/* Avatar with Camera / Edit Badge */}
+          <Pressable
+            onPress={openEditIdentity}
+            style={({ pressed }) => [
+              styles.avatarContainer,
+              { opacity: pressed ? 0.85 : 1 },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Edit profile identity and avatar"
+          >
+            <UserAvatar
+              avatarUrl={activeProfileAvatarUrl}
+              displayName={profile?.display_name}
+              size={76}
+            />
             <View
               style={[
-                styles.avatarSquircle,
+                styles.avatarEditBadge,
                 {
-                  backgroundColor: colors.lilacSoft,
-                  borderColor: isDark ? 'rgba(197, 165, 255, 0.3)' : 'rgba(197, 165, 255, 0.4)',
+                  backgroundColor: colors.lime,
+                  borderColor: colors.bg,
                 },
               ]}
             >
+              <Feather name="camera" size={13} color="#172E03" />
+            </View>
+          </Pressable>
+
+          {/* User Details */}
+          <View style={styles.identityTextGroup}>
+            <Text
+              style={[
+                styles.displayNameText,
+                { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+              ]}
+              numberOfLines={1}
+            >
+              {profile?.display_name || 'Builder'}
+            </Text>
+
+            {/* Code Blue @username Badge */}
+            <Pressable
+              onPress={openEditIdentity}
+              style={({ pressed }) => [
+                styles.usernameBadge,
+                {
+                  backgroundColor: colors.blueSoft,
+                  borderColor: isDark ? 'rgba(130, 184, 255, 0.35)' : 'rgba(130, 184, 255, 0.4)',
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={profile?.username ? `@${profile.username}` : 'Claim username'}
+            >
+              <Feather name="at-sign" size={13} color={colors.blue} />
               <Text
                 style={[
-                  styles.avatarText,
-                  {
-                    color: isDark ? colors.lilac : '#7C3AED',
-                    fontFamily: typography.fontFamilies.bold,
-                  },
+                  styles.usernameBadgeText,
+                  { color: colors.blue, fontFamily: typography.fontFamilies.bold },
                 ]}
+                numberOfLines={1}
               >
-                {avatarLetter}
+                {profile?.username ? profile.username : 'Claim @username'}
               </Text>
-            </View>
+            </Pressable>
 
-            {/* Profile Info */}
-            <View style={styles.profileInfoBlock}>
-              <View style={styles.nameRow}>
+            {/* Email */}
+            <Text style={[styles.emailText, { color: colors.textSecondary }]} numberOfLines={1}>
+              {user?.email || 'No email registered'}
+            </Text>
+          </View>
+        </View>
+
+        {/* ================================================================= */}
+        {/* B. Edit Identity & Avatar Section (Collapsible / Toggleable)      */}
+        {/* ================================================================= */}
+        {isEditingIdentity && (
+          <View
+            style={[
+              styles.editSectionCard,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View style={styles.editSectionHeader}>
+              <View style={styles.editSectionTitleGroup}>
                 <Text
                   style={[
-                    styles.displayNameText,
+                    styles.editSectionTitle,
                     { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
                   ]}
-                  numberOfLines={1}
                 >
-                  {profile?.display_name || 'Builder'}
+                  Edit Identity & Avatar
                 </Text>
-                <Pressable
-                  onPress={openEditName}
-                  style={({ pressed }) => [
-                    styles.editIconBtn,
-                    {
-                      backgroundColor: colors.surfaceTint,
-                      borderColor: colors.border,
-                      opacity: pressed ? 0.7 : 1,
-                    },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Edit display name"
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Feather name="edit-2" size={13} color={colors.textPrimary} />
-                  <Text style={[styles.editIconBtnText, { color: colors.textPrimary }]}>Edit</Text>
-                </Pressable>
+                <Text style={[styles.editSectionSubtitle, { color: colors.textSecondary }]}>
+                  Customize your presence across projects and leaderboards
+                </Text>
               </View>
+              <Pressable
+                onPress={closeEditIdentity}
+                disabled={isSavingIdentity}
+                style={({ pressed }) => [
+                  styles.closeEditBtn,
+                  { backgroundColor: colors.surfaceTint, opacity: pressed ? 0.7 : 1 },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Close editor"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Feather name="x" size={16} color={colors.textPrimary} />
+              </Pressable>
+            </View>
 
-              <Text style={[styles.emailText, { color: colors.textSecondary }]} numberOfLines={1}>
-                {user?.email || 'No email registered'}
+            {/* Avatar Selector Block */}
+            <View style={styles.avatarPickerBlock}>
+              <Text style={[styles.inputGroupLabel, { color: colors.textSecondary }]}>
+                Choose Avatar
               </Text>
 
-              {/* Timezone pill */}
-              <View style={styles.timezoneRow}>
-                <Feather name="clock" size={12} color={colors.textTertiary} />
-                <Text style={[styles.timezoneText, { color: colors.textSecondary }]}>
-                  {profile?.timezone_name || 'UTC'}
+              {/* Gallery button row */}
+              <View style={styles.galleryRow}>
+                <UserAvatar
+                  avatarUrl={localGalleryUri || selectedPresetId || profile?.avatar_url}
+                  displayName={editDisplayName || profile?.display_name}
+                  size={56}
+                />
+                <View style={styles.galleryButtonWrap}>
+                  <AppButton
+                    title="Choose from Gallery"
+                    variant="secondary"
+                    size="sm"
+                    onPress={handlePickFromGallery}
+                    disabled={isSavingIdentity}
+                    leftIcon={<Feather name="image" size={15} color={colors.textPrimary} />}
+                  />
+                </View>
+              </View>
+
+              {/* 4x2 Built-in Geometric Presets Grid */}
+              <Text style={[styles.presetsHeader, { color: colors.textSecondary }]}>
+                Or select a geometric emblem:
+              </Text>
+              <View style={styles.presetsGrid}>
+                {PRESET_AVATARS.map((preset) => {
+                  const isSelected = selectedPresetId === preset.id;
+                  return (
+                    <Pressable
+                      key={preset.id}
+                      onPress={() => {
+                        setSelectedPresetId(preset.id);
+                        setLocalGalleryUri(null);
+                        setLocalGalleryBase64(null);
+                        setIdentityError(null);
+                      }}
+                      disabled={isSavingIdentity}
+                      style={({ pressed }) => [
+                        styles.presetItem,
+                        {
+                          borderColor: isSelected ? colors.lime : 'transparent',
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select ${preset.name} avatar`}
+                    >
+                      <UserAvatar avatarUrl={preset.id} size={44} />
+                      {isSelected && (
+                        <View style={[styles.presetCheckmark, { backgroundColor: colors.lime }]}>
+                          <Feather name="check" size={10} color="#172E03" />
+                        </View>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Display Name Input */}
+            <AppInput
+              label="Display Name"
+              value={editDisplayName}
+              onChangeText={setEditDisplayName}
+              placeholder="e.g. Volt Builder"
+              maxLength={32}
+              autoCapitalize="words"
+            />
+
+            {/* Username Input with Real-Time Availability & Cooldown Lock */}
+            <View style={styles.usernameInputBlock}>
+              <UsernameInput
+                label="Username"
+                value={editUsername}
+                onChangeText={setEditUsername}
+                onAvailabilityChange={setIsUsernameAvailable}
+                currentUsername={profile?.username}
+                placeholder="volt"
+                editable={canChangeUsername && !isSavingIdentity}
+              />
+
+              {/* 30-Day Cooldown Notice */}
+              {!canChangeUsername ? (
+                <View
+                  style={[
+                    styles.cooldownBanner,
+                    {
+                      backgroundColor: colors.coralSoft,
+                      borderColor: colors.coral,
+                    },
+                  ]}
+                >
+                  <Feather name="lock" size={14} color={colors.coral} style={{ marginTop: 2 }} />
+                  <Text style={[styles.cooldownText, { color: colors.coral }]}>
+                    Next username change available on {cooldownStatus.nextChangeDate} (
+                    {cooldownStatus.daysRemaining}d remaining). Display name and avatar can still be updated.
+                  </Text>
+                </View>
+              ) : (
+                <Text style={[styles.cooldownNotice, { color: colors.textTertiary }]}>
+                  You can change your @username once every 30 days.
+                </Text>
+              )}
+            </View>
+
+            {/* Error Message */}
+            {identityError && (
+              <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+                <Feather name="alert-circle" size={15} color={colors.coral} />
+                <Text style={[styles.errorBannerText, { color: colors.coral }]}>
+                  {identityError}
                 </Text>
               </View>
+            )}
+
+            {/* Action Row */}
+            <View style={styles.editActionRow}>
+              <AppButton
+                title="Cancel"
+                variant="secondary"
+                size="md"
+                onPress={closeEditIdentity}
+                disabled={isSavingIdentity}
+                style={styles.halfButton}
+              />
+              <AppButton
+                title="Save Changes"
+                variant="primary"
+                size="md"
+                onPress={handleSaveIdentity}
+                isLoading={isSavingIdentity}
+                disabled={isSavingIdentity || isUsernameSaveBlocked}
+                style={styles.halfButton}
+              />
             </View>
           </View>
+        )}
 
-          {/* Inline Edit Form when editing name */}
-          {isEditingName && (
-            <View style={[styles.inlineEditBlock, { borderTopColor: colors.border }]}>
-              <AppInput
-                label="Edit Display Name"
-                value={editNameValue}
-                onChangeText={setEditNameValue}
-                placeholder="Enter your name"
-                error={nameError}
-                autoFocus
-                maxLength={32}
-              />
-              <View style={styles.inlineEditActions}>
-                <AppButton
-                  title="Cancel"
-                  variant="secondary"
-                  size="md"
-                  onPress={closeEditName}
-                  disabled={isSavingName}
-                  style={styles.inlineButtonFlex}
-                />
-                <AppButton
-                  title="Save Name"
-                  variant="primary"
-                  size="md"
-                  onPress={handleSaveDisplayName}
-                  isLoading={isSavingName}
-                  style={styles.inlineButtonFlex}
-                />
-              </View>
-            </View>
-          )}
-        </AppCard>
-
-        {/* 2. Appearance & Theme Selector (Section 13.2) */}
-        <View style={styles.sectionContainer}>
+        {/* ================================================================= */}
+        {/* C. Appearance & Theme Selector (Draggable SegmentedPillControl)   */}
+        {/* ================================================================= */}
+        <View style={styles.sectionWrap}>
           <Text
             style={[
               styles.sectionTitle,
@@ -385,7 +669,7 @@ export default function AccountScreen() {
             Appearance
           </Text>
           <Text style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
-            Switch between Warm-White Light, Pure-Black Dark, and System modes in one tap.
+            Switch between Warm-White Light, Pure-Black Dark, and System modes in 1 tap.
           </Text>
 
           <SegmentedPillControl
@@ -396,7 +680,13 @@ export default function AccountScreen() {
                 <Feather
                   name={opt.icon}
                   size={15}
-                  color={themeMode === opt.mode ? (isDark ? colors.lime : '#1D4ED8') : colors.textTertiary}
+                  color={
+                    themeMode === opt.mode
+                      ? isDark
+                        ? colors.lime
+                        : '#1D4ED8'
+                      : colors.textTertiary
+                  }
                 />
               ),
             }))}
@@ -406,23 +696,54 @@ export default function AccountScreen() {
           />
         </View>
 
-        {/* 3. Settings & Legal List */}
-        <View style={styles.sectionContainer}>
+        {/* ================================================================= */}
+        {/* D. Settings & Legal List (Separated by 1dp Hairlines)             */}
+        {/* ================================================================= */}
+        <View style={styles.sectionWrap}>
           <Text
             style={[
               styles.sectionTitle,
               { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
             ]}
           >
-            Settings & Legal
+            Account & Legal
           </Text>
 
-          <AppCard style={styles.listCard}>
+          <View style={styles.hairlineList}>
+            {/* Account Timezone Row */}
+            <View style={styles.navRow}>
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="globe" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Account Timezone
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Based on your challenge schedule
+                  </Text>
+                </View>
+              </View>
+              <View style={[styles.timezonePill, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}>
+                <Text style={[styles.timezonePillText, { color: colors.textSecondary }]}>
+                  {profile?.timezone_name || 'UTC'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+
             {/* Privacy Policy Row */}
             <Pressable
               style={({ pressed }) => [
                 styles.navRow,
-                { borderBottomColor: colors.border, opacity: pressed ? 0.75 : 1 },
+                { opacity: pressed ? 0.75 : 1 },
               ]}
               onPress={() => router.push('/privacy')}
               accessibilityRole="button"
@@ -449,11 +770,13 @@ export default function AccountScreen() {
               <Feather name="chevron-right" size={18} color={colors.textTertiary} />
             </Pressable>
 
+            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+
             {/* Terms of Service Row */}
             <Pressable
               style={({ pressed }) => [
                 styles.navRow,
-                { borderBottomColor: colors.border, opacity: pressed ? 0.75 : 1 },
+                { opacity: pressed ? 0.75 : 1 },
               ]}
               onPress={() => router.push('/terms')}
               accessibilityRole="button"
@@ -480,11 +803,12 @@ export default function AccountScreen() {
               <Feather name="chevron-right" size={18} color={colors.textTertiary} />
             </Pressable>
 
+            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+
             {/* Sign Out Row */}
             <Pressable
               style={({ pressed }) => [
                 styles.navRow,
-                styles.navRowLast,
                 { opacity: pressed ? 0.75 : 1 },
               ]}
               onPress={handleSignOutPress}
@@ -512,55 +836,55 @@ export default function AccountScreen() {
               </View>
               <Feather name="chevron-right" size={18} color={colors.textTertiary} />
             </Pressable>
-          </AppCard>
-        </View>
 
-        {/* 4. Danger Zone Card */}
-        <View style={styles.sectionContainer}>
-          <AppCard
-            style={[
-              styles.dangerCard,
-              {
-                backgroundColor: isDark ? '#140C0A' : '#FFF8F6',
-                borderColor: isDark ? 'rgba(255, 128, 93, 0.35)' : 'rgba(255, 128, 93, 0.4)',
-              },
-            ]}
-          >
-            <View style={styles.dangerHeaderRow}>
-              <View style={[styles.dangerIconSquircle, { backgroundColor: colors.coralSoft }]}>
-                <Feather name="alert-triangle" size={17} color={colors.coral} />
-              </View>
-              <View style={styles.dangerHeaderTextGroup}>
-                <Text
-                  style={[
-                    styles.dangerTitle,
-                    { color: colors.coral, fontFamily: typography.fontFamilies.bold },
-                  ]}
-                >
-                  Danger Zone
-                </Text>
-                <Text style={[styles.dangerSubtitle, { color: colors.textSecondary }]}>
-                  Irreversible account and data removal
-                </Text>
-              </View>
-            </View>
+            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
 
-            <Text style={[styles.dangerDescription, { color: colors.textSecondary }]}>
-              Permanently delete your account, authentication identity, and all stored projects,
-              daily logs, milestones, streaks, and achievements.
-            </Text>
-
-            <AppButton
-              title="Delete Account & Data"
-              variant="destructive"
-              size="md"
+            {/* Delete Account & Data Row */}
+            <Pressable
+              style={({ pressed }) => [
+                styles.navRow,
+                { opacity: pressed ? 0.75 : 1 },
+              ]}
               onPress={openDeleteModal}
-              leftIcon={<Feather name="trash-2" size={16} color="#FFFFFF" />}
-              style={styles.dangerButton}
-            />
-          </AppCard>
+              accessibilityRole="button"
+              accessibilityLabel="Delete Account and Data"
+            >
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.coralSoft }]}>
+                  <Feather name="trash-2" size={17} color={colors.coral} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.coral, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Delete Account & Data
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Permanently erase account and history
+                  </Text>
+                </View>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.coral} />
+            </Pressable>
+          </View>
         </View>
       </ScrollView>
+
+      {/* Themed Sign Out Confirmation Modal */}
+      <ConfirmModal
+        visible={isSignOutModalVisible}
+        title="Sign Out?"
+        description="You can sign back in at any time with your credentials. Your cached data will remain secure on this device."
+        confirmText="Sign Out"
+        cancelText="Cancel"
+        confirmVariant="destructive"
+        isLoading={isSignOutLoading}
+        onCancel={() => setIsSignOutModalVisible(false)}
+        onConfirm={handleConfirmSignOut}
+      />
 
       {/* Delete Account Confirmation Modal */}
       <Modal
@@ -599,37 +923,32 @@ export default function AccountScreen() {
               </Pressable>
             </View>
 
+            {/* Modal Body */}
             <ScrollView
-              contentContainerStyle={styles.modalScrollContent}
-              keyboardShouldPersistTaps="handled"
+              style={styles.modalBodyScroll}
               showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-              {/* Warning Banner (Feather alert-triangle, zero emojis) */}
-              <View
-                style={[
-                  styles.warningBanner,
-                  { backgroundColor: colors.coralSoft, borderColor: colors.coral },
-                ]}
-              >
-                <Feather name="alert-triangle" size={18} color={colors.coral} style={styles.warningIcon} />
-                <Text style={[styles.warningBannerText, { color: isDark ? colors.coral : '#C2410C' }]}>
-                  This action is permanent and cannot be undone. All your progress will be irreversibly erased.
+              <View style={[styles.warningBox, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+                <Feather name="alert-triangle" size={16} color={colors.coral} style={{ marginTop: 2 }} />
+                <Text style={[styles.warningBoxText, { color: colors.coral }]}>
+                  This action is irreversible. All of your personal data will be wiped permanently from our systems.
                 </Text>
               </View>
 
-              {/* Erased entities checklist */}
               <Text
                 style={[
-                  styles.erasedSectionTitle,
+                  styles.erasedListTitle,
                   { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
                 ]}
               >
-                The following data will be permanently wiped immediately:
+                What will be permanently erased:
               </Text>
-              <View style={styles.erasedList}>
-                {ACCOUNT_DELETION_ERASED_ITEMS.map((item, idx) => (
-                  <View key={idx} style={styles.erasedItemRow}>
-                    <Feather name="x-circle" size={13} color={colors.coral} style={styles.erasedBullet} />
+
+              <View style={styles.erasedItemsList}>
+                {ACCOUNT_DELETION_ERASED_ITEMS.map((item, index) => (
+                  <View key={index} style={styles.erasedItemRow}>
+                    <Feather name="check" size={13} color={colors.coral} style={{ marginTop: 2 }} />
                     <Text style={[styles.erasedItemText, { color: colors.textSecondary }]}>
                       {item}
                     </Text>
@@ -637,36 +956,14 @@ export default function AccountScreen() {
                 ))}
               </View>
 
-              {/* Error Message & Retry */}
-              {deleteErrorMessage && (
-                <View
+              <View style={styles.confirmationInputSection}>
+                <Text
                   style={[
-                    styles.modalErrorBanner,
-                    { backgroundColor: colors.coralSoft, borderColor: colors.coral },
+                    styles.confirmationInputLabel,
+                    { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
                   ]}
                 >
-                  <Text style={[styles.modalErrorText, { color: isDark ? colors.coral : '#C2410C' }]}>
-                    {deleteErrorMessage}
-                  </Text>
-                  {isRetryableError && (
-                    <AppButton
-                      title="Retry Deletion"
-                      variant="destructive"
-                      size="sm"
-                      onPress={handleConfirmDeletion}
-                      disabled={isDeleting}
-                      style={styles.retryBtn}
-                    />
-                  )}
-                </View>
-              )}
-
-              {/* Confirmation Input */}
-              <View style={styles.confirmationInputBlock}>
-                <Text style={[styles.confirmationPrompt, { color: colors.textSecondary }]}>
-                  To confirm permanent deletion, type{' '}
-                  <Text style={[styles.boldPrompt, { color: colors.textPrimary }]}>DELETE</Text>{' '}
-                  in all caps below:
+                  Type <Text style={{ color: colors.coral, fontFamily: typography.fontFamilies.bold }}>DELETE</Text> to confirm:
                 </Text>
                 <AppInput
                   value={confirmationInput}
@@ -675,28 +972,36 @@ export default function AccountScreen() {
                   autoCapitalize="characters"
                   autoCorrect={false}
                   editable={!isDeleting}
-                  focusAccent="coral"
+                  error={deleteErrorMessage || undefined}
+                  testID="delete-confirmation-input"
                 />
               </View>
 
+              {isRetryableError && (
+                <Text style={[styles.retryableNote, { color: colors.coral }]}>
+                  Connection issue detected. Your account has NOT been modified. You may safely retry.
+                </Text>
+              )}
+
               {/* Action Buttons */}
-              <View style={styles.modalActionsRow}>
+              <View style={styles.modalActionRow}>
                 <AppButton
                   title="Cancel"
                   variant="secondary"
                   size="md"
                   onPress={closeDeleteModal}
                   disabled={isDeleting}
-                  style={styles.modalActionBtn}
+                  style={styles.halfButton}
                 />
                 <AppButton
-                  title="Confirm Deletion"
+                  title="Delete"
                   variant="destructive"
                   size="md"
                   onPress={handleConfirmDeletion}
                   disabled={!canConfirmDelete || isDeleting}
                   isLoading={isDeleting}
-                  style={styles.modalActionBtn}
+                  style={styles.halfButton}
+                  testID="confirm-delete-button"
                 />
               </View>
             </ScrollView>
@@ -704,19 +1009,23 @@ export default function AccountScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Sign Out Themed Confirmation Modal */}
-      <ConfirmModal
-        visible={isSignOutModalVisible}
-        title="Sign Out"
-        description="Are you sure you want to sign out of App Steps?"
-        confirmText="Sign Out"
-        confirmVariant="destructive"
-        isLoading={isSignOutLoading}
-        onCancel={() => setIsSignOutModalVisible(false)}
-        onConfirm={handleConfirmSignOut}
+      {/* In-App Circular Avatar Crop Modal */}
+      <AvatarCropModal
+        visible={Boolean(pendingCrop)}
+        imageUri={pendingCrop?.uri ?? null}
+        initialWidth={pendingCrop?.width}
+        initialHeight={pendingCrop?.height}
+        onCancel={() => setPendingCrop(null)}
+        onComplete={({ uri, base64 }) => {
+          setLocalGalleryUri(uri);
+          setLocalGalleryBase64(base64);
+          setSelectedPresetId(null);
+          setIdentityError(null);
+          setPendingCrop(null);
+        }}
       />
 
-      {/* 4-Tab Bottom Navigation */}
+      {/* Global Tab Navigation */}
       <BottomNav activeTab="profile" />
     </SafeAreaView>
   );
@@ -728,159 +1037,245 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 24,
-    paddingTop: 16,
-    paddingBottom: 40,
-    gap: 20,
+    paddingTop: 12,
+    paddingBottom: 110,
+    gap: 28,
   },
   screenHeader: {
-    marginBottom: 4,
+    gap: 4,
   },
   screenTitle: {
     fontSize: 26,
     lineHeight: 32,
-    letterSpacing: -0.6,
   },
   screenSubtitle: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 4,
+    fontSize: 14,
+    lineHeight: 20,
   },
+
+  // Success Feedback Toast
   successBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 14,
     borderWidth: 1,
   },
   successBannerText: {
     fontSize: 13,
+    lineHeight: 18,
     fontWeight: '600',
     flex: 1,
   },
-  profileCard: {
-    padding: 18,
-  },
-  profileCardContent: {
+
+  // Identity Hero Section
+  identityHero: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 18,
   },
-  avatarSquircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 18,
+  avatarContainer: {
+    position: 'relative',
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    borderWidth: 2,
   },
-  avatarText: {
-    fontSize: 26,
-    lineHeight: 32,
-  },
-  profileInfoBlock: {
+  identityTextGroup: {
     flex: 1,
-    gap: 3,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
+    alignItems: 'flex-start',
   },
   displayNameText: {
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.3,
-    flex: 1,
+    fontSize: 22,
+    lineHeight: 28,
   },
-  editIconBtn: {
+  usernameBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
     borderWidth: 1,
   },
-  editIconBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  emailText: {
+  usernameBadgeText: {
     fontSize: 13,
     lineHeight: 17,
   },
-  timezoneRow: {
+  emailText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+
+  // Edit Identity Section Card
+  editSectionCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 18,
+    gap: 16,
+  },
+  editSectionHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 2,
-  },
-  timezoneText: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  inlineEditBlock: {
-    marginTop: 16,
-    paddingTop: 16,
-    borderTopWidth: 1,
-  },
-  inlineEditActions: {
-    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
     gap: 12,
-    marginTop: 12,
   },
-  inlineButtonFlex: {
+  editSectionTitleGroup: {
     flex: 1,
+    gap: 2,
   },
-  sectionContainer: {
-    gap: 8,
+  editSectionTitle: {
+    fontSize: 17,
+    lineHeight: 23,
   },
-  sectionTitle: {
-    fontSize: 16,
-    lineHeight: 22,
-    letterSpacing: -0.2,
-  },
-  sectionSubtitle: {
+  editSectionSubtitle: {
     fontSize: 12,
     lineHeight: 16,
   },
-  themeSegmentTrack: {
-    flexDirection: 'row',
-    borderRadius: 999,
-    padding: 4,
-    borderWidth: 1,
-  },
-  themeSegmentBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: 'row',
+  closeEditBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  // Avatar Picker Block
+  avatarPickerBlock: {
+    gap: 10,
+  },
+  inputGroupLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  galleryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  galleryButtonWrap: {
+    flex: 1,
+  },
+  presetsHeader: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 4,
+  },
+  presetsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  presetItem: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+    borderWidth: 2,
+  },
+  presetCheckmark: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Username Input Block
+  usernameInputBlock: {
     gap: 6,
   },
-  themeSegmentText: {
-    fontSize: 13,
+  cooldownBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 4,
   },
-  listCard: {
-    padding: 0,
-    overflow: 'hidden',
+  cooldownText: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+    flex: 1,
+  },
+  cooldownNotice: {
+    fontSize: 12,
+    lineHeight: 16,
+    paddingHorizontal: 4,
+  },
+
+  // Error Banner
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  errorBannerText: {
+    fontSize: 13,
+    lineHeight: 17,
+    flex: 1,
+  },
+
+  // Edit Action Row
+  editActionRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 4,
+  },
+  halfButton: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  // Appearance & List Section
+  sectionWrap: {
+    gap: 10,
+  },
+  sectionTitle: {
+    fontSize: 17,
+    lineHeight: 23,
+  },
+  sectionSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 4,
+  },
+
+  // Hairline List
+  hairlineList: {
+    marginTop: 4,
+  },
+  hairline: {
+    height: 1,
+    width: '100%',
   },
   navRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 56,
-    paddingHorizontal: 18,
     paddingVertical: 14,
-    borderBottomWidth: 1,
-  },
-  navRowLast: {
-    borderBottomWidth: 0,
+    minHeight: 52,
   },
   navRowLeft: {
     flexDirection: 'row',
@@ -907,51 +1302,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
-  dangerCard: {
-    padding: 18,
+  timezonePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 999,
     borderWidth: 1,
-    gap: 12,
   },
-  dangerHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  dangerIconSquircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dangerHeaderTextGroup: {
-    flex: 1,
-    gap: 2,
-  },
-  dangerTitle: {
-    fontSize: 16,
-    lineHeight: 20,
-  },
-  dangerSubtitle: {
+  timezonePillText: {
     fontSize: 12,
     lineHeight: 16,
   },
-  dangerDescription: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  dangerButton: {
-    marginTop: 4,
-  },
+
+  // Delete Modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
     justifyContent: 'flex-end',
   },
   modalContent: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     maxHeight: '90%',
+    paddingBottom: 32,
   },
   modalHeaderRow: {
     flexDirection: 'row',
@@ -972,77 +1344,60 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalScrollContent: {
-    padding: 24,
-    gap: 16,
+  modalBodyScroll: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
   },
-  warningBanner: {
+  warningBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    padding: 12,
+    padding: 14,
     borderRadius: 12,
     borderWidth: 1,
+    marginBottom: 16,
   },
-  warningIcon: {
-    marginTop: 2,
-  },
-  warningBannerText: {
+  warningBoxText: {
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '600',
     flex: 1,
   },
-  erasedSectionTitle: {
-    fontSize: 13,
-    lineHeight: 18,
+  erasedListTitle: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 10,
   },
-  erasedList: {
-    gap: 6,
+  erasedItemsList: {
+    gap: 8,
+    marginBottom: 18,
   },
   erasedItemRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 8,
-  },
-  erasedBullet: {
-    marginTop: 1,
   },
   erasedItemText: {
     fontSize: 13,
-    lineHeight: 17,
-  },
-  modalErrorBanner: {
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 8,
-  },
-  modalErrorText: {
-    fontSize: 13,
     lineHeight: 18,
-    fontWeight: '600',
+    flex: 1,
   },
-  retryBtn: {
-    alignSelf: 'flex-start',
-  },
-  confirmationInputBlock: {
+  confirmationInputSection: {
     gap: 8,
-    marginTop: 4,
+    marginBottom: 16,
   },
-  confirmationPrompt: {
+  confirmationInputLabel: {
     fontSize: 13,
     lineHeight: 18,
   },
-  boldPrompt: {
-    fontWeight: '700',
+  retryableNote: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginBottom: 12,
   },
-  modalActionsRow: {
+  modalActionRow: {
     flexDirection: 'row',
     gap: 12,
     marginTop: 8,
-  },
-  modalActionBtn: {
-    flex: 1,
+    marginBottom: 12,
   },
 });

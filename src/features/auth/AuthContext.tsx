@@ -10,6 +10,7 @@ import {
   ProfileResolutionState,
   isProfileConsentComplete,
 } from '../../lib/consent-utils';
+import { validateUsername } from '../../lib/avatars';
 
 export type { ProfileResolutionState };
 export { isProfileConsentComplete };
@@ -61,7 +62,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const isLoading = isAuthLoading || isProfileLoading;
 
-  const fetchProfileAndConsent = useCallback(async (userId: string, currentCachedProfile?: Profile | null) => {
+  const fetchProfileAndConsent = useCallback(async (
+    userId: string,
+    currentCachedProfile?: Profile | null,
+    userMetadata?: Record<string, unknown>
+  ) => {
     // If a fetch is already in flight for this user, reuse the exact same promise
     if (inFlightFetchRef.current) {
       return inFlightFetchRef.current;
@@ -101,12 +106,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
+        let resolvedProfile = data;
+
+        // Sync username from signUp metadata on first session hydration if not yet stored
+        if (resolvedProfile && !resolvedProfile.username && typeof userMetadata?.username === 'string') {
+          const check = validateUsername(userMetadata.username);
+          if (check.valid) {
+            try {
+              const { data: syncedProfile, error: syncErr } = await supabase.rpc(
+                'update_user_profile_identity',
+                {
+                  p_display_name: resolvedProfile.display_name,
+                  p_username: check.normalized,
+                  p_avatar_url: resolvedProfile.avatar_url ?? null,
+                }
+              );
+              if (!syncErr && syncedProfile) {
+                resolvedProfile = syncedProfile;
+              }
+            } catch {
+              // Best-effort sync; user can claim username on Consent or Profile if taken
+            }
+          }
+        }
+
         // Explicit server response received
         setIsProfileOffline(false);
-        setProfile(data);
+        setProfile(resolvedProfile);
         lastFetchedUserIdRef.current = userId;
 
-        const serverHasConsent = isProfileConsentComplete(data);
+        const serverHasConsent = isProfileConsentComplete(resolvedProfile);
         if (!serverHasConsent) {
           // Explicit server confirmation: missing profile or missing consent
           setConsentRequired(true);
@@ -114,8 +143,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else {
           setConsentRequired(false);
           setProfileState('ready');
-          if (data) {
-            await setCachedData(`profile_${userId}`, data);
+          if (resolvedProfile) {
+            await setCachedData(`profile_${userId}`, resolvedProfile);
           }
         }
       } catch (err: unknown) {
@@ -186,7 +215,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        await fetchProfileAndConsent(targetUser.id, cachedProfile);
+        await fetchProfileAndConsent(targetUser.id, cachedProfile, targetUser.user_metadata);
       } finally {
         if (isMounted) {
           setIsProfileLoading(false);
@@ -238,7 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       lastFetchedUserIdRef.current = null;
       setIsProfileLoading(true);
       try {
-        await fetchProfileAndConsent(user.id, profile);
+        await fetchProfileAndConsent(user.id, profile, user.user_metadata);
       } finally {
         setIsProfileLoading(false);
       }

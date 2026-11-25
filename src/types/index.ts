@@ -29,6 +29,8 @@ export type UserAchievement = Database['public']['Tables']['user_achievements'][
 export interface LeaderboardEntry {
   user_id: string;
   display_name: string;
+  username?: string | null;
+  avatar_url?: string | null;
   role: 'owner' | 'member';
   days_logged: number;
   rank: number;

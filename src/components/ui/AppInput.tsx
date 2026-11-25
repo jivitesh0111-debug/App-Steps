@@ -32,6 +32,7 @@ export interface AppInputProps extends TextInputProps {
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
   focusAccent?: 'blue' | 'lime' | 'coral' | 'lilac';
+  borderColorOverride?: string | null;
 }
 
 export function AppInput({
@@ -44,6 +45,7 @@ export function AppInput({
   leftIcon,
   rightIcon,
   focusAccent = 'blue',
+  borderColorOverride,
   secureTextEntry,
   disabled,
   editable = true,
@@ -85,6 +87,9 @@ export function AppInput({
 
   if (error) {
     borderColor = colors.coral; // #FF805D
+    borderWidth = 1.5;
+  } else if (borderColorOverride) {
+    borderColor = borderColorOverride;
     borderWidth = 1.5;
   } else if (isFocused) {
     borderColor = focusBorderColor;

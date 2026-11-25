@@ -23,8 +23,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import { AppButton, AppInput, AppCheckbox } from '../../src/components/ui';
+import { AppButton, AppInput, AppCheckbox, UsernameInput } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
+import { validateUsername } from '../../src/lib/avatars';
 import { useAuth } from '../../src/features/auth';
 import { useTheme } from '../../src/context/ThemeContext';
 
@@ -34,8 +35,12 @@ export default function ConsentScreen() {
   const { colors, typography, isDark } = useTheme();
 
   const initialName = profile?.display_name || '';
+  const initialUsername = profile?.username || '';
   const [prevProfileName, setPrevProfileName] = useState(initialName);
+  const [prevProfileUsername, setPrevProfileUsername] = useState(initialUsername);
   const [displayName, setDisplayName] = useState(initialName);
+  const [username, setUsername] = useState(initialUsername);
+  const [isUsernameAvailable, setIsUsernameAvailable] = useState(Boolean(initialUsername));
   const [adultAttested, setAdultAttested] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -44,6 +49,12 @@ export default function ConsentScreen() {
   if (initialName && initialName !== prevProfileName && !displayName) {
     setPrevProfileName(initialName);
     setDisplayName(initialName);
+  }
+
+  if (initialUsername && initialUsername !== prevProfileUsername && !username) {
+    setPrevProfileUsername(initialUsername);
+    setUsername(initialUsername);
+    setIsUsernameAvailable(true);
   }
 
   const canProceed = adultAttested && termsAccepted;
@@ -57,18 +68,33 @@ export default function ConsentScreen() {
       return;
     }
 
+    const usernameValidation = validateUsername(username);
+    if (!usernameValidation.valid) {
+      setErrorMessage(usernameValidation.error || 'Please choose a valid @username.');
+      return;
+    }
+
+    if (!isUsernameAvailable) {
+      setErrorMessage('Please choose an available @username.');
+      return;
+    }
+
     setErrorMessage(null);
     setIsSubmitting(true);
 
     try {
-      if (user && trimmedName !== profile?.display_name) {
-        const { error: nameError } = await supabase
-          .from('profiles')
-          .update({ display_name: trimmedName })
-          .eq('id', user.id);
+      if (user) {
+        const { error: identityError } = await supabase.rpc(
+          'update_user_profile_identity',
+          {
+            p_display_name: trimmedName,
+            p_username: usernameValidation.normalized,
+            p_avatar_url: profile?.avatar_url ?? null,
+          }
+        );
 
-        if (nameError) {
-          setErrorMessage(nameError.message);
+        if (identityError) {
+          setErrorMessage(identityError.message);
           setIsSubmitting(false);
           return;
         }
@@ -158,6 +184,16 @@ export default function ConsentScreen() {
               helperText="Your profile name displayed across your dashboard and challenges (2-32 chars)."
               autoCapitalize="words"
             />
+
+            <UsernameInput
+              label="Username"
+              placeholder="alex_builds"
+              value={username}
+              onChangeText={setUsername}
+              onAvailabilityChange={setIsUsernameAvailable}
+              currentUsername={profile?.username}
+              editable={!isSubmitting}
+            />
           </View>
 
           {/* Accessible Checkbox Rows (No Emojis, No Beta Wording) */}
@@ -209,7 +245,7 @@ export default function ConsentScreen() {
             size="lg"
             onPress={handleConfirm}
             isLoading={isSubmitting}
-            disabled={!canProceed || isSubmitting}
+            disabled={!canProceed || !isUsernameAvailable || isSubmitting}
             style={styles.submitBtn}
           />
 

@@ -12,3 +12,6 @@ export * from './ConfirmModal';
 export * from './PillSwitch';
 export * from './SegmentedPillControl';
 export * from './ConfettiCelebration';
+export * from './UserAvatar';
+export * from './UsernameInput';
+export * from './AvatarCropModal';

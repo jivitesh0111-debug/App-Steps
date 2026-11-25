@@ -55,6 +55,7 @@ import {
   ThemedRefreshControl,
   ConfirmModal,
   PillSwitch,
+  UserAvatar,
 } from '../../src/components/ui';
 import { OfflineBanner, SkeletonCard } from '../../src/components';
 import { useTheme } from '../../src/context/ThemeContext';
@@ -831,6 +832,13 @@ export default function GroupDetailScreen() {
                         )}
                       </View>
 
+                      {/* Member Avatar */}
+                      <UserAvatar
+                        avatarUrl={member.avatar_url}
+                        displayName={member.display_name}
+                        size={38}
+                      />
+
                       {/* Member Info */}
                       <View style={styles.memberInfoCol}>
                         <View style={styles.memberNameRow}>
@@ -840,6 +848,15 @@ export default function GroupDetailScreen() {
                           >
                             {member.display_name}
                           </Text>
+
+                          {member.username ? (
+                            <Text
+                              style={[styles.memberUsernameText, { color: colors.textTertiary }]}
+                              numberOfLines={1}
+                            >
+                              @{member.username}
+                            </Text>
+                          ) : null}
 
                           {isYou ? (
                             <View style={[styles.youPill, { backgroundColor: colors.limeSoft }]}>
@@ -1327,6 +1344,10 @@ const styles = StyleSheet.create({
   memberNameText: {
     fontSize: 14,
     lineHeight: 18,
+  },
+  memberUsernameText: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   youPill: {
     paddingHorizontal: 6,
