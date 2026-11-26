@@ -42,6 +42,7 @@ import {
   transferGroupOwner,
   closeGroup,
   deleteClosedGroup,
+  startChallengeGroup,
   setShareMilestones,
   parseGroupError,
   isOfflineOrNetworkError,
@@ -90,6 +91,7 @@ export default function GroupDetailScreen() {
   );
   const [selectedMember, setSelectedMember] = useState<LeaderboardEntry | null>(null);
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+  const [isStartingGroup, setIsStartingGroup] = useState(false);
 
   const cacheKey = `group_detail_${user?.id || 'anonymous'}_${groupId}`;
 
@@ -375,6 +377,28 @@ export default function GroupDetailScreen() {
     }
   };
 
+  const handleStartGroup = () => {
+    guardOfflineWrite(async () => {
+      if (!groupId) return;
+      setIsStartingGroup(true);
+      setErrorMessage(null);
+      try {
+        const { error: startErr } = await startChallengeGroup(groupId);
+        if (startErr) {
+          setErrorMessage(startErr);
+        } else {
+          setActionSuccessMessage("Challenge started! Let's build.");
+          setTimeout(() => setActionSuccessMessage(null), 3500);
+          await onRefresh();
+        }
+      } catch (err: unknown) {
+        setErrorMessage(parseGroupError(err));
+      } finally {
+        setIsStartingGroup(false);
+      }
+    }, 'Connect to the internet to start this challenge group.');
+  };
+
   if (isLoading && !overview) {
     return (
       <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]} edges={['top', 'left', 'right']}>
@@ -464,13 +488,16 @@ export default function GroupDetailScreen() {
   }
 
   const isOwner = overview.my_role === 'owner';
-  const isUpcoming = overview.status === 'upcoming';
+  const isWaiting = overview.status === 'waiting';
+  const isUpcoming = overview.status === 'upcoming' || isWaiting;
   const isActive = overview.status === 'active';
   const isClosed = overview.status === 'closed';
 
   const statusLabel =
     overview.status === 'active'
       ? 'OPEN'
+      : overview.status === 'waiting'
+      ? 'WAITING LOBBY'
       : overview.status === 'upcoming'
       ? 'UPCOMING'
       : overview.status === 'completed'
@@ -480,7 +507,7 @@ export default function GroupDetailScreen() {
   const statusVariant =
     overview.status === 'active'
       ? 'lime'
-      : overview.status === 'upcoming'
+      : overview.status === 'waiting' || overview.status === 'upcoming'
       ? 'blue'
       : 'neutral';
 
@@ -621,10 +648,137 @@ export default function GroupDetailScreen() {
           </View>
         </View>
 
+        {/* Waiting Lobby Status Card */}
+        {isWaiting ? (
+          <View style={styles.waitingLobbySection}>
+            <View style={[styles.waitingLobbyCard, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}>
+              <View style={styles.waitingLobbyHeader}>
+                <View style={[styles.waitingLobbyBadge, { backgroundColor: colors.blueSoft }]}>
+                  <Feather name="clock" size={14} color={colors.blue} />
+                  <Text
+                    style={[
+                      styles.waitingLobbyBadgeText,
+                      { color: colors.blue, fontFamily: typography.fontFamilies.bold },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    WAITING LOBBY
+                  </Text>
+                </View>
+
+                <Text
+                  style={[
+                    styles.rosterCountText,
+                    { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {overview.member_count < 2
+                    ? `${overview.member_count} / 2 minimum members joined`
+                    : `${overview.member_count} members ready`}
+                </Text>
+              </View>
+
+              {/* 1-Tap Copyable Invite Code */}
+              {activeInviteToken ? (
+                <View style={[styles.waitingInviteBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <View style={styles.waitingInviteHeader}>
+                    <Text
+                      style={[
+                        styles.waitingInviteLabel,
+                        { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold },
+                      ]}
+                    >
+                      ONE-TIME INVITE CODE
+                    </Text>
+                    <Pressable
+                      onPress={() => handleCopyInviteCode(activeInviteToken)}
+                      style={({ pressed }) => [
+                        styles.quickCopyBtn,
+                        {
+                          backgroundColor: copiedInvite ? colors.limeSoft : colors.surfaceTint,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Copy invite code"
+                    >
+                      <Feather
+                        name={copiedInvite ? 'check' : 'copy'}
+                        size={13}
+                        color={copiedInvite ? (isDark ? colors.lime : '#2D6B10') : colors.textPrimary}
+                      />
+                      <Text
+                        style={[
+                          styles.quickCopyBtnText,
+                          {
+                            color: copiedInvite ? (isDark ? colors.lime : '#2D6B10') : colors.textPrimary,
+                            fontFamily: typography.fontFamilies.semiBold,
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {copiedInvite ? 'Copied' : 'Copy Code'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <Text
+                    style={[styles.tokenMonospaceText, { color: colors.textPrimary }]}
+                    numberOfLines={1}
+                    selectable
+                  >
+                    {activeInviteToken}
+                  </Text>
+                </View>
+              ) : isOwner ? (
+                <View style={styles.waitingRevealWrap}>
+                  <AppButton
+                    title="Reveal Invite Code"
+                    variant="secondary"
+                    size="sm"
+                    onPress={() =>
+                      guardOfflineWrite(() => {
+                        setIsTokenRevealed(true);
+                        setModalType('rotate');
+                      }, 'Connect to the internet to reveal or rotate the invite code.')
+                    }
+                    leftIcon={<Feather name="eye" size={14} color={colors.textPrimary} />}
+                  />
+                </View>
+              ) : null}
+
+              {/* Creator action vs Non-creator waiting status */}
+              {isOwner ? (
+                <View style={styles.creatorActionWrap}>
+                  <AppButton
+                    title="Start Challenge"
+                    variant="primary"
+                    size="lg"
+                    disabled={overview.member_count < 2 || isStartingGroup}
+                    isLoading={isStartingGroup}
+                    onPress={handleStartGroup}
+                  />
+                  {overview.member_count < 2 ? (
+                    <Text style={[styles.waitingHelperText, { color: colors.textSecondary }]}>
+                      Invite at least 1 more member to unlock starting this group.
+                    </Text>
+                  ) : null}
+                </View>
+              ) : (
+                <Text style={[styles.waitingHelperText, { color: colors.textSecondary }]}>
+                  {overview.member_count < 2
+                    ? 'Waiting for at least 2 members to join before the creator starts the sprint.'
+                    : 'Ready to start! Waiting for the group creator to begin the sprint.'}
+                </Text>
+              )}
+            </View>
+          </View>
+        ) : null}
+
         {/* 3. Flat Action & Settings Rows (Separated by 1dp Hairlines — No Nested Cards) */}
 
         {/* Invite Code Row */}
-        {isOwner && isUpcoming ? (
+        {isOwner && isUpcoming && !isWaiting ? (
           <View style={[styles.flatSectionRow, { borderTopColor: colors.border }]}>
             <View style={styles.flatRowHeader}>
               <View style={styles.flatRowTitleGroup}>
@@ -799,10 +953,13 @@ export default function GroupDetailScreen() {
               {leaderboard.map((member) => {
                 const isYou = member.user_id === user?.id;
                 const isRankOne = member.rank === 1;
-                const progressPct = Math.min(
-                  100,
-                  Math.round(((member.days_logged || 0) / overview.duration_days) * 100)
-                );
+                const progressPct =
+                  member.completion_pct !== undefined
+                    ? member.completion_pct
+                    : Math.min(
+                        100,
+                        Math.round(((member.days_logged || 0) / overview.duration_days) * 100)
+                      );
 
                 return (
                   <AppCard
@@ -1150,6 +1307,77 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: 18,
     gap: 12,
+  },
+  waitingLobbySection: {
+    paddingHorizontal: 24,
+    marginBottom: 8,
+  },
+  waitingLobbyCard: {
+    padding: 18,
+    borderRadius: 20,
+    borderWidth: 1,
+    gap: 14,
+  },
+  waitingLobbyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  waitingLobbyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  waitingLobbyBadgeText: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  rosterCountText: {
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  waitingInviteBox: {
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 8,
+  },
+  waitingInviteHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  waitingInviteLabel: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  quickCopyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  quickCopyBtnText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  creatorActionWrap: {
+    gap: 8,
+    marginTop: 4,
+  },
+  waitingHelperText: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  waitingRevealWrap: {
+    alignSelf: 'flex-start',
   },
   heroTopRow: {
     flexDirection: 'row',

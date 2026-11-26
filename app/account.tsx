@@ -3,12 +3,17 @@
  * Profile & Settings Screen adhering to App Steps Design Rules (Sections 8, 11, 12, 13, 14, 15):
  * - Clean editorial sectioned layout directly on colors.bg with 24dp horizontal padding.
  * - Identity Hero Section: 76x76dp UserAvatar, display_name, Code Blue @username badge,
- *   and email (internal user ID kept strictly hidden).
+ *   email (internal user ID kept strictly hidden), and standalone "Edit Profile" pill button.
  * - Edit Identity & Avatar Section: 1:1 image gallery upload (expo-image-picker), 4x2 grid
  *   of 8 geometric preset avatars with Acid Lime selection ring, live client username
  *   validation, and server-enforced 30-day cooldown banner with unlock date.
- * - Appearance & Theme Selector: draggable SegmentedPillControl (Light | Dark | System).
- * - Settings & Legal list separated by 1dp colors.border hairlines (no bento boxes).
+ * - Sub-Categorized Settings:
+ *   1. Appearance: draggable SegmentedPillControl (Light | Dark | System).
+ *   2. Motion & Experience: Reduce Animations (PillSwitch) and Haptic Feedback (PillSwitch).
+ *   3. Challenge Preferences: Default Sprint Duration (15 | 30 Days) and Account Timezone.
+ *   4. Data & Sync: Sync Profile & Projects (refresh-cw) and Clear Local Cache (database).
+ *   5. Account: Sign Out (log-out) and Delete Account & Data (trash-2 Coral).
+ * - Compact Legal Footer: Privacy Policy · Terms of Service · App Steps v1.0.0.
  * - ZERO emojis across the entire screen.
  * - ZERO stacked button text (numberOfLines={1}).
  */
@@ -23,6 +28,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -53,6 +59,7 @@ import {
   ThemedRefreshControl,
   ConfirmModal,
   SegmentedPillControl,
+  PillSwitch,
   UserAvatar,
   UsernameInput,
   AvatarCropModal,
@@ -61,7 +68,19 @@ import {
 export default function AccountScreen() {
   const router = useRouter();
   const { user, profile, refreshProfile, signOut } = useAuth();
-  const { colors, typography, isDark, themeMode, setThemeMode } = useTheme();
+  const {
+    colors,
+    typography,
+    isDark,
+    themeMode,
+    setThemeMode,
+    reduceAnimations,
+    setReduceAnimations,
+    hapticsEnabled,
+    setHapticsEnabled,
+    defaultSprintDays,
+    setDefaultSprintDays,
+  } = useTheme();
 
   // Refresh state
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -86,6 +105,12 @@ export default function AccountScreen() {
   const [identityError, setIdentityError] = useState<string | null>(null);
   const [isSavingIdentity, setIsSavingIdentity] = useState(false);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
+
+  // Data & Sync state
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncSuccess, setSyncSuccess] = useState(false);
+  const [isClearCacheModalVisible, setIsClearCacheModalVisible] = useState(false);
+  const [isClearingCache, setIsClearingCache] = useState(false);
 
   // Sign out confirmation modal state
   const [isSignOutModalVisible, setIsSignOutModalVisible] = useState(false);
@@ -279,6 +304,45 @@ export default function AccountScreen() {
     }
   };
 
+  // Sync Profile & Projects action
+  const handleSyncProfileAndProjects = async () => {
+    if (isSyncing || !user) return;
+    setIsSyncing(true);
+    try {
+      await refreshProfile();
+      const { data: projects } = await supabase
+        .from('projects')
+        .select('*')
+        .eq('user_id', user.id);
+
+      if (projects) {
+        await setCachedData(`dashboard_${user.id}`, { projects });
+      }
+
+      setSyncSuccess(true);
+      setTimeout(() => setSyncSuccess(false), 3000);
+    } catch (err: unknown) {
+      console.warn('[Account] Sync failed:', err);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Clear Local Cache confirmation action
+  const handleConfirmClearCache = async () => {
+    setIsClearingCache(true);
+    try {
+      await clearAllUserCaches();
+      setSaveSuccessMessage('Local cache cleared successfully.');
+      setTimeout(() => setSaveSuccessMessage(null), 3500);
+    } catch (err: unknown) {
+      console.warn('[Account] Failed to clear local cache:', err);
+    } finally {
+      setIsClearingCache(false);
+      setIsClearCacheModalVisible(false);
+    }
+  };
+
   // Sign out confirmation handlers
   const handleSignOutPress = () => {
     setIsSignOutModalVisible(true);
@@ -464,10 +528,36 @@ export default function AccountScreen() {
               </Text>
             </Pressable>
 
-            {/* Email */}
+            {/* Email (Strictly hides internal user ID) */}
             <Text style={[styles.emailText, { color: colors.textSecondary }]} numberOfLines={1}>
               {user?.email || 'No email registered'}
             </Text>
+
+            {/* Standalone Edit Profile Button */}
+            <Pressable
+              onPress={openEditIdentity}
+              style={({ pressed }) => [
+                styles.editProfileButton,
+                {
+                  backgroundColor: colors.surfaceTint,
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Edit Profile"
+            >
+              <Feather name="edit-2" size={14} color={colors.textPrimary} />
+              <Text
+                style={[
+                  styles.editProfileButtonText,
+                  { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                ]}
+                numberOfLines={1}
+              >
+                Edit Profile
+              </Text>
+            </Pressable>
           </View>
         </View>
 
@@ -657,7 +747,7 @@ export default function AccountScreen() {
         )}
 
         {/* ================================================================= */}
-        {/* C. Appearance & Theme Selector (Draggable SegmentedPillControl)   */}
+        {/* 1. Appearance & Theme Selector (Draggable SegmentedPillControl)   */}
         {/* ================================================================= */}
         <View style={styles.sectionWrap}>
           <Text
@@ -697,7 +787,7 @@ export default function AccountScreen() {
         </View>
 
         {/* ================================================================= */}
-        {/* D. Settings & Legal List (Separated by 1dp Hairlines)             */}
+        {/* 2. Motion & Experience Section                                    */}
         {/* ================================================================= */}
         <View style={styles.sectionWrap}>
           <Text
@@ -706,10 +796,116 @@ export default function AccountScreen() {
               { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
             ]}
           >
-            Account & Legal
+            Motion & Experience
           </Text>
 
           <View style={styles.hairlineList}>
+            {/* Reduce Animations Row */}
+            <View style={styles.navRow}>
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="zap-off" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Reduce Animations
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Minimize UI motion, spring physics, and confetti
+                  </Text>
+                </View>
+              </View>
+              <PillSwitch
+                value={reduceAnimations}
+                onValueChange={setReduceAnimations}
+                accessibilityLabel="Toggle reduce animations"
+              />
+            </View>
+
+            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+
+            {/* Haptic Feedback Row */}
+            <View style={styles.navRow}>
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="smartphone" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Haptic Feedback
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Tactile vibrations for taps and completions
+                  </Text>
+                </View>
+              </View>
+              <PillSwitch
+                value={hapticsEnabled}
+                onValueChange={setHapticsEnabled}
+                accessibilityLabel="Toggle haptic feedback"
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* ================================================================= */}
+        {/* 3. Challenge Preferences Section                                  */}
+        {/* ================================================================= */}
+        <View style={styles.sectionWrap}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
+          >
+            Challenge Preferences
+          </Text>
+
+          <View style={styles.hairlineList}>
+            {/* Default Sprint Duration Row */}
+            <View style={styles.sprintDurationWrap}>
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="clock" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Default Sprint Duration
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Preset length when creating new challenges
+                  </Text>
+                </View>
+              </View>
+
+              <SegmentedPillControl
+                options={[
+                  { value: '15', label: '15 Days' },
+                  { value: '30', label: '30 Days' },
+                ]}
+                value={String(defaultSprintDays)}
+                onChange={(val) => setDefaultSprintDays(Number(val) as 15 | 30)}
+                accessibilityLabel="Select default sprint duration"
+              />
+            </View>
+
+            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+
             {/* Account Timezone Row */}
             <View style={styles.navRow}>
               <View style={styles.navRowLeft}>
@@ -732,26 +928,41 @@ export default function AccountScreen() {
               </View>
               <View style={[styles.timezonePill, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}>
                 <Text style={[styles.timezonePillText, { color: colors.textSecondary }]}>
-                  {profile?.timezone_name || 'UTC'}
+                  {profile?.timezone_name || 'Asia/Kolkata'}
                 </Text>
               </View>
             </View>
+          </View>
+        </View>
 
-            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+        {/* ================================================================= */}
+        {/* 4. Data & Sync Section                                            */}
+        {/* ================================================================= */}
+        <View style={styles.sectionWrap}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
+          >
+            Data & Sync
+          </Text>
 
-            {/* Privacy Policy Row */}
+          <View style={styles.hairlineList}>
+            {/* Sync Profile & Projects Row */}
             <Pressable
               style={({ pressed }) => [
                 styles.navRow,
                 { opacity: pressed ? 0.75 : 1 },
               ]}
-              onPress={() => router.push('/privacy')}
+              onPress={handleSyncProfileAndProjects}
+              disabled={isSyncing}
               accessibilityRole="button"
-              accessibilityLabel="Read Privacy Policy"
+              accessibilityLabel="Sync profile and projects data"
             >
               <View style={styles.navRowLeft}>
                 <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
-                  <Feather name="shield" size={17} color={colors.textPrimary} />
+                  <Feather name="refresh-cw" size={17} color={colors.textPrimary} />
                 </View>
                 <View style={styles.navRowTextGroup}>
                   <Text
@@ -760,31 +971,56 @@ export default function AccountScreen() {
                       { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
                     ]}
                   >
-                    Privacy Policy
+                    Sync Profile & Projects
                   </Text>
                   <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
-                    Data handling & PostgreSQL RLS
+                    Refresh cloud data and update local storage
                   </Text>
                 </View>
               </View>
-              <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+              {isSyncing ? (
+                <ActivityIndicator size="small" color={isDark ? colors.lime : colors.textPrimary} />
+              ) : syncSuccess ? (
+                <View
+                  style={[
+                    styles.syncedBadge,
+                    {
+                      backgroundColor: colors.limeSoft,
+                      borderColor: colors.lime,
+                    },
+                  ]}
+                >
+                  <Feather name="check" size={11} color={isDark ? colors.lime : '#2D6B10'} />
+                  <Text
+                    style={[
+                      styles.syncedBadgeText,
+                      { color: isDark ? colors.lime : '#2D6B10', fontFamily: typography.fontFamilies.bold },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    Synced
+                  </Text>
+                </View>
+              ) : (
+                <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+              )}
             </Pressable>
 
             <View style={[styles.hairline, { backgroundColor: colors.border }]} />
 
-            {/* Terms of Service Row */}
+            {/* Clear Local Cache Row */}
             <Pressable
               style={({ pressed }) => [
                 styles.navRow,
                 { opacity: pressed ? 0.75 : 1 },
               ]}
-              onPress={() => router.push('/terms')}
+              onPress={() => setIsClearCacheModalVisible(true)}
               accessibilityRole="button"
-              accessibilityLabel="Read Terms of Service"
+              accessibilityLabel="Clear local cache"
             >
               <View style={styles.navRowLeft}>
                 <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
-                  <Feather name="file-text" size={17} color={colors.textPrimary} />
+                  <Feather name="database" size={17} color={colors.textPrimary} />
                 </View>
                 <View style={styles.navRowTextGroup}>
                   <Text
@@ -793,18 +1029,32 @@ export default function AccountScreen() {
                       { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
                     ]}
                   >
-                    Terms of Service
+                    Clear Local Cache
                   </Text>
                   <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
-                    Plain-language builder terms
+                    Free up device storage without logging out
                   </Text>
                 </View>
               </View>
               <Feather name="chevron-right" size={18} color={colors.textTertiary} />
             </Pressable>
+          </View>
+        </View>
 
-            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+        {/* ================================================================= */}
+        {/* 5. Account Section                                                */}
+        {/* ================================================================= */}
+        <View style={styles.sectionWrap}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
+          >
+            Account
+          </Text>
 
+          <View style={styles.hairlineList}>
             {/* Sign Out Row */}
             <Pressable
               style={({ pressed }) => [
@@ -871,6 +1121,38 @@ export default function AccountScreen() {
             </Pressable>
           </View>
         </View>
+
+        {/* ================================================================= */}
+        {/* Compact Legal Footer                                              */}
+        {/* ================================================================= */}
+        <View style={styles.legalFooter}>
+          <View style={styles.legalLinksRow}>
+            <Pressable
+              onPress={() => router.push('/privacy')}
+              accessibilityRole="link"
+              accessibilityLabel="Privacy Policy"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={[styles.legalLinkText, { color: colors.textSecondary }]}>
+                Privacy Policy
+              </Text>
+            </Pressable>
+            <Text style={[styles.legalDividerText, { color: colors.textTertiary }]}>·</Text>
+            <Pressable
+              onPress={() => router.push('/terms')}
+              accessibilityRole="link"
+              accessibilityLabel="Terms of Service"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={[styles.legalLinkText, { color: colors.textSecondary }]}>
+                Terms of Service
+              </Text>
+            </Pressable>
+          </View>
+          <Text style={[styles.appVersionText, { color: colors.textTertiary }]}>
+            App Steps v1.0.0
+          </Text>
+        </View>
       </ScrollView>
 
       {/* Themed Sign Out Confirmation Modal */}
@@ -884,6 +1166,19 @@ export default function AccountScreen() {
         isLoading={isSignOutLoading}
         onCancel={() => setIsSignOutModalVisible(false)}
         onConfirm={handleConfirmSignOut}
+      />
+
+      {/* Themed Clear Local Cache Confirmation Modal */}
+      <ConfirmModal
+        visible={isClearCacheModalVisible}
+        title="Clear Local Cache?"
+        description="This will clear locally stored project and log caches. Your account remains signed in, and fresh data will reload on your next visit."
+        confirmText="Clear Cache"
+        cancelText="Cancel"
+        confirmVariant="destructive"
+        isLoading={isClearingCache}
+        onCancel={() => setIsClearCacheModalVisible(false)}
+        onConfirm={handleConfirmClearCache}
       />
 
       {/* Delete Account Confirmation Modal */}
@@ -1116,6 +1411,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  editProfileButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginTop: 6,
+    alignSelf: 'flex-start',
+  },
+  editProfileButtonText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
 
   // Edit Identity Section Card
   editSectionCard: {
@@ -1262,6 +1572,12 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
 
+  // Sprint Duration Block inside Hairline List
+  sprintDurationWrap: {
+    paddingVertical: 14,
+    gap: 12,
+  },
+
   // Hairline List
   hairlineList: {
     marginTop: 4,
@@ -1309,6 +1625,45 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   timezonePillText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  syncedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  syncedBadgeText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+
+  // Compact Legal Footer
+  legalFooter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 28,
+    marginBottom: 24,
+    gap: 8,
+  },
+  legalLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  legalLinkText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  legalDividerText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  appVersionText: {
     fontSize: 12,
     lineHeight: 16,
   },

@@ -1,7 +1,11 @@
 /**
  * src/context/ThemeContext.tsx
- * Context provider and hook for App Steps theme management.
- * Supports 'light' | 'dark' | 'system' with AsyncStorage persistence and live OS scheme sync.
+ * Context provider and hook for App Steps theme and application preferences.
+ * Supports:
+ * - Theme Mode: 'light' | 'dark' | 'system' with AsyncStorage persistence and live OS scheme sync.
+ * - Reduce Animations toggle (persisted) combined with OS reduce-motion into effectiveReduceMotion.
+ * - Haptic Feedback toggle (persisted).
+ * - Default Sprint Duration (15 | 30 Days, persisted).
  */
 
 import React, {
@@ -28,6 +32,10 @@ import {
   THEME_STORAGE_KEY,
 } from '../theme';
 
+export const REDUCE_ANIMATIONS_STORAGE_KEY = '@app_steps_reduce_animations';
+export const HAPTICS_ENABLED_STORAGE_KEY = '@app_steps_haptics_enabled';
+export const DEFAULT_SPRINT_DAYS_STORAGE_KEY = '@app_steps_default_sprint_days';
+
 export interface ThemeContextValue {
   themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
@@ -37,7 +45,15 @@ export interface ThemeContextValue {
   spacing: typeof spacing;
   radii: typeof radii;
   reduceMotion: boolean;
+  reduceAnimations: boolean;
+  osReduceMotion: boolean;
+  effectiveReduceMotion: boolean;
+  hapticsEnabled: boolean;
+  defaultSprintDays: 15 | 30;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
+  setReduceAnimations: (enabled: boolean) => Promise<void>;
+  setHapticsEnabled: (enabled: boolean) => Promise<void>;
+  setDefaultSprintDays: (days: 15 | 30) => Promise<void>;
 }
 
 const defaultContextValue: ThemeContextValue = {
@@ -49,7 +65,15 @@ const defaultContextValue: ThemeContextValue = {
   spacing,
   radii,
   reduceMotion: false,
+  reduceAnimations: false,
+  osReduceMotion: false,
+  effectiveReduceMotion: false,
+  hapticsEnabled: true,
+  defaultSprintDays: 15,
   setThemeMode: async () => {},
+  setReduceAnimations: async () => {},
+  setHapticsEnabled: async () => {},
+  setDefaultSprintDays: async () => {},
 };
 
 export const ThemeContext = createContext<ThemeContextValue>(defaultContextValue);
@@ -65,7 +89,10 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
     () => Appearance.getColorScheme()
   );
   const [themeMode, setThemeModeState] = useState<ThemeMode>(initialMode ?? 'system');
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [reduceAnimations, setReduceAnimationsState] = useState<boolean>(false);
+  const [osReduceMotion, setOsReduceMotion] = useState<boolean>(false);
+  const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(true);
+  const [defaultSprintDays, setDefaultSprintDaysState] = useState<15 | 30>(15);
 
   // Synchronize system color scheme with native Appearance events
   useEffect(() => {
@@ -79,18 +106,32 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
 
   const systemColorScheme = hookColorScheme ?? appearanceScheme;
 
-  // Hydrate stored theme mode on mount
+  // Hydrate stored theme mode, animations, haptics, and default sprint duration on mount
   useEffect(() => {
     let isMounted = true;
-    AsyncStorage.getItem(THEME_STORAGE_KEY)
-      .then((stored) => {
-        if (!isMounted || !stored) return;
-        if (stored === 'light' || stored === 'dark' || stored === 'system') {
-          setThemeModeState(stored);
+    Promise.all([
+      AsyncStorage.getItem(THEME_STORAGE_KEY),
+      AsyncStorage.getItem(REDUCE_ANIMATIONS_STORAGE_KEY),
+      AsyncStorage.getItem(HAPTICS_ENABLED_STORAGE_KEY),
+      AsyncStorage.getItem(DEFAULT_SPRINT_DAYS_STORAGE_KEY),
+    ])
+      .then(([storedTheme, storedAnimations, storedHaptics, storedSprintDays]) => {
+        if (!isMounted) return;
+        if (storedTheme === 'light' || storedTheme === 'dark' || storedTheme === 'system') {
+          setThemeModeState(storedTheme);
+        }
+        if (storedAnimations !== null) {
+          setReduceAnimationsState(storedAnimations === 'true');
+        }
+        if (storedHaptics !== null) {
+          setHapticsEnabledState(storedHaptics === 'true');
+        }
+        if (storedSprintDays === '15' || storedSprintDays === '30') {
+          setDefaultSprintDaysState(Number(storedSprintDays) as 15 | 30);
         }
       })
       .catch((err) => {
-        console.warn('Failed to hydrate theme mode from AsyncStorage', err);
+        console.warn('Failed to hydrate settings from AsyncStorage', err);
       });
 
     return () => {
@@ -98,19 +139,19 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
     };
   }, []);
 
-  // Monitor reduce motion accessibility settings
+  // Monitor OS reduce motion accessibility settings
   useEffect(() => {
     let isMounted = true;
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
-        if (isMounted) setReduceMotion(enabled);
+        if (isMounted) setOsReduceMotion(enabled);
       })
       .catch(() => {});
 
     const subscription = AccessibilityInfo.addEventListener(
       'reduceMotionChanged',
       (enabled: boolean) => {
-        if (isMounted) setReduceMotion(enabled);
+        if (isMounted) setOsReduceMotion(enabled);
       }
     );
 
@@ -129,6 +170,38 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
     }
   }, []);
 
+  const setReduceAnimations = useCallback(async (enabled: boolean) => {
+    setReduceAnimationsState(enabled);
+    try {
+      await AsyncStorage.setItem(REDUCE_ANIMATIONS_STORAGE_KEY, String(enabled));
+    } catch (err) {
+      console.warn('Failed to save reduceAnimations to AsyncStorage', err);
+    }
+  }, []);
+
+  const setHapticsEnabled = useCallback(async (enabled: boolean) => {
+    setHapticsEnabledState(enabled);
+    try {
+      await AsyncStorage.setItem(HAPTICS_ENABLED_STORAGE_KEY, String(enabled));
+    } catch (err) {
+      console.warn('Failed to save hapticsEnabled to AsyncStorage', err);
+    }
+  }, []);
+
+  const setDefaultSprintDays = useCallback(async (days: 15 | 30) => {
+    setDefaultSprintDaysState(days);
+    try {
+      await AsyncStorage.setItem(DEFAULT_SPRINT_DAYS_STORAGE_KEY, String(days));
+    } catch (err) {
+      console.warn('Failed to save defaultSprintDays to AsyncStorage', err);
+    }
+  }, []);
+
+  const effectiveReduceMotion = useMemo(
+    () => reduceAnimations || osReduceMotion,
+    [reduceAnimations, osReduceMotion]
+  );
+
   const resolvedTheme: ResolvedTheme = useMemo(
     () => resolveTheme(themeMode, systemColorScheme),
     [themeMode, systemColorScheme]
@@ -146,10 +219,32 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
       typography,
       spacing,
       radii,
-      reduceMotion,
+      reduceMotion: effectiveReduceMotion,
+      reduceAnimations,
+      osReduceMotion,
+      effectiveReduceMotion,
+      hapticsEnabled,
+      defaultSprintDays,
       setThemeMode,
+      setReduceAnimations,
+      setHapticsEnabled,
+      setDefaultSprintDays,
     }),
-    [themeMode, resolvedTheme, isDark, colors, reduceMotion, setThemeMode]
+    [
+      themeMode,
+      resolvedTheme,
+      isDark,
+      colors,
+      effectiveReduceMotion,
+      reduceAnimations,
+      osReduceMotion,
+      hapticsEnabled,
+      defaultSprintDays,
+      setThemeMode,
+      setReduceAnimations,
+      setHapticsEnabled,
+      setDefaultSprintDays,
+    ]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

@@ -8,7 +8,7 @@ export type Json =
 
 export type ProjectStatus = 'active' | 'paused' | 'completed' | 'abandoned';
 export type ProjectCategory = 'software' | 'open_source' | 'learning' | 'design' | 'other';
-export type GroupStatus = 'upcoming' | 'active' | 'completed' | 'closed';
+export type GroupStatus = 'waiting' | 'upcoming' | 'active' | 'completed' | 'closed';
 export type MemberRole = 'owner' | 'member';
 export type AchievementKey =
   | 'first_log'
@@ -80,6 +80,7 @@ export interface Database {
           timezone_name: string;
           status: ProjectStatus;
           completed_at: string | null;
+          end_date?: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -94,6 +95,7 @@ export interface Database {
           timezone_name: string;
           status?: ProjectStatus;
           completed_at?: string | null;
+          end_date?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -108,6 +110,7 @@ export interface Database {
           timezone_name?: string;
           status?: ProjectStatus;
           completed_at?: string | null;
+          end_date?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -401,8 +404,12 @@ export interface Database {
         Returns: {
           user_id: string;
           display_name: string;
+          username?: string | null;
+          avatar_url?: string | null;
           role: MemberRole;
           days_logged: number;
+          completion_pct?: number;
+          current_streak?: number;
           rank: number;
           share_milestones: boolean;
           milestones_completed: number | null;
@@ -525,6 +532,10 @@ export interface Database {
       check_username_available: {
         Args: { p_username: string };
         Returns: boolean;
+      };
+      start_challenge_group: {
+        Args: { p_group_id: string };
+        Returns: Json;
       };
     };
     Enums: {

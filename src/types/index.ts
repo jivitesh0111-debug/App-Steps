@@ -33,6 +33,8 @@ export interface LeaderboardEntry {
   avatar_url?: string | null;
   role: 'owner' | 'member';
   days_logged: number;
+  completion_pct?: number;
+  current_streak?: number;
   rank: number;
   share_milestones: boolean;
   milestones_completed: number | null;

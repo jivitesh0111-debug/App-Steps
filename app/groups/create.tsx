@@ -39,8 +39,10 @@ import {
   createChallengeGroup,
   createAlignedProjectForGroup,
   getEligibleProjectsForGroup,
+  listMyGroups,
   parseGroupError,
 } from '../../src/services/groups.service';
+import { getCachedData, setCachedData } from '../../src/lib/offlineCache';
 import { AppButton, AppInput, AppCard, SegmentedPillControl } from '../../src/components/ui';
 import { DatePickerField } from '../../src/components';
 import { useTheme } from '../../src/context/ThemeContext';
@@ -61,7 +63,7 @@ export default function CreateChallengeGroupScreen() {
 
   const timezoneName = profile?.timezone_name || 'UTC';
   const todayDate = useMemo(() => getProjectTodayDate(timezoneName), [timezoneName]);
-  const minStartDate = useMemo(() => addDays(todayDate, 1), [todayDate]);
+  const minStartDate = todayDate;
   const maxStartDate = useMemo(() => addDays(todayDate, 365), [todayDate]);
 
   // Group Form State
@@ -69,11 +71,12 @@ export default function CreateChallengeGroupScreen() {
   const [nameError, setNameError] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [durationDays, setDurationDays] = useState<15 | 30>(15);
-  const [startDate, setStartDate] = useState(minStartDate);
+  const [startDate, setStartDate] = useState(todayDate);
   const [startDateError, setStartDateError] = useState<string | null>(null);
 
   // Existing Projects & Linking Mode
   const [userProjects, setUserProjects] = useState<Project[]>([]);
+  const [linkedProjectIds, setLinkedProjectIds] = useState<string[]>([]);
   const [projectMode, setProjectMode] = useState<'create' | 'select'>('create');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
 
@@ -96,30 +99,71 @@ export default function CreateChallengeGroupScreen() {
     groupName: string;
   } | null>(null);
 
-  // Fetch user projects for eligibility checking
+  // Hydrate user projects & active linked groups from cache and Supabase
   useEffect(() => {
     let ignore = false;
-    async function loadProjects() {
-      const { projects } = await listUserProjects();
-      if (!ignore) {
-        setUserProjects(projects);
+    async function loadProjectsAndGroups() {
+      if (user?.id) {
+        try {
+          const cached = await getCachedData<{ projects: Project[] } | Project[]>(`projects_${user.id}`);
+          const cachedList = Array.isArray(cached?.data) ? cached.data : cached?.data?.projects;
+          if (cachedList && cachedList.length > 0 && !ignore) {
+            setUserProjects(cachedList);
+          } else {
+            const dashCached = await getCachedData<{ projects: Project[] }>(`dashboard_${user.id}`);
+            if (dashCached?.data?.projects?.length && !ignore) {
+              setUserProjects(dashCached.data.projects);
+            }
+          }
+        } catch {
+          // Ignore cache read errors
+        }
+      }
+
+      try {
+        const [{ projects }, { groups: myGroups }] = await Promise.all([
+          listUserProjects(),
+          listMyGroups(),
+        ]);
+
+        if (!ignore) {
+          if (projects && projects.length > 0) {
+            setUserProjects(projects);
+            if (user?.id) {
+              setCachedData(`projects_${user.id}`, projects).catch(() => {});
+            }
+          }
+          const linked = (myGroups || [])
+            .filter((g) => g.status === 'waiting' || g.status === 'upcoming' || g.status === 'active')
+            .map((g) => g.my_project_id)
+            .filter(Boolean) as string[];
+          setLinkedProjectIds(linked);
+        }
+      } catch {
+        // Fall back to existing cached projects
       }
     }
-    loadProjects();
+    loadProjectsAndGroups();
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [user?.id]);
 
-  // Compute eligible existing projects based on current group settings
+  // Compute eligible existing projects based on duration, remaining days (>= 70%), and unlinked status
   const eligibleProjects = useMemo(() => {
     return getEligibleProjectsForGroup(
       userProjects,
       startDate,
       durationDays,
-      timezoneName
+      timezoneName,
+      linkedProjectIds
     );
-  }, [userProjects, startDate, durationDays, timezoneName]);
+  }, [userProjects, startDate, durationDays, timezoneName, linkedProjectIds]);
+
+  const resolvedProjectId =
+    selectedProjectId && eligibleProjects.some((p) => p.id === selectedProjectId)
+      ? selectedProjectId
+      : eligibleProjects[0]?.id || null;
 
   const handleNameChange = (text: string) => {
     setName(text);
@@ -178,11 +222,11 @@ export default function CreateChallengeGroupScreen() {
     }
 
     if (startDate < minStartDate) {
-      setStartDateError('Start date must be at least tomorrow.');
+      setStartDateError('Start date cannot be in the past.');
       return;
     }
 
-    let linkedProjectId = selectedProjectId;
+    let linkedProjectId = resolvedProjectId;
 
     if (projectMode === 'create') {
       const activeProjectName = projectName.trim() || trimmedName;
@@ -613,7 +657,7 @@ export default function CreateChallengeGroupScreen() {
               timezone={timezoneName}
               required
               error={startDateError}
-              helperText={`Challenge starts in timezone ${timezoneName}. Must be tomorrow or later.`}
+              helperText={`Challenge starts in timezone ${timezoneName}. Can be today or in the future.`}
             />
           </View>
 
@@ -635,7 +679,7 @@ export default function CreateChallengeGroupScreen() {
               ]}
               maxFontSizeMultiplier={1.3}
             >
-              Every group member links an individual project whose start date and duration match the group window exactly. Daily logs from your project feed your group leaderboard score.
+              All members start at 0% when the group begins &mdash; only daily logs recorded within the group&rsquo;s sprint dates count toward the leaderboard.
             </Text>
 
             {/* Project Mode Draggable Animated Pill Toggle */}
@@ -781,7 +825,7 @@ export default function CreateChallengeGroupScreen() {
                       ]}
                       maxFontSizeMultiplier={1.3}
                     >
-                      You don&rsquo;t have an active project starting on {formatDisplayDate(startDate)} with duration of {durationDays} days in {timezoneName}.
+                      You don&rsquo;t have an active project with at least {Math.ceil(durationDays * 0.7)} days remaining for this {durationDays}-day sprint. Switch to Create New Project to create one now.
                     </Text>
                     <AppButton
                       title="Switch to Create New Project"
@@ -792,7 +836,7 @@ export default function CreateChallengeGroupScreen() {
                   </View>
                 ) : (
                   eligibleProjects.map((p) => {
-                    const isSelected = selectedProjectId === p.id;
+                    const isSelected = resolvedProjectId === p.id;
                     return (
                       <TouchableOpacity
                         key={p.id}
@@ -824,16 +868,23 @@ export default function CreateChallengeGroupScreen() {
                           )}
                         </View>
                         <View style={styles.projectSelectInfo}>
-                          <Text
-                            style={[
-                              styles.projectSelectTitle,
-                              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
-                            ]}
-                            numberOfLines={1}
-                            maxFontSizeMultiplier={1.3}
-                          >
-                            {p.name}
-                          </Text>
+                          <View style={styles.projectSelectHeaderRow}>
+                            <Text
+                              style={[
+                                styles.projectSelectTitle,
+                                { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+                              ]}
+                              numberOfLines={1}
+                              maxFontSizeMultiplier={1.3}
+                            >
+                              {p.name}
+                            </Text>
+                            <View style={[styles.durationPill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                              <Text style={[styles.durationPillText, { color: colors.textSecondary, fontFamily: typography.fontFamilies.semiBold }]} numberOfLines={1}>
+                                {p.duration_days}d
+                              </Text>
+                            </View>
+                          </View>
                           <Text
                             style={[
                               styles.projectSelectMeta,
@@ -842,7 +893,7 @@ export default function CreateChallengeGroupScreen() {
                             numberOfLines={1}
                             maxFontSizeMultiplier={1.3}
                           >
-                            {p.category.toUpperCase()} • Starts {formatDisplayDate(p.start_date)}
+                            {p.category.toUpperCase()} • Started {formatDisplayDate(p.start_date)}
                           </Text>
                         </View>
                       </TouchableOpacity>
@@ -1094,6 +1145,23 @@ const styles = StyleSheet.create({
   },
   projectSelectInfo: {
     flex: 1,
+    gap: 2,
+  },
+  projectSelectHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  durationPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  durationPillText: {
+    fontSize: 11,
+    lineHeight: 15,
   },
   projectSelectTitle: {
     fontSize: 14,

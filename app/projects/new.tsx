@@ -47,7 +47,7 @@ const CATEGORIES: { label: string; value: ProjectCategory }[] = [
 export default function CreateProjectScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
-  const { colors, typography, isDark } = useTheme();
+  const { colors, typography, isDark, defaultSprintDays } = useTheme();
 
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const fieldPositions = useRef<Record<string, number>>({});
@@ -63,7 +63,9 @@ export default function CreateProjectScreen() {
   const [category, setCategory] = useState<ProjectCategory>('software');
   const [customCategory, setCustomCategory] = useState('');
   const [customCategoryError, setCustomCategoryError] = useState<string | null>(null);
-  const [durationDays, setDurationDays] = useState<15 | 30>(15);
+  const [userSelectedDuration, setUserSelectedDuration] = useState<15 | 30 | null>(null);
+  const durationDays: 15 | 30 = userSelectedDuration ?? defaultSprintDays ?? 15;
+  const setDurationDays = (days: 15 | 30) => setUserSelectedDuration(days);
   const [startDate, setStartDate] = useState(todayDate);
   const [startDateError, setStartDateError] = useState<string | null>(null);
 

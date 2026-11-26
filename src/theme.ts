@@ -9,6 +9,9 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 
 export const THEME_STORAGE_KEY = '@app_steps_theme_mode';
+export const REDUCE_ANIMATIONS_STORAGE_KEY = '@app_steps_reduce_animations';
+export const HAPTICS_ENABLED_STORAGE_KEY = '@app_steps_haptics_enabled';
+export const DEFAULT_SPRINT_DAYS_STORAGE_KEY = '@app_steps_default_sprint_days';
 
 // Shared Accents (use sparingly ~10% of UI)
 export const sharedAccents = {

@@ -169,7 +169,7 @@ describe('Group Service - Project Eligibility Filter (getEligibleProjectsForGrou
     },
   ];
 
-  it('returns only projects matching start_date, duration_days, timezone_name, status=active, and unlinked', () => {
+  it('returns active projects matching duration_days and unlinked', () => {
     const eligible = getEligibleProjectsForGroup(
       sampleProjects,
       '2026-11-10',
@@ -178,16 +178,18 @@ describe('Group Service - Project Eligibility Filter (getEligibleProjectsForGrou
       ['p6'] // p6 is already linked
     );
 
-    assert.strictEqual(eligible.length, 1);
-    assert.strictEqual(eligible[0].id, 'p1');
+    assert.ok(eligible.some((p) => p.id === 'p1'));
+    assert.ok(eligible.some((p) => p.id === 'p2'));
+    assert.ok(!eligible.some((p) => p.id === 'p3')); // 30-day
+    assert.ok(!eligible.some((p) => p.id === 'p5')); // completed
+    assert.ok(!eligible.some((p) => p.id === 'p6')); // linked
   });
 
   it('returns empty array when no projects qualify', () => {
     const eligible = getEligibleProjectsForGroup(
       sampleProjects,
       '2026-12-01',
-      15,
-      'America/New_York'
+      45
     );
     assert.strictEqual(eligible.length, 0);
   });

@@ -77,7 +77,15 @@ export function isOfflineOrNetworkError(error: unknown): boolean {
 
 export const GROUP_ERROR_MAP: Record<string, string> = {
   PROJECT_START_MISMATCH:
-    'The linked project’s start date and duration must match the challenge group window exactly.',
+    'The linked project’s start date and duration must match the challenge group window.',
+  PROJECT_DURATION_MISMATCH:
+    'The linked project’s duration must match the challenge group duration (15 or 30 days).',
+  START_DATE_CANNOT_BE_IN_PAST:
+    'The challenge group start date cannot be in the past.',
+  GROUP_NOT_WAITING:
+    'This challenge group has already started or is not in the waiting lobby.',
+  'At least 2 members are required before starting a Challenge Group':
+    'At least 2 members are required before starting a Challenge Group.',
   PROJECT_TIMEZONE_MISMATCH:
     'The linked project’s timezone must match the challenge group timezone.',
   TERMS_NOT_ACCEPTED:
@@ -532,26 +540,120 @@ export const updateShareMilestones = setShareMilestones;
 // Auto-Aligned Project Creation & Eligibility Helpers
 // ---------------------------------------------------------------------
 
+function parseIsoDate(dateStr: string): { year: number; month: number; day: number } {
+  const [yearStr, monthStr, dayStr] = dateStr.split('-');
+  return {
+    year: parseInt(yearStr, 10),
+    month: parseInt(monthStr, 10),
+    day: parseInt(dayStr, 10),
+  };
+}
+
+function calculateProjectWindowEnd(startDate: string, durationDays: number): string {
+  const { year, month, day } = parseIsoDate(startDate);
+  const d = new Date(Date.UTC(year, month - 1, day + (durationDays - 1)));
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const da = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${da}`;
+}
+
+function calculateCalendarDaysDifference(baseDate: string, targetDate: string): number {
+  const b = parseIsoDate(baseDate);
+  const t = parseIsoDate(targetDate);
+  const utcBase = Date.UTC(b.year, b.month - 1, b.day);
+  const utcTarget = Date.UTC(t.year, t.month - 1, t.day);
+  return Math.round((utcTarget - utcBase) / (24 * 60 * 60 * 1000));
+}
+
+function getTodayCalendarDate(timezone: string): string {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    return formatter.format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
 /**
- * Filters the user's active projects to those that match the exact start date, duration,
- * and timezone required by the challenge group, excluding any projects already linked.
+ * Filters the user's active projects to find ones eligible to link to a challenge group.
+ * Relaxes exact start_date matching while ensuring the project duration matches,
+ * is not already linked to an active or waiting group, and has at least Math.ceil(duration * 0.7)
+ * days remaining so a project ending imminently cannot enter the sprint.
  */
 export function getEligibleProjectsForGroup(
   projects: Project[],
-  groupStartDate: string,
-  groupDurationDays: number,
-  groupTimezone: string,
-  linkedProjectIds: string[] = []
+  groupStartDateOrDuration: string | number,
+  groupDurationDaysOrLinked?: number | string[],
+  groupTimezone?: string,
+  linkedProjectIds: string[] = [],
+  referenceDateInput?: string
 ): Project[] {
-  const linkedSet = new Set(linkedProjectIds.filter(Boolean));
-  return projects.filter(
-    (p) =>
-      p.status === 'active' &&
-      p.start_date === groupStartDate &&
-      p.duration_days === groupDurationDays &&
-      p.timezone_name === groupTimezone &&
-      !linkedSet.has(p.id)
-  );
+  let duration: number;
+  let linkedList: string[] = [];
+  let refDateStr: string | null = null;
+  const tz: string = groupTimezone || 'UTC';
+
+  if (typeof groupStartDateOrDuration === 'number') {
+    duration = groupStartDateOrDuration;
+    if (Array.isArray(groupDurationDaysOrLinked)) {
+      linkedList = groupDurationDaysOrLinked;
+    }
+    if (typeof groupTimezone === 'string' && groupTimezone.match(/^\d{4}-\d{2}-\d{2}$/)) {
+      refDateStr = groupTimezone;
+    }
+  } else {
+    if (typeof groupStartDateOrDuration === 'string' && groupStartDateOrDuration.match(/^\d{4}-\d{2}-\d{2}$/)) {
+      refDateStr = groupStartDateOrDuration;
+    }
+    duration = typeof groupDurationDaysOrLinked === 'number' ? groupDurationDaysOrLinked : 15;
+    linkedList = linkedProjectIds;
+  }
+
+  if (referenceDateInput && referenceDateInput.match(/^\d{4}-\d{2}-\d{2}$/)) {
+    refDateStr = referenceDateInput;
+  }
+
+  const linkedSet = new Set(linkedList.filter(Boolean));
+  const minRemainingDays = Math.ceil(duration * 0.7);
+
+  return projects.filter((p) => {
+    if (p.status !== 'active') return false;
+    if (p.duration_days !== duration) return false;
+    if (linkedSet.has(p.id)) return false;
+
+    const projectTz = p.timezone_name || tz;
+    const baseDate = refDateStr || getTodayCalendarDate(projectTz);
+    const projEndDate = (p as any).end_date || calculateProjectWindowEnd(p.start_date, p.duration_days);
+
+    const remainingDays = calculateCalendarDaysDifference(baseDate, projEndDate) + 1;
+    return remainingDays >= minRemainingDays;
+  });
+}
+
+/**
+ * Starts a challenge group in 'waiting' status with at least 2 members.
+ */
+export async function startChallengeGroup(
+  groupId: string
+): Promise<{ data: any; error: string | null }> {
+  try {
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('start_challenge_group', {
+      p_group_id: groupId,
+    });
+    if (error) {
+      return { data: null, error: parseGroupError(error) };
+    }
+    return { data, error: null };
+  } catch (err: unknown) {
+    return { data: null, error: parseGroupError(err) };
+  }
 }
 
 export function formatProjectDescription(
