@@ -234,9 +234,9 @@ describe('Create & Join Group Screen Specifications', () => {
     assert.ok(joinSrc.includes('durationPill'));
   });
 
-  it('renders Waiting Lobby card on Group Detail screen', () => {
-    assert.ok(detailSrc.includes('waitingLobbyCard'));
-    assert.ok(detailSrc.includes('WAITING LOBBY'));
+  it('renders Waiting Lobby section on Group Detail screen', () => {
+    assert.ok(detailSrc.includes('waitingLobbyHeader'));
+    assert.ok(detailSrc.includes('Waiting Lobby'));
     assert.ok(detailSrc.includes('Start Challenge'));
     assert.ok(detailSrc.includes('Invite at least 1 more member to unlock starting this group'));
     assert.ok(detailSrc.includes('startChallengeGroup'));

@@ -12,10 +12,20 @@ export type GroupStatus = 'waiting' | 'upcoming' | 'active' | 'completed' | 'clo
 export type MemberRole = 'owner' | 'member';
 export type AchievementKey =
   | 'first_log'
+  | 'first_log_created'
   | 'first_milestone'
   | 'seven_days_logged'
   | 'first_project_completed'
-  | 'first_group_completed';
+  | 'first_project'
+  | 'first_group_completed'
+  | 'group_join'
+  | 'sprint_complete'
+  | 'streak_3'
+  | 'streak_5'
+  | 'streak_7'
+  | 'streak_15'
+  | 'streak_30'
+  | (string & {});
 
 export interface Database {
   public: {

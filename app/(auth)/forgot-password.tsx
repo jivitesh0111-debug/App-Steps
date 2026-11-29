@@ -30,6 +30,7 @@ import { Feather } from '@expo/vector-icons';
 import { AppButton, AppInput, OtpInput } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useErrorScroll } from '../../src/hooks/useErrorScroll';
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
@@ -47,6 +48,7 @@ export default function ForgotPasswordScreen() {
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(errorMessage);
   const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
@@ -81,6 +83,7 @@ export default function ForgotPasswordScreen() {
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
       setErrorMessage('Please enter a valid email address.');
+      scrollToError();
       return;
     }
 
@@ -91,6 +94,7 @@ export default function ForgotPasswordScreen() {
 
       if (error) {
         setErrorMessage(error.message);
+        scrollToError();
       } else {
         setStep(2);
         setCooldown(60);
@@ -101,6 +105,7 @@ export default function ForgotPasswordScreen() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An error occurred while sending reset code.';
       setErrorMessage(msg);
+      scrollToError();
     } finally {
       setIsLoading(false);
     }
@@ -125,6 +130,7 @@ export default function ForgotPasswordScreen() {
         } else {
           setErrorMessage(error.message);
         }
+        scrollToError();
       } else {
         setCooldown(60);
         setStatusMessage(`A new 6-digit code has been sent to ${trimmedEmail}`);
@@ -132,6 +138,7 @@ export default function ForgotPasswordScreen() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error resending reset code.';
       setErrorMessage(msg);
+      scrollToError();
     } finally {
       setIsResending(false);
     }
@@ -146,17 +153,20 @@ export default function ForgotPasswordScreen() {
     const trimmedCode = otpCode.trim();
     if (trimmedCode.length !== 6) {
       setErrorMessage('Please enter the full 6-digit reset code.');
+      scrollToError();
       return;
     }
 
     const pwdErr = validatePassword(newPassword);
     if (pwdErr) {
       setPasswordError(pwdErr);
+      scrollToError();
       return;
     }
 
     if (newPassword !== confirmPassword) {
       setErrorMessage('Passwords do not match.');
+      scrollToError();
       return;
     }
 
@@ -178,6 +188,7 @@ export default function ForgotPasswordScreen() {
 
         if (otpError) {
           setErrorMessage(otpError.message);
+          scrollToError();
           setIsLoading(false);
           return;
         }
@@ -190,6 +201,7 @@ export default function ForgotPasswordScreen() {
 
       if (updateError) {
         setErrorMessage(updateError.message);
+        scrollToError();
         setIsLoading(false);
         return;
       }
@@ -207,6 +219,7 @@ export default function ForgotPasswordScreen() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An error occurred while resetting password.';
       setErrorMessage(msg);
+      scrollToError();
       setIsLoading(false);
     }
   };
@@ -219,6 +232,7 @@ export default function ForgotPasswordScreen() {
         style={styles.keyboardView}
       >
         <ScrollView
+          ref={scrollViewRef}
           contentContainerStyle={styles.scrollContainer}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -283,7 +297,10 @@ export default function ForgotPasswordScreen() {
 
           {/* Error Banner */}
           {errorMessage ? (
-            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+            <View
+              onLayout={registerErrorY}
+              style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}
+            >
               <Feather name="alert-circle" size={16} color={colors.coral} style={styles.bannerIcon} />
               <Text style={[typography.bodyS, { color: colors.coral, flex: 1, fontWeight: '500' }]}>
                 {errorMessage}

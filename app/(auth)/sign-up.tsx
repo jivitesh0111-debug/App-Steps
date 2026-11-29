@@ -9,7 +9,7 @@
  * - AppButton (Acid Lime #C6F36B with #242424 Ink text).
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -31,11 +31,11 @@ import { setPendingOAuthConsent, clearPendingOAuthConsent } from '../../src/lib/
 import { validateUsername } from '../../src/lib/avatars';
 import { GOOGLE_LOGIN_ENABLED } from '../../src/config';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useErrorScroll } from '../../src/hooks/useErrorScroll';
 
 export default function SignUpScreen() {
   const router = useRouter();
   const { colors, typography, isDark, reduceMotion } = useTheme();
-  const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
@@ -51,6 +51,7 @@ export default function SignUpScreen() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [confirmPasswordError, setConfirmPasswordError] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(errorMessage);
   const [existingAccountEmail, setExistingAccountEmail] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<'google' | 'github' | null>(null);
@@ -78,15 +79,9 @@ export default function SignUpScreen() {
   const showError = (msg: string | null) => {
     setErrorMessage(msg);
     if (msg) {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      scrollToError();
     }
   };
-
-  useEffect(() => {
-    if (errorMessage) {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
-    }
-  }, [errorMessage]);
 
   const validatePassword = (pass: string): string | null => {
     if (/\s/.test(pass)) {
@@ -270,7 +265,10 @@ export default function SignUpScreen() {
 
             {/* Error Banner */}
             {errorMessage ? (
-              <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <View
+                onLayout={registerErrorY}
+                style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}
+              >
                 <Feather name="alert-circle" size={16} color={colors.coral} style={styles.errorIcon} />
                 <View style={styles.errorTextCol}>
                   <Text style={[typography.bodyS, { color: colors.coral, fontWeight: '500' }]}>

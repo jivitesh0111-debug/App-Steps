@@ -41,6 +41,7 @@ import {
 import { getCachedData, setCachedData } from '../../src/lib/offlineCache';
 import { AppButton, AppInput, SegmentedPillControl } from '../../src/components/ui';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useErrorScroll } from '../../src/hooks/useErrorScroll';
 import { Project, ProjectCategory, GroupInvitePreview } from '../../src/types';
 
 const CATEGORIES: { label: string; value: ProjectCategory }[] = [
@@ -79,6 +80,9 @@ export default function JoinChallengeGroupScreen() {
   // Joining Submission State
   const [isJoining, setIsJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+
+  const activeError = joinError || previewError || projectNameError || customCategoryError;
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(activeError);
 
   // Fetch user projects & active linked groups from cache and Supabase
   useEffect(() => {
@@ -148,6 +152,7 @@ export default function JoinChallengeGroupScreen() {
     const cleanToken = tokenInput.trim();
     if (!cleanToken) {
       setPreviewError('Please paste or type an invite code.');
+      scrollToError('tokenInput');
       return;
     }
 
@@ -159,6 +164,7 @@ export default function JoinChallengeGroupScreen() {
       const { preview, error } = await previewGroupInvite(cleanToken);
       if (error || !preview) {
         setPreviewError(error || 'Failed to resolve group invite.');
+        scrollToError('tokenInput');
         setPreviewData(null);
       } else {
         setPreviewData(preview);
@@ -166,6 +172,7 @@ export default function JoinChallengeGroupScreen() {
       }
     } catch (err: unknown) {
       setPreviewError(parseGroupError(err));
+      scrollToError('tokenInput');
       setPreviewData(null);
     } finally {
       setIsPreviewing(false);
@@ -184,22 +191,26 @@ export default function JoinChallengeGroupScreen() {
       const activeProjectName = projectName.trim();
       if (activeProjectName.length < 1 || activeProjectName.length > 80) {
         setProjectNameError('Project name must be between 1 and 80 characters.');
+        scrollToError('projectName');
         return;
       }
       if (projectCategory === 'other' && customCategory.trim().length < 2) {
         setCustomCategoryError('Please specify your custom category (at least 2 characters).');
+        scrollToError('customCategory');
         return;
       }
       linkedProjectId = null;
     } else {
       if (!linkedProjectId) {
         setJoinError('Please select an eligible project to link to this group.');
+        scrollToError('joinError');
         return;
       }
     }
 
     if (!user?.id) {
       setJoinError('You must be signed in to join a challenge group.');
+      scrollToError('joinError');
       return;
     }
 
@@ -221,6 +232,7 @@ export default function JoinChallengeGroupScreen() {
 
         if (projErr || !project) {
           setJoinError(projErr || 'Failed to create matching project.');
+          scrollToError('joinError');
           setIsJoining(false);
           return;
         }
@@ -230,6 +242,7 @@ export default function JoinChallengeGroupScreen() {
 
       if (!linkedProjectId) {
         setJoinError('Failed to resolve linked project.');
+        scrollToError('joinError');
         setIsJoining(false);
         return;
       }
@@ -242,6 +255,7 @@ export default function JoinChallengeGroupScreen() {
 
       if (groupErr || !data?.success) {
         setJoinError(groupErr || 'Failed to join challenge group.');
+        scrollToError('joinError');
         setIsJoining(false);
         return;
       }
@@ -250,6 +264,7 @@ export default function JoinChallengeGroupScreen() {
       router.replace(`/groups/${data.group_id}`);
     } catch (err: unknown) {
       setJoinError(parseGroupError(err));
+      scrollToError('joinError');
       setIsJoining(false);
     }
   };
@@ -289,6 +304,7 @@ export default function JoinChallengeGroupScreen() {
         </View>
 
         <ScrollView
+          ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
@@ -320,7 +336,7 @@ export default function JoinChallengeGroupScreen() {
           </View>
 
           {/* Token Input Section */}
-          <View style={styles.sectionBlock}>
+          <View onLayout={registerErrorY('tokenInput')} style={styles.sectionBlock}>
             <View style={styles.fieldGroup}>
               <AppInput
                 label="Invite Code"
@@ -561,7 +577,7 @@ export default function JoinChallengeGroupScreen() {
 
                   {projectMode === 'create' ? (
                     <View style={styles.inlineProjectForm}>
-                      <View style={styles.fieldGroup}>
+                      <View onLayout={registerErrorY('projectName')} style={styles.fieldGroup}>
                         <AppInput
                           label="Project Name *"
                           placeholder="e.g. My Sprint Focus"
@@ -623,7 +639,7 @@ export default function JoinChallengeGroupScreen() {
                       </View>
 
                       {projectCategory === 'other' ? (
-                        <View style={styles.fieldGroup}>
+                        <View onLayout={registerErrorY('customCategory')} style={styles.fieldGroup}>
                           <AppInput
                             label="Custom Category Name *"
                             placeholder="e.g. Writing, Fitness, Music"
@@ -771,6 +787,7 @@ export default function JoinChallengeGroupScreen() {
 
                   {joinError ? (
                     <View
+                      onLayout={registerErrorY('joinError')}
                       style={[
                         styles.joinErrorBanner,
                         { backgroundColor: colors.coralSoft, borderColor: colors.coral },

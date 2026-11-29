@@ -2,7 +2,8 @@
  * src/components/ui/AvatarCropModal.tsx
  * Instagram/Discord-style circular avatar cropper modal:
  * - Full-screen themed surface (colors.bg) with 56dp header bar (Cancel / Adjust Photo / Done)
- * - 280x280dp interactive viewport supporting 1-finger pan + 2-finger pinch zoom + -/+ zoom controls (1.0x - 3.0x)
+ * - 280x280dp interactive viewport supporting 1-finger pan + 2-finger pinch zoom + -/+ zoom controls (1.0x - 4.0x)
+ * - Native gestures via react-native-gesture-handler (GestureDetector, Gesture.Simultaneous)
  * - Circular SVG mask & Acid Lime (#C6F36B) guide ring
  * - Exports 512x512 JPEG + base64 via expo-image-manipulator
  * - ZERO emojis
@@ -13,13 +14,16 @@ import {
   ActivityIndicator,
   Image,
   Modal,
-  PanResponder,
-  PanResponderInstance,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
@@ -52,15 +56,6 @@ export interface AvatarCropModalProps {
 const VIEWPORT = AVATAR_CROP_VIEWPORT_SIZE;
 const ZOOM_STEP = 0.25;
 
-function getTouchDistance(
-  touches: readonly { pageX: number; pageY: number }[]
-): number {
-  if (touches.length < 2) return 0;
-  const dx = touches[1].pageX - touches[0].pageX;
-  const dy = touches[1].pageY - touches[0].pageY;
-  return Math.hypot(dx, dy);
-}
-
 interface AvatarCropContentProps {
   imageUri: string;
   initialWidth?: number | null;
@@ -87,33 +82,18 @@ function AvatarCropContent({
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isExporting, setIsExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [panResponder, setPanResponder] = useState<PanResponderInstance | null>(null);
 
-  const gestureStateRef = useRef({
-    zoom: AVATAR_CROP_MIN_ZOOM,
-    offsetX: 0,
-    offsetY: 0,
-    imgWidth: initialWidth || 0,
-    imgHeight: initialHeight || 0,
-  });
+  const savedPanX = useRef<number>(0);
+  const savedPanY = useRef<number>(0);
+  const savedScale = useRef<number>(AVATAR_CROP_MIN_ZOOM);
 
-  const panAnchorRef = useRef({
-    startOffsetX: 0,
-    startOffsetY: 0,
-    isPinching: false,
-    initialPinchDist: 0,
-    startZoom: AVATAR_CROP_MIN_ZOOM,
-  });
+  const currentScaleRef = useRef<number>(AVATAR_CROP_MIN_ZOOM);
+  const currentPanRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   useEffect(() => {
-    gestureStateRef.current = {
-      zoom,
-      offsetX: offset.x,
-      offsetY: offset.y,
-      imgWidth: imgSize?.width || 0,
-      imgHeight: imgSize?.height || 0,
-    };
-  }, [zoom, offset, imgSize]);
+    currentScaleRef.current = zoom;
+    currentPanRef.current = offset;
+  }, [zoom, offset]);
 
   // Resolve natural pixel dimensions asynchronously
   useEffect(() => {
@@ -138,114 +118,92 @@ function AvatarCropContent({
     };
   }, [imageUri, initialWidth, initialHeight]);
 
-  // Configure PanResponder inside effect (matching SegmentedPillControl pattern)
+  const [composedGesture, setComposedGesture] = useState<any>(null);
+
+  // Configure native gestures inside useEffect so refs are accessed strictly outside render phase
   useEffect(() => {
-    const pr = PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (evt) => {
-        const touches = evt.nativeEvent.touches;
-        const current = gestureStateRef.current;
+    const panGesture = Gesture.Pan()
+      .runOnJS(true)
+      .onStart(() => {
+        savedPanX.current = currentPanRef.current.x;
+        savedPanY.current = currentPanRef.current.y;
+      })
+      .onUpdate((e) => {
+        if (!imgSize || imgSize.width <= 0 || imgSize.height <= 0) return;
+        const rawX = savedPanX.current + e.translationX;
+        const rawY = savedPanY.current + e.translationY;
 
-        panAnchorRef.current = {
-          startOffsetX: current.offsetX,
-          startOffsetY: current.offsetY,
-          isPinching: touches.length >= 2,
-          initialPinchDist: touches.length >= 2 ? getTouchDistance(touches) : 0,
-          startZoom: current.zoom,
-        };
-      },
-      onPanResponderMove: (evt, gs) => {
-        const { imgWidth, imgHeight } = gestureStateRef.current;
-        if (imgWidth <= 0 || imgHeight <= 0) return;
-
-        const touches = evt.nativeEvent.touches;
-
-        if (touches.length >= 2) {
-          const dist = getTouchDistance(touches);
-          if (!panAnchorRef.current.isPinching) {
-            panAnchorRef.current.isPinching = true;
-            panAnchorRef.current.initialPinchDist = dist;
-            panAnchorRef.current.startZoom = gestureStateRef.current.zoom;
-            panAnchorRef.current.startOffsetX = gestureStateRef.current.offsetX;
-            panAnchorRef.current.startOffsetY = gestureStateRef.current.offsetY;
-            return;
-          }
-
-          if (panAnchorRef.current.initialPinchDist > 0) {
-            const ratio = dist / panAnchorRef.current.initialPinchDist;
-            const nextZoom = Math.min(
-              AVATAR_CROP_MAX_ZOOM,
-              Math.max(AVATAR_CROP_MIN_ZOOM, panAnchorRef.current.startZoom * ratio)
-            );
-            const clamped = clampAvatarCropOffset({
-              imageWidth: imgWidth,
-              imageHeight: imgHeight,
-              zoom: nextZoom,
-              offsetX: gestureStateRef.current.offsetX,
-              offsetY: gestureStateRef.current.offsetY,
-              viewportSize: VIEWPORT,
-            });
-
-            gestureStateRef.current.zoom = nextZoom;
-            gestureStateRef.current.offsetX = clamped.offsetX;
-            gestureStateRef.current.offsetY = clamped.offsetY;
-            setZoom(nextZoom);
-            setOffset({ x: clamped.offsetX, y: clamped.offsetY });
-          }
-          return;
-        }
-
-        // 1-finger pan
-        if (panAnchorRef.current.isPinching) {
-          panAnchorRef.current.isPinching = false;
-          panAnchorRef.current.startOffsetX = gestureStateRef.current.offsetX - gs.dx;
-          panAnchorRef.current.startOffsetY = gestureStateRef.current.offsetY - gs.dy;
-        }
-
-        const rawX = panAnchorRef.current.startOffsetX + gs.dx;
-        const rawY = panAnchorRef.current.startOffsetY + gs.dy;
         const clamped = clampAvatarCropOffset({
-          imageWidth: imgWidth,
-          imageHeight: imgHeight,
-          zoom: gestureStateRef.current.zoom,
+          imageWidth: imgSize.width,
+          imageHeight: imgSize.height,
+          zoom: currentScaleRef.current,
           offsetX: rawX,
           offsetY: rawY,
           viewportSize: VIEWPORT,
         });
 
-        gestureStateRef.current.offsetX = clamped.offsetX;
-        gestureStateRef.current.offsetY = clamped.offsetY;
+        currentPanRef.current = { x: clamped.offsetX, y: clamped.offsetY };
         setOffset({ x: clamped.offsetX, y: clamped.offsetY });
-      },
-      onPanResponderRelease: () => {
-        panAnchorRef.current.isPinching = false;
-      },
-      onPanResponderTerminate: () => {
-        panAnchorRef.current.isPinching = false;
-      },
-    });
+      })
+      .onEnd(() => {
+        savedPanX.current = currentPanRef.current.x;
+        savedPanY.current = currentPanRef.current.y;
+      });
 
-    const id = requestAnimationFrame(() => {
-      setPanResponder(pr);
-    });
-    return () => cancelAnimationFrame(id);
-  }, []);
+    const pinchGesture = Gesture.Pinch()
+      .runOnJS(true)
+      .onStart(() => {
+        savedScale.current = currentScaleRef.current;
+      })
+      .onUpdate((e) => {
+        if (!imgSize || imgSize.width <= 0 || imgSize.height <= 0) return;
+        const rawScale = savedScale.current * e.scale;
+        const nextScale = Math.min(
+          AVATAR_CROP_MAX_ZOOM,
+          Math.max(AVATAR_CROP_MIN_ZOOM, Number(rawScale.toFixed(2)))
+        );
+
+        currentScaleRef.current = nextScale;
+        setZoom(nextScale);
+
+        const clamped = clampAvatarCropOffset({
+          imageWidth: imgSize.width,
+          imageHeight: imgSize.height,
+          zoom: nextScale,
+          offsetX: currentPanRef.current.x,
+          offsetY: currentPanRef.current.y,
+          viewportSize: VIEWPORT,
+        });
+
+        currentPanRef.current = { x: clamped.offsetX, y: clamped.offsetY };
+        setOffset({ x: clamped.offsetX, y: clamped.offsetY });
+      })
+      .onEnd(() => {
+        savedScale.current = currentScaleRef.current;
+      });
+
+    setComposedGesture(Gesture.Simultaneous(panGesture, pinchGesture));
+  }, [imgSize]);
 
   const handleZoomStep = (delta: number) => {
     if (!imgSize || isExporting) return;
     const nextZoom = Math.min(
       AVATAR_CROP_MAX_ZOOM,
-      Math.max(AVATAR_CROP_MIN_ZOOM, Number((zoom + delta).toFixed(2)))
+      Math.max(AVATAR_CROP_MIN_ZOOM, Number((currentScaleRef.current + delta).toFixed(2)))
     );
+    currentScaleRef.current = nextZoom;
+    savedScale.current = nextZoom;
     const clamped = clampAvatarCropOffset({
       imageWidth: imgSize.width,
       imageHeight: imgSize.height,
       zoom: nextZoom,
-      offsetX: offset.x,
-      offsetY: offset.y,
+      offsetX: currentPanRef.current.x,
+      offsetY: currentPanRef.current.y,
       viewportSize: VIEWPORT,
     });
+    currentPanRef.current = { x: clamped.offsetX, y: clamped.offsetY };
+    savedPanX.current = clamped.offsetX;
+    savedPanY.current = clamped.offsetY;
     setZoom(nextZoom);
     setOffset({ x: clamped.offsetX, y: clamped.offsetY });
   };
@@ -260,9 +218,9 @@ function AvatarCropContent({
       const crop = computeAvatarCropRect({
         imageWidth: imgSize.width,
         imageHeight: imgSize.height,
-        zoom,
-        offsetX: offset.x,
-        offsetY: offset.y,
+        zoom: currentScaleRef.current,
+        offsetX: currentPanRef.current.x,
+        offsetY: currentPanRef.current.y,
         viewportSize: VIEWPORT,
       });
 
@@ -363,55 +321,57 @@ function AvatarCropContent({
           Drag to reposition and pinch or use controls to zoom
         </Text>
 
-        <View
-          style={[
-            styles.viewportBox,
-            {
-              backgroundColor: isDark ? '#0D0D0D' : '#E5E5DE',
-              borderColor: colors.border,
-            },
-          ]}
-          {...(panResponder?.panHandlers ?? {})}
-        >
-          {imgSize ? (
-            <Image
-              source={{ uri: imageUri }}
-              style={{
-                width: displayW,
-                height: displayH,
-                transform: [{ translateX: offset.x }, { translateY: offset.y }],
-              }}
-              resizeMode="cover"
-            />
-          ) : (
-            <ActivityIndicator size="large" color={colors.lime} />
-          )}
+        <GestureDetector gesture={composedGesture ?? Gesture.Manual()}>
+          <View
+            style={[
+              styles.viewportBox,
+              {
+                backgroundColor: isDark ? '#0D0D0D' : '#E5E5DE',
+                borderColor: colors.border,
+              },
+            ]}
+            collapsable={false}
+          >
+            {imgSize ? (
+              <Image
+                source={{ uri: imageUri }}
+                style={{
+                  width: displayW,
+                  height: displayH,
+                  transform: [{ translateX: offset.x }, { translateY: offset.y }],
+                }}
+                resizeMode="cover"
+              />
+            ) : (
+              <ActivityIndicator size="large" color={colors.lime} />
+            )}
 
-          {/* Circular Cutout Overlay & Acid Lime Guide Ring */}
-          <View style={styles.overlayLayer} pointerEvents="none">
-            <Svg width={VIEWPORT} height={VIEWPORT}>
-              <Path
-                d={`M0 0 H${VIEWPORT} V${VIEWPORT} H0 Z M${VIEWPORT / 2} 1 A${
-                  VIEWPORT / 2 - 1
-                } ${VIEWPORT / 2 - 1} 0 1 0 ${VIEWPORT / 2} ${
-                  VIEWPORT - 1
-                } A${VIEWPORT / 2 - 1} ${VIEWPORT / 2 - 1} 0 1 0 ${
-                  VIEWPORT / 2
-                } 1 Z`}
-                fill="rgba(0, 0, 0, 0.55)"
-                fillRule="evenodd"
-              />
-              <Circle
-                cx={VIEWPORT / 2}
-                cy={VIEWPORT / 2}
-                r={VIEWPORT / 2 - 1}
-                stroke="#C6F36B"
-                strokeWidth={2}
-                fill="none"
-              />
-            </Svg>
+            {/* Circular Cutout Overlay & Acid Lime Guide Ring */}
+            <View style={styles.overlayLayer} pointerEvents="none">
+              <Svg width={VIEWPORT} height={VIEWPORT}>
+                <Path
+                  d={`M0 0 H${VIEWPORT} V${VIEWPORT} H0 Z M${VIEWPORT / 2} 1 A${
+                    VIEWPORT / 2 - 1
+                  } ${VIEWPORT / 2 - 1} 0 1 0 ${VIEWPORT / 2} ${
+                    VIEWPORT - 1
+                  } A${VIEWPORT / 2 - 1} ${VIEWPORT / 2 - 1} 0 1 0 ${
+                    VIEWPORT / 2
+                  } 1 Z`}
+                  fill="rgba(0, 0, 0, 0.55)"
+                  fillRule="evenodd"
+                />
+                <Circle
+                  cx={VIEWPORT / 2}
+                  cy={VIEWPORT / 2}
+                  r={VIEWPORT / 2 - 1}
+                  stroke="#C6F36B"
+                  strokeWidth={2}
+                  fill="none"
+                />
+              </Svg>
+            </View>
           </View>
-        </View>
+        </GestureDetector>
 
         {/* Zoom Controls (- / +) */}
         <View style={styles.zoomControlsRow}>
@@ -513,16 +473,18 @@ export function AvatarCropModal({
       presentationStyle="fullScreen"
       onRequestClose={onCancel}
     >
-      {visible && imageUri ? (
-        <AvatarCropContent
-          key={imageUri}
-          imageUri={imageUri}
-          initialWidth={initialWidth}
-          initialHeight={initialHeight}
-          onCancel={onCancel}
-          onComplete={onComplete}
-        />
-      ) : null}
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        {visible && imageUri ? (
+          <AvatarCropContent
+            key={imageUri}
+            imageUri={imageUri}
+            initialWidth={initialWidth}
+            initialHeight={initialHeight}
+            onCancel={onCancel}
+            onComplete={onComplete}
+          />
+        ) : null}
+      </GestureHandlerRootView>
     </Modal>
   );
 }

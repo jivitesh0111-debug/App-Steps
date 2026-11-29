@@ -176,6 +176,16 @@ describe('User Identity - Built-in Geometric Presets & Zero Emojis', () => {
 
     assert.ok(source.includes('export function UserAvatar'));
     assert.ok(source.includes('export function PresetAvatarSvg'));
+    // New character illustration exports
+    assert.ok(source.includes('export function PinkBlobBuilderSvg'));
+    assert.ok(source.includes('export function BlueCapCoderSvg'));
+    assert.ok(source.includes('export function MintVisorHackerSvg'));
+    assert.ok(source.includes('export function GoldShadesMakerSvg'));
+    assert.ok(source.includes('export function LilacAntennaBotSvg'));
+    assert.ok(source.includes('export function CoralBeanieSprinterSvg'));
+    assert.ok(source.includes('export function CyanHoodieNightOwlSvg'));
+    assert.ok(source.includes('export function LimeBunnyStrategistSvg'));
+    // Backward-compatible named exports
     assert.ok(source.includes('export function LimeOrbitSvg'));
     assert.ok(source.includes('export function CoralSparkSvg'));
     assert.ok(source.includes('export function BluePrismSvg'));
@@ -184,6 +194,7 @@ describe('User Identity - Built-in Geometric Presets & Zero Emojis', () => {
     assert.ok(source.includes('export function CoralPeakSvg'));
     assert.ok(source.includes('export function BlueCoreSvg'));
     assert.ok(source.includes('export function LilacRingSvg'));
+    assert.ok(source.includes('viewBox="0 0 64 64"'));
     assert.ok(source.includes('resizeMode="cover"'));
     assert.ok(source.includes('isAvatarImageUri'));
     assert.ok(source.includes('failedUrl === avatarUrl'));
@@ -294,7 +305,7 @@ describe('User Identity - Avatar Crop Viewport Coordinate Math', () => {
   it('computes cover scale so portrait and landscape images fill 280x280 without gaps', () => {
     assert.strictEqual(AVATAR_CROP_VIEWPORT_SIZE, 280);
     assert.strictEqual(AVATAR_CROP_MIN_ZOOM, 1);
-    assert.strictEqual(AVATAR_CROP_MAX_ZOOM, 3);
+    assert.strictEqual(AVATAR_CROP_MAX_ZOOM, 4);
 
     // 1000x500 landscape -> scale by height (280/500 = 0.56)
     assert.ok(Math.abs(computeAvatarCoverScale(1000, 500) - 0.56) < 1e-6);

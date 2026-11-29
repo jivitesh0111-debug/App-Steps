@@ -20,53 +20,64 @@ export interface PresetAvatarMeta {
 export const PRESET_AVATARS: PresetAvatarMeta[] = [
   {
     id: 'preset:lime_orbit',
-    name: 'Lime Orbit',
-    accentColor: '#C6F36B',
-    backgroundColor: '#0D1606',
+    name: 'Pink Blob Builder',
+    accentColor: '#FF805D',
+    backgroundColor: '#FFD166',
   },
   {
     id: 'preset:coral_spark',
-    name: 'Coral Spark',
-    accentColor: '#FF805D',
-    backgroundColor: '#170A06',
+    name: 'Blue Cap Coder',
+    accentColor: '#82B8FF',
+    backgroundColor: '#C5A5FF',
   },
   {
     id: 'preset:blue_prism',
-    name: 'Blue Prism',
-    accentColor: '#82B8FF',
-    backgroundColor: '#07111D',
+    name: 'Mint Visor Hacker',
+    accentColor: '#6EE7B7',
+    backgroundColor: '#1E293B',
   },
   {
     id: 'preset:lilac_wave',
-    name: 'Lilac Wave',
-    accentColor: '#C5A5FF',
-    backgroundColor: '#13091B',
+    name: 'Gold Shades Maker',
+    accentColor: '#FFD166',
+    backgroundColor: '#82B8FF',
   },
   {
     id: 'preset:lime_grid',
-    name: 'Lime Grid',
-    accentColor: '#C6F36B',
-    backgroundColor: '#0D1606',
+    name: 'Lilac Antenna Bot',
+    accentColor: '#C5A5FF',
+    backgroundColor: '#C6F36B',
   },
   {
     id: 'preset:coral_peak',
-    name: 'Coral Peak',
+    name: 'Coral Beanie Sprinter',
     accentColor: '#FF805D',
-    backgroundColor: '#170A06',
+    backgroundColor: '#6EE7B7',
   },
   {
     id: 'preset:blue_core',
-    name: 'Blue Core',
-    accentColor: '#82B8FF',
-    backgroundColor: '#07111D',
+    name: 'Cyan Hoodie Night-Owl',
+    accentColor: '#38BDF8',
+    backgroundColor: '#312E81',
   },
   {
     id: 'preset:lilac_ring',
-    name: 'Lilac Ring',
-    accentColor: '#C5A5FF',
-    backgroundColor: '#13091B',
+    name: 'Lime Bunny Strategist',
+    accentColor: '#C6F36B',
+    backgroundColor: '#FCA5A5',
   },
 ];
+
+const PRESET_ALIASES: Record<string, string> = {
+  'preset:pink_blob_builder': 'preset:lime_orbit',
+  'preset:blue_cap_coder': 'preset:coral_spark',
+  'preset:mint_visor_hacker': 'preset:blue_prism',
+  'preset:gold_shades_maker': 'preset:lilac_wave',
+  'preset:lilac_antenna_bot': 'preset:lime_grid',
+  'preset:coral_beanie_sprinter': 'preset:coral_peak',
+  'preset:cyan_hoodie_night_owl': 'preset:blue_core',
+  'preset:lime_bunny_strategist': 'preset:lilac_ring',
+};
 
 const PRESET_MAP = new Map<string, PresetAvatarMeta>(
   PRESET_AVATARS.map((p) => [p.id, p])
@@ -77,11 +88,14 @@ const PRESET_MAP = new Map<string, PresetAvatarMeta>(
  */
 export function getPresetAvatarMeta(avatarUrl?: string | null): PresetAvatarMeta | null {
   if (!avatarUrl || !avatarUrl.startsWith('preset:')) return null;
-  return PRESET_MAP.get(avatarUrl) || null;
+  const canonicalId = PRESET_ALIASES[avatarUrl] || avatarUrl;
+  return PRESET_MAP.get(canonicalId) || null;
 }
 
 export function isPresetAvatarId(avatarUrl?: string | null): boolean {
-  return Boolean(avatarUrl && PRESET_MAP.has(avatarUrl));
+  if (!avatarUrl || !avatarUrl.startsWith('preset:')) return false;
+  const canonicalId = PRESET_ALIASES[avatarUrl] || avatarUrl;
+  return Boolean(PRESET_MAP.has(canonicalId));
 }
 
 export function isAvatarImageUri(avatarUrl?: string | null): boolean {
@@ -314,7 +328,7 @@ export async function uploadUserAvatar(
 
 export const AVATAR_CROP_VIEWPORT_SIZE = 280;
 export const AVATAR_CROP_MIN_ZOOM = 1;
-export const AVATAR_CROP_MAX_ZOOM = 3;
+export const AVATAR_CROP_MAX_ZOOM = 4;
 
 export interface AvatarCropRect {
   originX: number;
@@ -326,6 +340,23 @@ export interface AvatarCropRect {
 function clampNumber(value: number, min: number, max: number): number {
   const clamped = Math.min(Math.max(value, min), max);
   return clamped === 0 ? 0 : clamped;
+}
+
+/**
+ * Computes multi-touch pinch zoom scale clamped between minZoom and maxZoom.
+ */
+export function calculatePinchScale(
+  initialScale: number,
+  currentDist: number,
+  initialDist: number,
+  minZoom: number = AVATAR_CROP_MIN_ZOOM,
+  maxZoom: number = AVATAR_CROP_MAX_ZOOM
+): number {
+  if (initialDist <= 0 || !Number.isFinite(currentDist) || !Number.isFinite(initialDist)) {
+    return clampNumber(initialScale, minZoom, maxZoom);
+  }
+  const scaleRatio = currentDist / initialDist;
+  return clampNumber(initialScale * scaleRatio, minZoom, maxZoom);
 }
 
 /**

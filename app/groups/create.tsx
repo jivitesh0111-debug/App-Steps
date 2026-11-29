@@ -46,6 +46,7 @@ import { getCachedData, setCachedData } from '../../src/lib/offlineCache';
 import { AppButton, AppInput, AppCard, SegmentedPillControl } from '../../src/components/ui';
 import { DatePickerField } from '../../src/components';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useErrorScroll } from '../../src/hooks/useErrorScroll';
 import { Project, ProjectCategory } from '../../src/types';
 
 const CATEGORIES: { label: string; value: ProjectCategory }[] = [
@@ -91,6 +92,7 @@ export default function CreateChallengeGroupScreen() {
   // Submission & Post-Creation State
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(errorMessage);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [createdGroup, setCreatedGroup] = useState<{
     groupId: string;
@@ -214,15 +216,18 @@ export default function CreateChallengeGroupScreen() {
     const trimmedName = name.trim();
     if (trimmedName.length < 3) {
       setNameError('Group name must be at least 3 characters.');
+      scrollToError();
       return;
     }
     if (trimmedName.length > 60) {
       setNameError('Group name must not exceed 60 characters.');
+      scrollToError();
       return;
     }
 
     if (startDate < minStartDate) {
       setStartDateError('Start date cannot be in the past.');
+      scrollToError();
       return;
     }
 
@@ -232,22 +237,26 @@ export default function CreateChallengeGroupScreen() {
       const activeProjectName = projectName.trim() || trimmedName;
       if (activeProjectName.length < 1 || activeProjectName.length > 80) {
         setProjectNameError('Project name must be between 1 and 80 characters.');
+        scrollToError();
         return;
       }
       if (projectCategory === 'other' && customCategory.trim().length < 2) {
         setCustomCategoryError('Please specify your custom category (at least 2 characters).');
+        scrollToError();
         return;
       }
       linkedProjectId = null;
     } else {
       if (!linkedProjectId) {
         setErrorMessage('Please select an eligible project to link to this group.');
+        scrollToError();
         return;
       }
     }
 
     if (!user?.id) {
       setErrorMessage('You must be signed in to create a challenge group.');
+      scrollToError();
       return;
     }
 
@@ -270,6 +279,7 @@ export default function CreateChallengeGroupScreen() {
 
         if (projErr || !project) {
           setErrorMessage(projErr || 'Failed to create matching project.');
+          scrollToError();
           setIsLoading(false);
           return;
         }
@@ -279,6 +289,7 @@ export default function CreateChallengeGroupScreen() {
 
       if (!linkedProjectId) {
         setErrorMessage('Failed to resolve linked project.');
+        scrollToError();
         setIsLoading(false);
         return;
       }
@@ -295,6 +306,7 @@ export default function CreateChallengeGroupScreen() {
 
       if (groupErr || !data) {
         setErrorMessage(groupErr || 'Failed to create challenge group.');
+        scrollToError();
         setIsLoading(false);
         return;
       }
@@ -309,6 +321,7 @@ export default function CreateChallengeGroupScreen() {
       setIsLoading(false);
     } catch (err: unknown) {
       setErrorMessage(parseGroupError(err));
+      scrollToError();
       setIsLoading(false);
     }
   };
@@ -467,6 +480,7 @@ export default function CreateChallengeGroupScreen() {
         </View>
 
         <ScrollView
+          ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
@@ -500,6 +514,7 @@ export default function CreateChallengeGroupScreen() {
           {/* Error Banner */}
           {errorMessage ? (
             <View
+              onLayout={registerErrorY}
               style={[
                 styles.errorBanner,
                 { backgroundColor: colors.coralSoft, borderColor: colors.coral },

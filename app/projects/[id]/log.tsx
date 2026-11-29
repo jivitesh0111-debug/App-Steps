@@ -58,6 +58,7 @@ import {
 } from '../../../src/lib/rpc-errors';
 import { AppButton, AppInput, AppCard } from '../../../src/components/ui';
 import { useTheme } from '../../../src/context/ThemeContext';
+import { useErrorScroll } from '../../../src/hooks/useErrorScroll';
 import { Project, DailyLog } from '../../../src/types';
 
 interface TimePillOption {
@@ -94,6 +95,7 @@ export default function DailyLogScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(errorMessage);
   const [showSavedConfirmation, setShowSavedConfirmation] = useState(false);
   const [confirmationData, setConfirmationData] = useState<{
     oldProgressPct: number;
@@ -240,20 +242,24 @@ export default function DailyLogScreen() {
     const trimmedCompleted = whatCompleted.trim();
     if (trimmedCompleted.length < 10) {
       setErrorMessage('Please describe what you completed (at least 10 characters).');
+      scrollToError();
       return;
     }
     if (trimmedCompleted.length > 2000) {
       setErrorMessage('Completion summary must not exceed 2,000 characters.');
+      scrollToError();
       return;
     }
 
     if (blockers.length > 1000) {
       setErrorMessage('Blockers must not exceed 1,000 characters.');
+      scrollToError();
       return;
     }
 
     if (nextStep.length > 1000) {
       setErrorMessage('Next step must not exceed 1,000 characters.');
+      scrollToError();
       return;
     }
 
@@ -263,6 +269,7 @@ export default function DailyLogScreen() {
       const num = parseInt(minutesString, 10);
       if (isNaN(num) || num < 0 || num > 1440) {
         setErrorMessage('Minutes spent must be a number between 0 and 1,440 (24 hours).');
+        scrollToError();
         return;
       }
       parsedMinutes = num;
@@ -285,6 +292,7 @@ export default function DailyLogScreen() {
 
       if (error || !log) {
         setErrorMessage(getFriendlyErrorMessage(error));
+        scrollToError();
         setIsSubmitting(false);
         return;
       }
@@ -622,13 +630,17 @@ export default function DailyLogScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
+          ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* Error Banner */}
           {errorMessage ? (
-            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+            <View
+              onLayout={registerErrorY}
+              style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}
+            >
               <Feather name="alert-circle" size={16} color={colors.coral} />
               <Text style={[styles.errorBannerText, { color: colors.coral }]}>
                 {errorMessage}

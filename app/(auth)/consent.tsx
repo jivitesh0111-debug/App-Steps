@@ -28,6 +28,7 @@ import { supabase } from '../../src/lib/supabase';
 import { validateUsername } from '../../src/lib/avatars';
 import { useAuth } from '../../src/features/auth';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useErrorScroll } from '../../src/hooks/useErrorScroll';
 
 export default function ConsentScreen() {
   const router = useRouter();
@@ -45,6 +46,7 @@ export default function ConsentScreen() {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(errorMessage);
 
   if (initialName && initialName !== prevProfileName && !displayName) {
     setPrevProfileName(initialName);
@@ -65,17 +67,20 @@ export default function ConsentScreen() {
     const trimmedName = displayName.trim();
     if (!trimmedName || trimmedName.length < 2 || trimmedName.length > 32) {
       setErrorMessage('Display name must be between 2 and 32 characters.');
+      scrollToError();
       return;
     }
 
     const usernameValidation = validateUsername(username);
     if (!usernameValidation.valid) {
       setErrorMessage(usernameValidation.error || 'Please choose a valid @username.');
+      scrollToError();
       return;
     }
 
     if (!isUsernameAvailable) {
       setErrorMessage('Please choose an available @username.');
+      scrollToError();
       return;
     }
 
@@ -95,6 +100,7 @@ export default function ConsentScreen() {
 
         if (identityError) {
           setErrorMessage(identityError.message);
+          scrollToError();
           setIsSubmitting(false);
           return;
         }
@@ -107,6 +113,7 @@ export default function ConsentScreen() {
 
       if (error) {
         setErrorMessage(error.message);
+        scrollToError();
         setIsSubmitting(false);
         return;
       }
@@ -115,6 +122,7 @@ export default function ConsentScreen() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An error occurred while confirming consent.';
       setErrorMessage(msg);
+      scrollToError();
       setIsSubmitting(false);
     }
   };
@@ -135,6 +143,7 @@ export default function ConsentScreen() {
         style={styles.keyboardView}
       >
         <ScrollView
+          ref={scrollViewRef}
           contentContainerStyle={styles.scrollContainer}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -165,7 +174,10 @@ export default function ConsentScreen() {
 
           {/* Error Banner */}
           {errorMessage ? (
-            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+            <View
+              onLayout={registerErrorY}
+              style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}
+            >
               <Feather name="alert-circle" size={16} color={colors.coral} style={styles.errorIcon} />
               <Text style={[typography.bodyS, styles.errorText, { color: colors.coral }]}>
                 {errorMessage}

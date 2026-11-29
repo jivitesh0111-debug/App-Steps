@@ -58,6 +58,7 @@ import {
   PillSwitch,
   UserAvatar,
 } from '../../src/components/ui';
+import { useErrorScroll } from '../../src/hooks/useErrorScroll';
 import { OfflineBanner, SkeletonCard } from '../../src/components';
 import { useTheme } from '../../src/context/ThemeContext';
 import { GroupOverview, LeaderboardEntry } from '../../src/types';
@@ -74,6 +75,7 @@ export default function GroupDetailScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(errorMessage);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(false);
 
@@ -372,6 +374,7 @@ export default function GroupDetailScreen() {
 
     if (!success || error) {
       setErrorMessage(error || 'Failed to delete closed group.');
+      scrollToError();
     } else {
       router.replace('/groups');
     }
@@ -386,6 +389,7 @@ export default function GroupDetailScreen() {
         const { error: startErr } = await startChallengeGroup(groupId);
         if (startErr) {
           setErrorMessage(startErr);
+          scrollToError();
         } else {
           setActionSuccessMessage("Challenge started! Let's build.");
           setTimeout(() => setActionSuccessMessage(null), 3500);
@@ -393,6 +397,7 @@ export default function GroupDetailScreen() {
         }
       } catch (err: unknown) {
         setErrorMessage(parseGroupError(err));
+        scrollToError();
       } finally {
         setIsStartingGroup(false);
       }
@@ -545,6 +550,7 @@ export default function GroupDetailScreen() {
       </View>
 
       <ScrollView
+        ref={scrollViewRef}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -573,7 +579,10 @@ export default function GroupDetailScreen() {
         ) : null}
 
         {errorMessage ? (
-          <View style={[styles.feedbackBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+          <View
+            onLayout={registerErrorY}
+            style={[styles.feedbackBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}
+          >
             <Feather name="alert-circle" size={16} color={colors.coral} />
             <Text style={[styles.feedbackBannerText, { color: colors.coral }]}>
               {errorMessage}
@@ -648,130 +657,125 @@ export default function GroupDetailScreen() {
           </View>
         </View>
 
-        {/* Waiting Lobby Status Card */}
+        {/* Waiting Lobby Open Section (Separated by 1dp border hairline) */}
         {isWaiting ? (
-          <View style={styles.waitingLobbySection}>
-            <View style={[styles.waitingLobbyCard, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}>
-              <View style={styles.waitingLobbyHeader}>
-                <View style={[styles.waitingLobbyBadge, { backgroundColor: colors.blueSoft }]}>
-                  <Feather name="clock" size={14} color={colors.blue} />
+          <View style={[styles.flatSectionRow, { borderTopColor: colors.border }]}>
+            <View style={styles.waitingLobbyHeader}>
+              <Text
+                style={[
+                  typography.h3,
+                  { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+                ]}
+              >
+                Waiting Lobby
+              </Text>
+
+              <Text
+                style={[
+                  styles.rosterCountText,
+                  { color: colors.textSecondary, fontFamily: typography.fontFamilies.medium },
+                ]}
+                numberOfLines={1}
+              >
+                {overview.member_count < 2
+                  ? `${overview.member_count} / 2 minimum members joined`
+                  : `${overview.member_count} members ready`}
+              </Text>
+            </View>
+
+            {/* 1-Tap Copyable Invite Code */}
+            {activeInviteToken ? (
+              <View style={[styles.waitingInviteBox, { backgroundColor: colors.surfaceTint, borderColor: colors.border }]}>
+                <View style={styles.waitingInviteHeader}>
                   <Text
                     style={[
-                      styles.waitingLobbyBadgeText,
-                      { color: colors.blue, fontFamily: typography.fontFamilies.bold },
+                      styles.waitingInviteLabel,
+                      { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold },
                     ]}
-                    numberOfLines={1}
                   >
-                    WAITING LOBBY
+                    ONE-TIME INVITE CODE
                   </Text>
-                </View>
-
-                <Text
-                  style={[
-                    styles.rosterCountText,
-                    { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {overview.member_count < 2
-                    ? `${overview.member_count} / 2 minimum members joined`
-                    : `${overview.member_count} members ready`}
-                </Text>
-              </View>
-
-              {/* 1-Tap Copyable Invite Code */}
-              {activeInviteToken ? (
-                <View style={[styles.waitingInviteBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <View style={styles.waitingInviteHeader}>
+                  <Pressable
+                    onPress={() => handleCopyInviteCode(activeInviteToken)}
+                    style={({ pressed }) => [
+                      styles.quickCopyBtn,
+                      {
+                        backgroundColor: copiedInvite ? colors.limeSoft : colors.surface,
+                        borderColor: colors.border,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Copy invite code"
+                  >
+                    <Feather
+                      name={copiedInvite ? 'check' : 'copy'}
+                      size={13}
+                      color={copiedInvite ? (isDark ? colors.lime : '#2D6B10') : colors.textPrimary}
+                    />
                     <Text
                       style={[
-                        styles.waitingInviteLabel,
-                        { color: colors.textTertiary, fontFamily: typography.fontFamilies.bold },
-                      ]}
-                    >
-                      ONE-TIME INVITE CODE
-                    </Text>
-                    <Pressable
-                      onPress={() => handleCopyInviteCode(activeInviteToken)}
-                      style={({ pressed }) => [
-                        styles.quickCopyBtn,
+                        styles.quickCopyBtnText,
                         {
-                          backgroundColor: copiedInvite ? colors.limeSoft : colors.surfaceTint,
-                          opacity: pressed ? 0.8 : 1,
+                          color: copiedInvite ? (isDark ? colors.lime : '#2D6B10') : colors.textPrimary,
+                          fontFamily: typography.fontFamilies.semiBold,
                         },
                       ]}
-                      accessibilityRole="button"
-                      accessibilityLabel="Copy invite code"
+                      numberOfLines={1}
                     >
-                      <Feather
-                        name={copiedInvite ? 'check' : 'copy'}
-                        size={13}
-                        color={copiedInvite ? (isDark ? colors.lime : '#2D6B10') : colors.textPrimary}
-                      />
-                      <Text
-                        style={[
-                          styles.quickCopyBtnText,
-                          {
-                            color: copiedInvite ? (isDark ? colors.lime : '#2D6B10') : colors.textPrimary,
-                            fontFamily: typography.fontFamilies.semiBold,
-                          },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {copiedInvite ? 'Copied' : 'Copy Code'}
-                      </Text>
-                    </Pressable>
-                  </View>
-                  <Text
-                    style={[styles.tokenMonospaceText, { color: colors.textPrimary }]}
-                    numberOfLines={1}
-                    selectable
-                  >
-                    {activeInviteToken}
-                  </Text>
-                </View>
-              ) : isOwner ? (
-                <View style={styles.waitingRevealWrap}>
-                  <AppButton
-                    title="Reveal Invite Code"
-                    variant="secondary"
-                    size="sm"
-                    onPress={() =>
-                      guardOfflineWrite(() => {
-                        setIsTokenRevealed(true);
-                        setModalType('rotate');
-                      }, 'Connect to the internet to reveal or rotate the invite code.')
-                    }
-                    leftIcon={<Feather name="eye" size={14} color={colors.textPrimary} />}
-                  />
-                </View>
-              ) : null}
-
-              {/* Creator action vs Non-creator waiting status */}
-              {isOwner ? (
-                <View style={styles.creatorActionWrap}>
-                  <AppButton
-                    title="Start Challenge"
-                    variant="primary"
-                    size="lg"
-                    disabled={overview.member_count < 2 || isStartingGroup}
-                    isLoading={isStartingGroup}
-                    onPress={handleStartGroup}
-                  />
-                  {overview.member_count < 2 ? (
-                    <Text style={[styles.waitingHelperText, { color: colors.textSecondary }]}>
-                      Invite at least 1 more member to unlock starting this group.
+                      {copiedInvite ? 'Copied' : 'Copy Code'}
                     </Text>
-                  ) : null}
+                  </Pressable>
                 </View>
-              ) : (
-                <Text style={[styles.waitingHelperText, { color: colors.textSecondary }]}>
-                  {overview.member_count < 2
-                    ? 'Waiting for at least 2 members to join before the creator starts the sprint.'
-                    : 'Ready to start! Waiting for the group creator to begin the sprint.'}
+                <Text
+                  style={[styles.tokenMonospaceText, { color: colors.textPrimary }]}
+                  numberOfLines={1}
+                  selectable
+                >
+                  {activeInviteToken}
                 </Text>
-              )}
-            </View>
+              </View>
+            ) : isOwner ? (
+              <View style={styles.waitingRevealWrap}>
+                <AppButton
+                  title="Reveal Invite Code"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() =>
+                    guardOfflineWrite(() => {
+                      setIsTokenRevealed(true);
+                      setModalType('rotate');
+                    }, 'Connect to the internet to reveal or rotate the invite code.')
+                  }
+                  leftIcon={<Feather name="eye" size={14} color={colors.textPrimary} />}
+                />
+              </View>
+            ) : null}
+
+            {/* Creator action vs Non-creator waiting status */}
+            {isOwner ? (
+              <View style={styles.creatorActionWrap}>
+                <AppButton
+                  title="Start Challenge"
+                  variant="primary"
+                  size="lg"
+                  disabled={overview.member_count < 2 || isStartingGroup}
+                  isLoading={isStartingGroup}
+                  onPress={handleStartGroup}
+                />
+                {overview.member_count < 2 ? (
+                  <Text style={[styles.waitingHelperText, { color: colors.textSecondary }]}>
+                    Invite at least 1 more member to unlock starting this group.
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <Text style={[styles.waitingHelperText, { color: colors.textSecondary }]}>
+                {overview.member_count < 2
+                  ? 'Waiting for at least 2 members to join before the creator starts the sprint.'
+                  : 'Ready to start! Waiting for the group creator to begin the sprint.'}
+              </Text>
+            )}
           </View>
         ) : null}
 
@@ -1308,37 +1312,17 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
     gap: 12,
   },
-  waitingLobbySection: {
-    paddingHorizontal: 24,
-    marginBottom: 8,
-  },
-  waitingLobbyCard: {
-    padding: 18,
-    borderRadius: 20,
-    borderWidth: 1,
-    gap: 14,
-  },
   waitingLobbyHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-  },
-  waitingLobbyBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  waitingLobbyBadgeText: {
-    fontSize: 11,
-    lineHeight: 15,
+    flexWrap: 'wrap',
+    gap: 8,
   },
   rosterCountText: {
     fontSize: 13,
-    lineHeight: 17,
+    lineHeight: 18,
+    flexShrink: 1,
   },
   waitingInviteBox: {
     padding: 14,

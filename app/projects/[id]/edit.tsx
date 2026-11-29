@@ -45,6 +45,7 @@ import {
 } from '../../../src/lib/rpc-errors';
 import { AppButton, AppInput, AppCard, ConfirmModal } from '../../../src/components/ui';
 import { useTheme } from '../../../src/context/ThemeContext';
+import { useErrorScroll } from '../../../src/hooks/useErrorScroll';
 import { Project, ProjectCategory, ProjectStatus } from '../../../src/types';
 
 const CATEGORIES: { label: string; value: ProjectCategory }[] = [
@@ -67,7 +68,8 @@ export default function EditProjectScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, typography, isDark } = useTheme();
 
-  const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(errorMessage);
   const fieldPositions = useRef<Record<string, number>>({});
 
   const [project, setProject] = useState<Project | null>(null);
@@ -83,13 +85,9 @@ export default function EditProjectScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isAbandonModalVisible, setIsAbandonModalVisible] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const scrollToField = (key: string) => {
-    const y = fieldPositions.current[key];
-    if (typeof y === 'number' && scrollViewRef.current) {
-      scrollViewRef.current.scrollTo({ y: Math.max(0, y - 16), animated: true });
-    }
+    scrollToError(key);
   };
 
   const handleNameChange = (text: string) => {
@@ -234,6 +232,7 @@ export default function EditProjectScreen() {
 
       if (error || !updated) {
         setErrorMessage(getFriendlyErrorMessage(error));
+        scrollToError();
         setIsSaving(false);
         return;
       }
@@ -247,6 +246,7 @@ export default function EditProjectScreen() {
       }
     } catch (err: unknown) {
       setErrorMessage(getFriendlyErrorMessage(err));
+      scrollToError();
       setIsSaving(false);
     }
   };
@@ -428,6 +428,7 @@ export default function EditProjectScreen() {
           {/* Error Banner */}
           {errorMessage ? (
             <View
+              onLayout={registerErrorY}
               style={[
                 styles.errorBanner,
                 { backgroundColor: colors.coralSoft, borderColor: colors.coral },
@@ -450,7 +451,9 @@ export default function EditProjectScreen() {
           <View
             style={styles.fieldSection}
             onLayout={(e) => {
-              fieldPositions.current['name'] = e.nativeEvent.layout.y;
+              const y = e.nativeEvent.layout.y;
+              fieldPositions.current['name'] = y;
+              registerErrorY('name', y);
             }}
           >
             <AppInput
@@ -468,7 +471,9 @@ export default function EditProjectScreen() {
           <View
             style={styles.fieldSection}
             onLayout={(e) => {
-              fieldPositions.current['description'] = e.nativeEvent.layout.y;
+              const y = e.nativeEvent.layout.y;
+              fieldPositions.current['description'] = y;
+              registerErrorY('description', y);
             }}
           >
             <AppInput
@@ -566,8 +571,9 @@ export default function EditProjectScreen() {
               <View
                 style={styles.customCategoryWrapper}
                 onLayout={(e) => {
-                  fieldPositions.current['customCategory'] =
-                    (fieldPositions.current['category'] || 0) + e.nativeEvent.layout.y;
+                  const y = (fieldPositions.current['category'] || 0) + e.nativeEvent.layout.y;
+                  fieldPositions.current['customCategory'] = y;
+                  registerErrorY('customCategory', y);
                 }}
               >
                 <AppInput

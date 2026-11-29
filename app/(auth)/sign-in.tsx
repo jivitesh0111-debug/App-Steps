@@ -9,7 +9,7 @@
  * - Entrance animation (fade + 12dp slide over 320ms, respecting reduceMotion).
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -29,11 +29,11 @@ import { supabase } from '../../src/lib/supabase';
 import { signInWithOAuth } from '../../src/lib/oauth';
 import { GOOGLE_LOGIN_ENABLED } from '../../src/config';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useErrorScroll } from '../../src/hooks/useErrorScroll';
 
 export default function SignInScreen() {
   const router = useRouter();
   const { colors, typography, isDark, reduceMotion } = useTheme();
-  const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const params = useLocalSearchParams<{ email?: string; accountDeleted?: string }>();
   const initialEmail = typeof params.email === 'string' ? params.email : '';
@@ -45,6 +45,7 @@ export default function SignInScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<'google' | 'github' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(errorMessage);
 
   const [fadeAnim] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
   const [slideAnim] = useState(() => new Animated.Value(reduceMotion ? 0 : 12));
@@ -69,15 +70,9 @@ export default function SignInScreen() {
   const showError = (msg: string | null) => {
     setErrorMessage(msg);
     if (msg) {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      scrollToError();
     }
   };
-
-  useEffect(() => {
-    if (errorMessage) {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
-    }
-  }, [errorMessage]);
 
   if (initialEmail !== prevInitialEmail) {
     setPrevInitialEmail(initialEmail);
@@ -204,7 +199,10 @@ export default function SignInScreen() {
 
             {/* Error Banner with Monochrome Feather Icon */}
             {errorMessage ? (
-              <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <View
+                onLayout={registerErrorY}
+                style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}
+              >
                 <Feather name="alert-circle" size={16} color={colors.coral} style={styles.errorIcon} />
                 <Text style={[typography.bodyS, styles.errorBannerText, { color: colors.coral }]}>
                   {errorMessage}

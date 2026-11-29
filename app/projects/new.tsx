@@ -34,6 +34,7 @@ import { getFriendlyErrorMessage } from '../../src/lib/rpc-errors';
 import { AppButton, AppInput, AppCard } from '../../src/components/ui';
 import { DatePickerField } from '../../src/components';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useErrorScroll } from '../../src/hooks/useErrorScroll';
 import { ProjectCategory } from '../../src/types';
 
 const CATEGORIES: { label: string; value: ProjectCategory }[] = [
@@ -49,7 +50,8 @@ export default function CreateProjectScreen() {
   const { user, profile } = useAuth();
   const { colors, typography, isDark, defaultSprintDays } = useTheme();
 
-  const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(errorMessage);
   const fieldPositions = useRef<Record<string, number>>({});
 
   const timezoneName = profile?.timezone_name || 'UTC';
@@ -70,13 +72,9 @@ export default function CreateProjectScreen() {
   const [startDateError, setStartDateError] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const scrollToField = (key: string) => {
-    const y = fieldPositions.current[key];
-    if (typeof y === 'number' && scrollViewRef.current) {
-      scrollViewRef.current.scrollTo({ y: Math.max(0, y - 16), animated: true });
-    }
+    scrollToError(key);
   };
 
   const handleNameChange = (text: string) => {
@@ -194,6 +192,7 @@ export default function CreateProjectScreen() {
 
       if (error || !project) {
         setErrorMessage(getFriendlyErrorMessage(error));
+        scrollToError();
         setIsLoading(false);
         return;
       }
@@ -201,6 +200,7 @@ export default function CreateProjectScreen() {
       router.replace(`/projects/${project.id}`);
     } catch (err: unknown) {
       setErrorMessage(getFriendlyErrorMessage(err));
+      scrollToError();
       setIsLoading(false);
     }
   };
@@ -267,7 +267,10 @@ export default function CreateProjectScreen() {
 
           {/* Error Banner */}
           {errorMessage ? (
-            <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+            <View
+              onLayout={registerErrorY}
+              style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}
+            >
               <Feather name="alert-circle" size={16} color={colors.coral} />
               <Text style={[typography.bodyS, { color: colors.coral, flex: 1 }]}>
                 {errorMessage}
@@ -278,7 +281,9 @@ export default function CreateProjectScreen() {
           {/* Project Title AppInput */}
           <View
             onLayout={(e) => {
-              fieldPositions.current['name'] = e.nativeEvent.layout.y;
+              const y = e.nativeEvent.layout.y;
+              fieldPositions.current['name'] = y;
+              registerErrorY('name', y);
             }}
           >
             <AppInput
@@ -296,7 +301,9 @@ export default function CreateProjectScreen() {
           {/* Goal & Description AppInput */}
           <View
             onLayout={(e) => {
-              fieldPositions.current['description'] = e.nativeEvent.layout.y;
+              const y = e.nativeEvent.layout.y;
+              fieldPositions.current['description'] = y;
+              registerErrorY('description', y);
             }}
           >
             <AppInput
@@ -381,8 +388,9 @@ export default function CreateProjectScreen() {
               <View
                 style={styles.customCategoryWrapper}
                 onLayout={(e) => {
-                  fieldPositions.current['customCategory'] =
-                    (fieldPositions.current['category'] || 0) + e.nativeEvent.layout.y;
+                  const y = (fieldPositions.current['category'] || 0) + e.nativeEvent.layout.y;
+                  fieldPositions.current['customCategory'] = y;
+                  registerErrorY('customCategory', y);
                 }}
               >
                 <AppInput
@@ -477,7 +485,9 @@ export default function CreateProjectScreen() {
           {/* Start Date */}
           <View
             onLayout={(e) => {
-              fieldPositions.current['startDate'] = e.nativeEvent.layout.y;
+              const y = e.nativeEvent.layout.y;
+              fieldPositions.current['startDate'] = y;
+              registerErrorY('startDate', y);
             }}
           >
             <DatePickerField

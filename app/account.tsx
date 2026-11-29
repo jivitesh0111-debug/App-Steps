@@ -52,6 +52,7 @@ import {
 } from '../src/lib/avatars';
 import { BottomNav } from '../src/components/BottomNav';
 import { useTheme } from '../src/context/ThemeContext';
+import { useErrorScroll } from '../src/hooks/useErrorScroll';
 import { ThemeMode } from '../src/theme';
 import {
   AppButton,
@@ -103,6 +104,7 @@ export default function AccountScreen() {
     url: string | null;
   } | null>(null);
   const [identityError, setIdentityError] = useState<string | null>(null);
+  const { scrollViewRef, registerErrorY, scrollToError } = useErrorScroll(identityError);
   const [isSavingIdentity, setIsSavingIdentity] = useState(false);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
 
@@ -222,6 +224,7 @@ export default function AccountScreen() {
     }
     if (trimmedDisplay.length > 32) {
       setIdentityError('Display name cannot exceed 32 characters.');
+      scrollToError();
       return;
     }
 
@@ -233,10 +236,12 @@ export default function AccountScreen() {
       const userValidation = validateUsername(trimmedUser);
       if (!userValidation.valid) {
         setIdentityError(userValidation.error || 'Invalid username format.');
+        scrollToError();
         return;
       }
       if (!isUsernameAvailable) {
         setIdentityError('Please choose an available @username.');
+        scrollToError();
         return;
       }
       normalizedUsername = userValidation.normalized;
@@ -280,6 +285,7 @@ export default function AccountScreen() {
 
       if (rpcErr) {
         setIdentityError(rpcErr.message || 'Failed to update profile identity.');
+        scrollToError();
         return;
       }
 
@@ -299,6 +305,7 @@ export default function AccountScreen() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
       setIdentityError(msg);
+      scrollToError();
     } finally {
       setIsSavingIdentity(false);
     }
@@ -423,6 +430,7 @@ export default function AccountScreen() {
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
       <ScrollView
+        ref={scrollViewRef}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -628,9 +636,9 @@ export default function AccountScreen() {
                 </View>
               </View>
 
-              {/* 4x2 Built-in Geometric Presets Grid */}
+              {/* 4x2 Built-in Preset Avatars Grid */}
               <Text style={[styles.presetsHeader, { color: colors.textSecondary }]}>
-                Or select a geometric emblem:
+                Or select a built-in avatar:
               </Text>
               <View style={styles.presetsGrid}>
                 {PRESET_AVATARS.map((preset) => {
@@ -715,7 +723,10 @@ export default function AccountScreen() {
 
             {/* Error Message */}
             {identityError && (
-              <View style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}>
+              <View
+                onLayout={registerErrorY}
+                style={[styles.errorBanner, { backgroundColor: colors.coralSoft, borderColor: colors.coral }]}
+              >
                 <Feather name="alert-circle" size={15} color={colors.coral} />
                 <Text style={[styles.errorBannerText, { color: colors.coral }]}>
                   {identityError}
