@@ -2,7 +2,6 @@ import { useRef, useCallback, useEffect } from 'react';
 import {
   ScrollView,
   Keyboard,
-  Vibration,
   type LayoutChangeEvent,
 } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
@@ -10,6 +9,7 @@ import {
   calculateClampedErrorScrollY,
   shouldAnimateErrorScroll,
 } from '../lib/error-scroll';
+import { softError } from '../lib/haptics';
 
 export {
   calculateClampedErrorScrollY,
@@ -99,25 +99,7 @@ export function useErrorScroll(
   const scrollToError = useCallback(
     (target?: string | number | null) => {
       Keyboard.dismiss();
-
-      if (hapticsEnabled) {
-        try {
-          // Dynamic require so testing environments without expo-haptics do not throw
-          // eslint-disable-next-line @typescript-eslint/no-require-imports
-          const Haptics = require('expo-haptics');
-          if (Haptics?.notificationAsync) {
-            Haptics.notificationAsync(
-              Haptics.NotificationFeedbackType?.Error ?? 'error'
-            ).catch(() => {});
-          }
-        } catch {
-          try {
-            Vibration.vibrate(40);
-          } catch {
-            // No-op in environments without vibration support
-          }
-        }
-      }
+      softError(hapticsEnabled).catch(() => {});
 
       requestAnimationFrame(() => {
         let rawY: number = errorYRef.current;

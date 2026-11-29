@@ -9,11 +9,12 @@ import { Profile } from '../../types';
 import {
   ProfileResolutionState,
   isProfileConsentComplete,
+  needsProfileSetup,
 } from '../../lib/consent-utils';
 import { validateUsername } from '../../lib/avatars';
 
 export type { ProfileResolutionState };
-export { isProfileConsentComplete };
+export { isProfileConsentComplete, needsProfileSetup };
 
 export interface AuthContextType {
   session: Session | null;
@@ -25,6 +26,7 @@ export interface AuthContextType {
   isEmailVerified: boolean;
   hasConsent: boolean;
   consentRequired: boolean;
+  needsProfileSetup: boolean;
   isProfileOffline: boolean;
   profileState: ProfileResolutionState;
   refreshProfile: () => Promise<void>;
@@ -41,6 +43,7 @@ const AuthContext = createContext<AuthContextType>({
   isEmailVerified: false,
   hasConsent: false,
   consentRequired: false,
+  needsProfileSetup: false,
   isProfileOffline: false,
   profileState: 'loading',
   refreshProfile: async () => {},
@@ -310,6 +313,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return isProfileConsentComplete(profile);
   }, [profile]);
 
+  const profileNeedsSetup = useMemo(() => {
+    return needsProfileSetup(profile);
+  }, [profile]);
+
   const value = useMemo(
     () => ({
       session,
@@ -321,6 +328,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isEmailVerified,
       hasConsent,
       consentRequired,
+      needsProfileSetup: profileNeedsSetup,
       isProfileOffline,
       profileState,
       refreshProfile,
@@ -336,6 +344,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isEmailVerified,
       hasConsent,
       consentRequired,
+      profileNeedsSetup,
       isProfileOffline,
       profileState,
       refreshProfile,

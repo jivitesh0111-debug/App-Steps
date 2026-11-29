@@ -43,6 +43,7 @@ export interface Database {
           accepted_terms_at: string | null;
           accepted_privacy_version: string | null;
           accepted_privacy_at: string | null;
+          group_notifications_enabled: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -58,6 +59,7 @@ export interface Database {
           accepted_terms_at?: string | null;
           accepted_privacy_version?: string | null;
           accepted_privacy_at?: string | null;
+          group_notifications_enabled?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -73,7 +75,32 @@ export interface Database {
           accepted_terms_at?: string | null;
           accepted_privacy_version?: string | null;
           accepted_privacy_at?: string | null;
+          group_notifications_enabled?: boolean;
           created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_push_tokens: {
+        Row: {
+          id: string;
+          user_id: string;
+          expo_push_token: string;
+          platform: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          expo_push_token: string;
+          platform: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          expo_push_token?: string;
+          platform?: string;
           updated_at?: string;
         };
         Relationships: [];

@@ -184,7 +184,7 @@ describe('UsernameInput & Auth/Profile Screen Audits', () => {
     assert.strictEqual(emojiRegex.test(source), false, 'Found emoji in UsernameInput.tsx');
   });
 
-  it('audits account.tsx, sign-up.tsx, and consent.tsx for zero emojis and zero exposed User IDs', () => {
+  it('audits account.tsx, sign-up.tsx, consent.tsx, and setup-profile.tsx for zero emojis and zero exposed User IDs', () => {
     const accountSource = fs.readFileSync(
       path.resolve(process.cwd(), 'app/account.tsx'),
       'utf8'
@@ -197,8 +197,12 @@ describe('UsernameInput & Auth/Profile Screen Audits', () => {
       path.resolve(process.cwd(), 'app/(auth)/consent.tsx'),
       'utf8'
     );
+    const setupProfileSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'app/(auth)/setup-profile.tsx'),
+      'utf8'
+    );
     const migrationSource = fs.readFileSync(
-      path.resolve(process.cwd(), 'supabase/migrations/20261014000020_username_availability_and_signup.sql'),
+      path.resolve(process.cwd(), 'supabase/migrations/20261014000026_claim_username_after_verification.sql'),
       'utf8'
     );
 
@@ -206,6 +210,8 @@ describe('UsernameInput & Auth/Profile Screen Audits', () => {
     assert.strictEqual(emojiRegex.test(accountSource), false, 'Found emoji in account.tsx');
     assert.strictEqual(emojiRegex.test(signUpSource), false, 'Found emoji in sign-up.tsx');
     assert.strictEqual(emojiRegex.test(consentSource), false, 'Found emoji in consent.tsx');
+    assert.strictEqual(emojiRegex.test(setupProfileSource), false, 'Found emoji in setup-profile.tsx');
+    assert.strictEqual(emojiRegex.test(migrationSource), false, 'Found emoji in migration');
 
     // Zero exposed User IDs in account.tsx
     assert.strictEqual(accountSource.includes('userIdPill'), false, 'userIdPill must be removed');
@@ -213,10 +219,11 @@ describe('UsernameInput & Auth/Profile Screen Audits', () => {
     assert.strictEqual(accountSource.includes('expo-clipboard'), false, 'Clipboard import must be removed');
     assert.strictEqual(accountSource.includes('ID Copied'), false, 'ID Copied text must be removed');
 
-    // UsernameInput wired on all 3 screens
+    // UsernameInput wired on post-verification screens, removed from pre-verification sign-up
     assert.ok(accountSource.includes('<UsernameInput'));
-    assert.ok(signUpSource.includes('<UsernameInput'));
+    assert.ok(setupProfileSource.includes('<UsernameInput'));
     assert.ok(consentSource.includes('<UsernameInput'));
+    assert.strictEqual(signUpSource.includes('<UsernameInput'), false, 'UsernameInput must not be in sign-up');
 
     // Zero ALTER TABLE storage in new migration
     assert.strictEqual(

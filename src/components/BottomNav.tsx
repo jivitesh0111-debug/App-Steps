@@ -6,18 +6,21 @@
  * - 1dp subtle top border: colors.border (#E5E5DE Light / #303030 Dark).
  * - Systematic mixed icon style: outline icon + muted label when inactive;
  *   filled icon + bold primary label when active.
+ * - Tactile spring pop (0.9 -> 1.0) on active tab icon + softTap() on tab switch.
  * - NO colored pill or highlight box behind active tab icon.
  * - Every tab touch target >= 48x48dp.
  * - Tabs: Home ('/'), Projects ('/projects'), Groups ('/groups'), Profile ('/account').
  * - Zero emojis.
  */
 
-import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, Pressable, Animated, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
+import { SPRING_BOUNCY_SOFT } from '../lib/motion';
+import { softTap } from '../lib/haptics';
 
 export type BottomNavTab = 'home' | 'projects' | 'groups' | 'profile';
 
@@ -64,10 +67,72 @@ const TABS: TabConfig[] = [
   },
 ];
 
+interface NavTabItemProps {
+  tab: TabConfig;
+  isActive: boolean;
+  onPress: () => void;
+  isReduced: boolean;
+  itemColor: string;
+  fontFamily: string;
+}
+
+function NavTabItem({
+  tab,
+  isActive,
+  onPress,
+  isReduced,
+  itemColor,
+  fontFamily,
+}: NavTabItemProps) {
+  const [scaleAnim] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (isActive && !isReduced) {
+      scaleAnim.setValue(0.9);
+      Animated.spring(scaleAnim, {
+        toValue: 1,
+        ...SPRING_BOUNCY_SOFT,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [isActive, isReduced, scaleAnim]);
+
+  const iconName = isActive ? tab.activeIcon : tab.inactiveIcon;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityLabel={`${tab.label} tab`}
+      accessibilityState={{ selected: isActive }}
+      style={styles.tabItem}
+      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+    >
+      <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+        <Ionicons name={iconName} size={22} color={itemColor} />
+      </Animated.View>
+      <Text
+        style={[
+          styles.label,
+          {
+            color: itemColor,
+            fontFamily,
+          },
+        ]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.2}
+      >
+        {tab.label}
+      </Text>
+    </Pressable>
+  );
+}
+
 export function BottomNav({ activeTab }: BottomNavProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, typography, isDark } = useTheme();
+  const { colors, typography, isDark, hapticsEnabled, effectiveReduceMotion, reduceMotion } = useTheme();
+  const isReduced = effectiveReduceMotion || reduceMotion;
 
   return (
     <View
@@ -84,46 +149,28 @@ export function BottomNav({ activeTab }: BottomNavProps) {
       <View style={styles.bar}>
         {TABS.map((tab) => {
           const isActive = tab.id === activeTab;
-          const iconName = isActive ? tab.activeIcon : tab.inactiveIcon;
           const itemColor = isActive
             ? colors.textPrimary
             : (isDark ? '#80807A' : colors.textSecondary);
+          const fontFamily = isActive
+            ? typography.fontFamilies.semiBold
+            : typography.fontFamilies.medium;
 
           return (
-            <Pressable
+            <NavTabItem
               key={tab.id}
+              tab={tab}
+              isActive={isActive}
+              isReduced={isReduced}
+              itemColor={itemColor}
+              fontFamily={fontFamily}
               onPress={() => {
                 if (!isActive) {
+                  softTap(hapticsEnabled).catch(() => {});
                   router.replace(tab.route as any);
                 }
               }}
-              accessibilityRole="tab"
-              accessibilityLabel={`${tab.label} tab`}
-              accessibilityState={{ selected: isActive }}
-              style={styles.tabItem}
-              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-            >
-              <Ionicons
-                name={iconName}
-                size={22}
-                color={itemColor}
-              />
-              <Text
-                style={[
-                  styles.label,
-                  {
-                    color: itemColor,
-                    fontFamily: isActive
-                      ? typography.fontFamilies.semiBold
-                      : typography.fontFamilies.medium,
-                  },
-                ]}
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.2}
-              >
-                {tab.label}
-              </Text>
-            </Pressable>
+            />
           );
         })}
       </View>

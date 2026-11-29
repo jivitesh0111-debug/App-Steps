@@ -4,13 +4,15 @@
  * - Rounded rectangle (borderRadius: 20 from radii.card).
  * - 1dp neutral border (#E5E5DE light / #303030 dark).
  * - 20dp internal padding.
- * - Minimal elevation & optional press handling.
+ * - Minimal elevation & subtle tactile press scale (0.985) + softTap() when pressable.
+ * - ZERO emojis.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Pressable,
+  Animated,
   StyleSheet,
   StyleProp,
   ViewStyle,
@@ -18,6 +20,8 @@ import {
   AccessibilityRole,
 } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { SPRING_SNAPPY } from '../../lib/motion';
+import { softTap } from '../../lib/haptics';
 
 export interface AppCardProps {
   children: React.ReactNode;
@@ -40,7 +44,10 @@ export function AppCard({
   accessibilityLabel,
   accessibilityHint,
 }: AppCardProps) {
-  const { colors, radii, isDark } = useTheme();
+  const { colors, radii, isDark, reduceMotion, effectiveReduceMotion, hapticsEnabled } = useTheme();
+  const isReduced = effectiveReduceMotion || reduceMotion;
+
+  const [scaleAnim] = useState(() => new Animated.Value(1));
 
   const backgroundColor =
     variant === 'tinted'
@@ -63,22 +70,51 @@ export function AppCard({
   };
 
   if (onPress) {
+    const handlePressIn = () => {
+      if (!isReduced) {
+        Animated.spring(scaleAnim, {
+          toValue: 0.985,
+          ...SPRING_SNAPPY,
+          useNativeDriver: true,
+        }).start();
+      }
+    };
+
+    const handlePressOut = () => {
+      if (!isReduced) {
+        Animated.spring(scaleAnim, {
+          toValue: 1,
+          ...SPRING_SNAPPY,
+          useNativeDriver: true,
+        }).start();
+      }
+    };
+
+    const handlePress = (e: GestureResponderEvent) => {
+      softTap(hapticsEnabled).catch(() => {});
+      onPress(e);
+    };
+
     return (
-      <Pressable
-        onPress={onPress}
-        accessibilityRole={accessibilityRole ?? 'button'}
-        accessibilityLabel={accessibilityLabel}
-        accessibilityHint={accessibilityHint}
-        testID={testID}
-        style={({ pressed }) => [
-          styles.container,
-          cardStyle,
-          pressed && { opacity: 0.94 },
-          style,
-        ]}
-      >
-        {children}
-      </Pressable>
+      <Animated.View style={[{ transform: [{ scale: scaleAnim }] }, styles.container]}>
+        <Pressable
+          onPress={handlePress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          accessibilityRole={accessibilityRole ?? 'button'}
+          accessibilityLabel={accessibilityLabel}
+          accessibilityHint={accessibilityHint}
+          testID={testID}
+          style={({ pressed }) => [
+            styles.container,
+            cardStyle,
+            pressed && { opacity: 0.94 },
+            style,
+          ]}
+        >
+          {children}
+        </Pressable>
+      </Animated.View>
     );
   }
 

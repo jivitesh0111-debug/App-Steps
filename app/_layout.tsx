@@ -13,7 +13,7 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans';
-import { AuthProvider, useAuth } from '../src/features/auth';
+import { AuthProvider, useAuth, needsProfileSetup } from '../src/features/auth';
 import { ThemeProvider, useTheme } from '../src/context/ThemeContext';
 import { AppButton } from '../src/components/ui/AppButton';
 import { OfflineBanner, LaunchTransition } from '../src/components';
@@ -61,6 +61,7 @@ function RootLayoutNav() {
     const inAuthGroup = segs[0] === '(auth)';
     const onVerifyEmail = segs[1] === 'verify-email';
     const onConsent = segs[1] === 'consent';
+    const onSetupProfile = segs[1] === 'setup-profile';
     const onAuthCallback = segs[0] === 'auth' && segs[1] === 'callback';
     const onPrivacy = segs[0] === 'privacy';
     const onTerms = segs[0] === 'terms';
@@ -78,6 +79,11 @@ function RootLayoutNav() {
       // ONLY redirect to consent when explicitly confirmed by the server!
       if (!onConsent && !isPublicLegal) {
         router.replace('/(auth)/consent');
+      }
+    } else if (needsProfileSetup(profile)) {
+      // Route verified users who have not yet claimed their @username to setup-profile
+      if (!onSetupProfile && !isPublicLegal) {
+        router.replace('/(auth)/setup-profile');
       }
     } else if (session && !profile && (isProfileOffline || profileState === 'offline_error')) {
       // Cold offline start: stay on current screen or let offline retry view render below.

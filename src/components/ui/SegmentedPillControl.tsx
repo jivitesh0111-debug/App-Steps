@@ -24,6 +24,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { selectionTick } from '../../lib/haptics';
 
 export interface SegmentOption<T extends string = string> {
   value: T;
@@ -54,7 +55,8 @@ export function SegmentedPillControl<T extends string = string>({
   testID,
   accessibilityLabel,
 }: SegmentedPillControlProps<T>) {
-  const { colors, typography, isDark, reduceMotion } = useTheme();
+  const { colors, typography, isDark, reduceMotion, effectiveReduceMotion, hapticsEnabled } = useTheme();
+  const isReduced = effectiveReduceMotion || reduceMotion;
 
   const [trackWidth, setTrackWidth] = useState(0);
   const [translateX] = useState(() => new Animated.Value(0));
@@ -67,7 +69,8 @@ export function SegmentedPillControl<T extends string = string>({
   const onChangeRef = useRef(onChange);
   const valueRef = useRef(value);
   const disabledRef = useRef(disabled);
-  const reduceMotionRef = useRef(reduceMotion);
+  const reduceMotionRef = useRef(isReduced);
+  const hapticsEnabledRef = useRef(hapticsEnabled);
 
   const selectedIndex = useMemo(() => {
     const idx = options.findIndex((opt) => opt.value === value);
@@ -93,11 +96,12 @@ export function SegmentedPillControl<T extends string = string>({
     onChangeRef.current = onChange;
     valueRef.current = value;
     disabledRef.current = disabled;
-    reduceMotionRef.current = reduceMotion;
+    reduceMotionRef.current = isReduced;
+    hapticsEnabledRef.current = hapticsEnabled;
     maxTranslateXRef.current = maxTranslateX;
     segmentWidthRef.current = segmentWidth;
     selectedIndexRef.current = selectedIndex;
-  }, [options, onChange, value, disabled, reduceMotion, maxTranslateX, segmentWidth, selectedIndex]);
+  }, [options, onChange, value, disabled, isReduced, hapticsEnabled, maxTranslateX, segmentWidth, selectedIndex]);
 
   // Keep animated value in sync with selectedIndex when not dragging
   useEffect(() => {
@@ -105,7 +109,7 @@ export function SegmentedPillControl<T extends string = string>({
     const targetX = selectedIndex * segmentWidth;
     currentTranslateXRef.current = targetX;
 
-    if (reduceMotion) {
+    if (isReduced) {
       translateX.setValue(targetX);
     } else {
       Animated.spring(translateX, {
@@ -116,7 +120,7 @@ export function SegmentedPillControl<T extends string = string>({
         useNativeDriver: true,
       }).start();
     }
-  }, [selectedIndex, segmentWidth, reduceMotion, translateX]);
+  }, [selectedIndex, segmentWidth, isReduced, translateX]);
 
   const [panResponder, setPanResponder] = useState<PanResponderInstance | null>(null);
 
@@ -183,6 +187,7 @@ export function SegmentedPillControl<T extends string = string>({
 
           const targetOption = optionsRef.current[nearestIndex];
           if (targetOption && targetOption.value !== valueRef.current) {
+            selectionTick(hapticsEnabledRef.current).catch(() => {});
             onChangeRef.current(targetOption.value);
           }
         }
@@ -210,6 +215,9 @@ export function SegmentedPillControl<T extends string = string>({
     if (disabled || isDraggingRef.current) return;
     const targetOption = options[index];
     if (targetOption) {
+      if (targetOption.value !== value) {
+        selectionTick(hapticsEnabled).catch(() => {});
+      }
       onChange(targetOption.value);
     }
   };

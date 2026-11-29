@@ -24,11 +24,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import { AppButton, AppInput, AppCheckbox, GoogleIcon, GitHubIcon, UsernameInput } from '../../src/components/ui';
+import { AppButton, AppInput, AppCheckbox, GoogleIcon, GitHubIcon } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { signInWithOAuth } from '../../src/lib/oauth';
 import { setPendingOAuthConsent, clearPendingOAuthConsent } from '../../src/lib/consent-storage';
-import { validateUsername } from '../../src/lib/avatars';
 import { GOOGLE_LOGIN_ENABLED } from '../../src/config';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useErrorScroll } from '../../src/hooks/useErrorScroll';
@@ -37,9 +36,6 @@ export default function SignUpScreen() {
   const router = useRouter();
   const { colors, typography, isDark, reduceMotion } = useTheme();
 
-  const [displayName, setDisplayName] = useState('');
-  const [username, setUsername] = useState('');
-  const [isUsernameAvailable, setIsUsernameAvailable] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -99,24 +95,7 @@ export default function SignUpScreen() {
     setErrorMessage(null);
     setExistingAccountEmail(null);
 
-    const trimmedName = displayName.trim();
     const trimmedEmail = email.trim().toLowerCase();
-
-    if (!trimmedName || trimmedName.length < 2 || trimmedName.length > 32) {
-      showError('Display name must be between 2 and 32 characters.');
-      return;
-    }
-
-    const usernameValidation = validateUsername(username);
-    if (!usernameValidation.valid) {
-      showError(usernameValidation.error || 'Please enter a valid @username.');
-      return;
-    }
-
-    if (!isUsernameAvailable) {
-      showError('Please choose an available @username.');
-      return;
-    }
 
     if (!trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
       showError('Please enter a valid email address.');
@@ -154,24 +133,59 @@ export default function SignUpScreen() {
         password,
         options: {
           data: {
-            display_name: trimmedName,
-            username: usernameValidation.normalized,
-            timezone_name: userTimezone,
             consent_confirmed: true,
+            timezone_name: userTimezone,
           },
         },
       });
 
       if (error) {
+        const lowerErr = error.message.toLowerCase();
+        // Check if error is because user is already registered / unconfirmed
+        if (
+          lowerErr.includes('already registered') ||
+          lowerErr.includes('already exists') ||
+          lowerErr.includes('user already exists')
+        ) {
+          const { error: resendErr } = await supabase.auth.resend({
+            type: 'signup',
+            email: trimmedEmail,
+          });
+
+          if (!resendErr) {
+            router.replace({
+              pathname: '/(auth)/verify-email',
+              params: { email: trimmedEmail },
+            });
+            return;
+          }
+
+          setExistingAccountEmail(trimmedEmail);
+          showError('An account with this email already exists. Please sign in or reset your password.');
+          return;
+        }
+
         showError(error.message);
-        setIsLoading(false);
         return;
       }
 
+      // Supabase returns identities: [] when the email already exists in auth.users
       if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        const { error: resendErr } = await supabase.auth.resend({
+          type: 'signup',
+          email: trimmedEmail,
+        });
+
+        if (!resendErr) {
+          router.replace({
+            pathname: '/(auth)/verify-email',
+            params: { email: trimmedEmail },
+          });
+          return;
+        }
+
         setExistingAccountEmail(trimmedEmail);
         showError('An account with this email already exists. Please sign in or reset your password.');
-        setIsLoading(false);
         return;
       }
 
@@ -182,7 +196,7 @@ export default function SignUpScreen() {
             params: { email: trimmedEmail },
           });
         } else {
-          router.replace('/');
+          router.replace('/(auth)/setup-profile');
         }
       }
     } catch (err: unknown) {
@@ -298,24 +312,6 @@ export default function SignUpScreen() {
             {/* Inputs */}
             <View style={styles.formSection}>
               <AppInput
-                label="Display Name"
-                placeholder="e.g. Alex B."
-                value={displayName}
-                onChangeText={setDisplayName}
-                maxLength={32}
-                helperText="Displayed across your dashboard and challenges (2-32 chars)."
-                autoCapitalize="words"
-              />
-
-              <UsernameInput
-                label="Username"
-                placeholder="alex_builds"
-                value={username}
-                onChangeText={setUsername}
-                onAvailabilityChange={setIsUsernameAvailable}
-              />
-
-              <AppInput
                 label="Email Address"
                 placeholder="name@example.com"
                 value={email}
@@ -420,7 +416,7 @@ export default function SignUpScreen() {
               size="lg"
               onPress={handleSignUp}
               isLoading={isLoading}
-              disabled={!canProceed || !isUsernameAvailable || isLoading || !!oauthLoadingProvider}
+              disabled={!canProceed || isLoading || !!oauthLoadingProvider}
               style={styles.submitBtn}
             />
 

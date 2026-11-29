@@ -21,7 +21,6 @@ import {
   ScrollView,
   ActivityIndicator,
   Pressable,
-  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -50,7 +49,14 @@ import {
   isOfflineOrNetworkError,
   OFFLINE_ERROR_MESSAGE,
 } from '../../../src/lib/rpc-errors';
-import { AppButton, AppCard, AppBadge, ThemedRefreshControl, ConfirmModal } from '../../../src/components/ui';
+import {
+  AppButton,
+  AppCard,
+  AppBadge,
+  ThemedRefreshControl,
+  ConfirmModal,
+  SmoothProgressBar,
+} from '../../../src/components/ui';
 import {
   ProjectOutcomeBanner,
   ChallengeCalendarGrid,
@@ -63,7 +69,7 @@ import { Project, DailyLog, Milestone } from '../../../src/types';
 export default function ProjectDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { colors, typography, isDark, reduceMotion } = useTheme();
+  const { colors, typography, isDark } = useTheme();
 
   const [project, setProject] = useState<Project | null>(null);
   const [logs, setLogs] = useState<DailyLog[]>([]);
@@ -75,8 +81,6 @@ export default function ProjectDetailScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [suggestionIndex, setSuggestionIndex] = useState(0);
 
-  // Smooth animated progress bar (500ms)
-  const [progressAnim] = useState(() => new Animated.Value(0));
   const [isFinishModalVisible, setIsFinishModalVisible] = useState(false);
   const [isPauseModalVisible, setIsPauseModalVisible] = useState(false);
 
@@ -239,23 +243,6 @@ export default function ProjectDetailScreen() {
     : dayInfo.isUpcoming
     ? project?.duration_days || 0
     : Math.max(0, (project?.duration_days || 0) - dayInfo.dayNumber);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      progressAnim.setValue(progressPct);
-    } else {
-      Animated.timing(progressAnim, {
-        toValue: progressPct,
-        duration: 500,
-        useNativeDriver: false,
-      }).start();
-    }
-  }, [progressPct, reduceMotion, progressAnim]);
-
-  const progressWidth = progressAnim.interpolate({
-    inputRange: [0, 100],
-    outputRange: ['0%', '100%'],
-  });
 
   const completedMilestonesCount = milestones.filter((m) => !!m.completed_at).length;
 
@@ -503,17 +490,12 @@ export default function ProjectDetailScreen() {
             </View>
 
             {/* 8dp Progress Bar Track */}
-            <View style={[styles.progressBarTrack, { backgroundColor: isDark ? '#262626' : '#E5E5DE' }]}>
-              <Animated.View
-                style={[
-                  styles.progressBarFill,
-                  {
-                    width: progressWidth,
-                    backgroundColor: colors.lime,
-                  },
-                ]}
-              />
-            </View>
+            <SmoothProgressBar
+              progressPct={progressPct}
+              height={8}
+              borderRadius={4}
+              style={styles.progressBarTrack}
+            />
 
             <View style={styles.progressFooterRow}>
               <Text style={[styles.progressSubtext, { color: colors.textSecondary }]}>

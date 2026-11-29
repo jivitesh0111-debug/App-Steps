@@ -3,25 +3,29 @@
  * Reusable themed confirmation dialog overlay adhering to
  * App_Steps_Design_Rules_FINAL.pdf (Section 8.7 & Section 11.9).
  *
- * - Translucent dark backdrop (rgba(0, 0, 0, 0.72))
+ * - Smooth backdrop fade (180ms) with translucent dark backdrop (rgba(0, 0, 0, 0.72)).
+ * - Card entrance with SPRING_GENTLE scale (0.94 -> 1.0) and opacity fade.
  * - Centered card: colors.surface (#1C1C1C Dark / #FFFFFF Light), borderRadius: 24, 24dp padding, 1dp border.
  * - H3 title (PlusJakartaSans_700Bold), Body description (14/21, colors.textSecondary).
  * - Properly aligned 2-button row: Cancel (Secondary AppButton) + Confirm (AppButton).
+ * - Respects effectiveReduceMotion from useTheme().
  * - ZERO emojis anywhere. Crisp vector Feather icons only.
  */
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   View,
   Text,
   Pressable,
+  Animated,
   StyleSheet,
   StyleProp,
   ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { AppButton } from './AppButton';
+import { SPRING_GENTLE } from '../../lib/motion';
 
 export interface ConfirmModalProps {
   visible: boolean;
@@ -54,31 +58,73 @@ export function ConfirmModal({
   cardStyle,
   children,
 }: ConfirmModalProps) {
-  const { colors, typography, isDark } = useTheme();
+  const { colors, typography, isDark, reduceMotion, effectiveReduceMotion } = useTheme();
+  const isReduced = effectiveReduceMotion || reduceMotion;
+
+  const [backdropAnim] = useState(() => new Animated.Value(isReduced ? 1 : 0));
+  const [cardScaleAnim] = useState(() => new Animated.Value(isReduced ? 1 : 0.94));
+  const [cardOpacityAnim] = useState(() => new Animated.Value(isReduced ? 1 : 0));
+
+  useEffect(() => {
+    if (visible) {
+      if (isReduced) {
+        backdropAnim.setValue(1);
+        cardScaleAnim.setValue(1);
+        cardOpacityAnim.setValue(1);
+      } else {
+        backdropAnim.setValue(0);
+        cardScaleAnim.setValue(0.94);
+        cardOpacityAnim.setValue(0);
+
+        Animated.parallel([
+          Animated.timing(backdropAnim, {
+            toValue: 1,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+          Animated.timing(cardOpacityAnim, {
+            toValue: 1,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+          Animated.spring(cardScaleAnim, {
+            toValue: 1,
+            ...SPRING_GENTLE,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }
+    }
+  }, [visible, isReduced, backdropAnim, cardScaleAnim, cardOpacityAnim]);
+
+  if (!visible) return null;
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType="none"
       onRequestClose={isLoading ? undefined : onCancel}
     >
-      <Pressable
-        style={styles.backdrop}
-        onPress={isLoading ? undefined : onCancel}
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss confirmation dialog"
-      >
+      <Animated.View style={[styles.backdrop, { opacity: backdropAnim }]}>
         <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={isLoading ? undefined : onCancel}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss confirmation dialog"
+        />
+
+        <Animated.View
           style={[
             styles.card,
             {
               backgroundColor: isDark ? colors.surfaceTint : colors.surface,
               borderColor: colors.border,
+              opacity: cardOpacityAnim,
+              transform: [{ scale: cardScaleAnim }],
             },
             cardStyle,
           ]}
-          onPress={(e) => e.stopPropagation()}
         >
           {icon ? <View style={styles.iconContainer}>{icon}</View> : null}
 
@@ -134,8 +180,8 @@ export function ConfirmModal({
               />
             </View>
           </View>
-        </Pressable>
-      </Pressable>
+        </Animated.View>
+      </Animated.View>
     </Modal>
   );
 }

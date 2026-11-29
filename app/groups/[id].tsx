@@ -57,10 +57,13 @@ import {
   ConfirmModal,
   PillSwitch,
   UserAvatar,
+  FadeSlideIn,
+  SmoothProgressBar,
 } from '../../src/components/ui';
 import { useErrorScroll } from '../../src/hooks/useErrorScroll';
 import { OfflineBanner, SkeletonCard } from '../../src/components';
 import { useTheme } from '../../src/context/ThemeContext';
+import { sendGroupPushNotification } from '../../src/lib/notifications';
 import { GroupOverview, LeaderboardEntry } from '../../src/types';
 
 export default function GroupDetailScreen() {
@@ -393,6 +396,10 @@ export default function GroupDetailScreen() {
         } else {
           setActionSuccessMessage("Challenge started! Let's build.");
           setTimeout(() => setActionSuccessMessage(null), 3500);
+          sendGroupPushNotification({
+            groupId,
+            eventType: 'group_started',
+          }).catch(() => {});
           await onRefresh();
         }
       } catch (err: unknown) {
@@ -954,7 +961,7 @@ export default function GroupDetailScreen() {
             </View>
           ) : (
             <View style={styles.leaderboardList}>
-              {leaderboard.map((member) => {
+              {leaderboard.map((member, index) => {
                 const isYou = member.user_id === user?.id;
                 const isRankOne = member.rank === 1;
                 const progressPct =
@@ -966,7 +973,8 @@ export default function GroupDetailScreen() {
                       );
 
                 return (
-                  <AppCard
+                  <FadeSlideIn key={member.user_id} index={index}>
+                    <AppCard
                     key={member.user_id}
                     style={[
                       styles.memberCard,
@@ -1045,9 +1053,13 @@ export default function GroupDetailScreen() {
                     </View>
 
                     {/* Acid Lime Progress Bar */}
-                    <View style={[styles.progressBarTrack, { backgroundColor: colors.surfaceTint }]}>
-                      <View style={[styles.progressBarFill, { width: `${progressPct}%`, backgroundColor: colors.lime }]} />
-                    </View>
+                    <SmoothProgressBar
+                      progressPct={progressPct}
+                      height={6}
+                      borderRadius={3}
+                      trackColor={colors.surfaceTint}
+                      style={styles.progressBarTrack}
+                    />
 
                     {/* Milestone Privacy & Owner Controls Footer */}
                     <View style={styles.memberFooterRow}>
@@ -1104,8 +1116,9 @@ export default function GroupDetailScreen() {
                       ) : null}
                     </View>
                   </AppCard>
-                );
-              })}
+                </FadeSlideIn>
+              );
+            })}
             </View>
           )}
         </View>

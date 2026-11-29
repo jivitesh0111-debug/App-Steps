@@ -17,6 +17,8 @@ import {
   StyleProp,
 } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { SPRING_SNAPPY } from '../../lib/motion';
+import { softTap } from '../../lib/haptics';
 
 export interface PillSwitchProps {
   value: boolean;
@@ -35,23 +37,26 @@ export function PillSwitch({
   accessibilityLabel = 'Toggle switch',
   style,
 }: PillSwitchProps) {
-  const { colors, reduceMotion, isDark } = useTheme();
+  const { colors, reduceMotion, effectiveReduceMotion, hapticsEnabled, isDark } = useTheme();
+  const isReduced = effectiveReduceMotion || reduceMotion;
   const [animValue] = useState(() => new Animated.Value(value ? 1 : 0));
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (isReduced) {
       animValue.setValue(value ? 1 : 0);
     } else {
-      Animated.timing(animValue, {
+      // Smooth sliding thumb animation (duration: 180ms tuned with SPRING_SNAPPY)
+      Animated.spring(animValue, {
         toValue: value ? 1 : 0,
-        duration: 180,
+        ...SPRING_SNAPPY,
         useNativeDriver: true,
       }).start();
     }
-  }, [value, reduceMotion, animValue]);
+  }, [value, isReduced, animValue]);
 
   const handlePress = () => {
     if (disabled) return;
+    softTap(hapticsEnabled).catch(() => {});
     onValueChange(!value);
   };
 

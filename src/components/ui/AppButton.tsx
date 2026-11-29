@@ -22,6 +22,8 @@ import {
   View,
 } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { SPRING_SNAPPY } from '../../lib/motion';
+import { pressConfirm, softTap } from '../../lib/haptics';
 
 export type AppButtonVariant = 'primary' | 'primaryDark' | 'secondary' | 'destructive' | 'coral' | 'lilac';
 export type AppButtonSize = 'sm' | 'md' | 'lg';
@@ -37,6 +39,7 @@ export interface AppButtonProps {
   rightIcon?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
+  numberOfLines?: number;
   onPress?: (event: GestureResponderEvent) => void;
   onPressIn?: (event: GestureResponderEvent) => void;
   onPressOut?: (event: GestureResponderEvent) => void;
@@ -80,6 +83,7 @@ export function AppButton({
   rightIcon,
   style,
   textStyle,
+  numberOfLines = 1,
   onPress,
   onPressIn,
   onPressOut,
@@ -87,16 +91,17 @@ export function AppButton({
   accessibilityLabel,
   accessibilityHint,
 }: AppButtonProps) {
-  const { colors, typography, radii, reduceMotion, isDark } = useTheme();
+  const { colors, typography, radii, reduceMotion, effectiveReduceMotion, hapticsEnabled, isDark } = useTheme();
+  const isReduced = effectiveReduceMotion || reduceMotion;
   const [scaleAnim] = useState(() => new Animated.Value(1));
 
   const isInteractive = !disabled && !isLoading;
 
   const handlePressIn = (e: GestureResponderEvent) => {
-    if (!reduceMotion && isInteractive) {
-      Animated.timing(scaleAnim, {
-        toValue: 0.98,
-        duration: 120,
+    if (!isReduced && isInteractive) {
+      Animated.spring(scaleAnim, {
+        toValue: 0.965,
+        ...SPRING_SNAPPY,
         useNativeDriver: true,
       }).start();
     }
@@ -104,14 +109,24 @@ export function AppButton({
   };
 
   const handlePressOut = (e: GestureResponderEvent) => {
-    if (!reduceMotion) {
-      Animated.timing(scaleAnim, {
+    if (!isReduced) {
+      Animated.spring(scaleAnim, {
         toValue: 1,
-        duration: 120,
+        ...SPRING_SNAPPY,
         useNativeDriver: true,
       }).start();
     }
     onPressOut?.(e);
+  };
+
+  const handlePress = (e: GestureResponderEvent) => {
+    if (!isInteractive) return;
+    if (variant === 'primary' || variant === 'primaryDark') {
+      pressConfirm(hapticsEnabled).catch(() => {});
+    } else {
+      softTap(hapticsEnabled).catch(() => {});
+    }
+    onPress?.(e);
   };
 
   // Resolve visual styling based on variant & state
@@ -199,7 +214,7 @@ export function AppButton({
       ]}
     >
       <Pressable
-        onPress={isInteractive ? onPress : undefined}
+        onPress={isInteractive ? handlePress : undefined}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
         disabled={!isInteractive}
@@ -235,7 +250,7 @@ export function AppButton({
                   { color: textColor },
                   textStyle,
                 ]}
-                numberOfLines={1}
+                numberOfLines={numberOfLines}
                 ellipsizeMode="tail"
                 adjustsFontSizeToFit
                 maxFontSizeMultiplier={1.2}

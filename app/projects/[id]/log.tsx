@@ -59,6 +59,9 @@ import {
 import { AppButton, AppInput, AppCard } from '../../../src/components/ui';
 import { useTheme } from '../../../src/context/ThemeContext';
 import { useErrorScroll } from '../../../src/hooks/useErrorScroll';
+import { gentleSuccess } from '../../../src/lib/haptics';
+import { SPRING_BOUNCY_SOFT } from '../../../src/lib/motion';
+import { syncDailyReminderSchedule } from '../../../src/lib/notifications';
 import { Project, DailyLog } from '../../../src/types';
 
 interface TimePillOption {
@@ -76,7 +79,17 @@ const TIME_PILLS: TimePillOption[] = [
 export default function DailyLogScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { colors, typography, isDark, reduceMotion } = useTheme();
+  const {
+    colors,
+    typography,
+    isDark,
+    reduceMotion,
+    effectiveReduceMotion,
+    hapticsEnabled,
+    dailyRemindersEnabled,
+    reminderHour,
+  } = useTheme();
+  const isReduced = effectiveReduceMotion || reduceMotion;
 
   const [project, setProject] = useState<Project | null>(null);
   const [existingLog, setExistingLog] = useState<DailyLog | null>(null);
@@ -317,8 +330,18 @@ export default function DailyLogScreen() {
         durationDays: project.duration_days,
       });
 
+      gentleSuccess(hapticsEnabled).catch(() => {});
+
+      // Reschedule smart daily reminder so tonight's reminder is silenced automatically
+      syncDailyReminderSchedule({
+        enabled: dailyRemindersEnabled,
+        hour: reminderHour,
+        hasActiveProjects: true,
+        loggedToday: true,
+      }).catch(() => {});
+
       // Prepare and trigger spring confirmation animation
-      if (reduceMotion) {
+      if (isReduced) {
         checkScaleAnim.setValue(1);
         progressAnim.setValue(newProgressPct);
       } else {
@@ -329,12 +352,11 @@ export default function DailyLogScreen() {
       setShowSavedConfirmation(true);
       setIsSubmitting(false);
 
-      if (!reduceMotion) {
+      if (!isReduced) {
         Animated.parallel([
           Animated.spring(checkScaleAnim, {
             toValue: 1,
-            friction: 5,
-            tension: 40,
+            ...SPRING_BOUNCY_SOFT,
             useNativeDriver: true,
           }),
           Animated.timing(progressAnim, {

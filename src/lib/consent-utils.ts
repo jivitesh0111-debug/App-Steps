@@ -14,6 +14,49 @@ export function isProfileConsentComplete(p: Profile | null): boolean {
   );
 }
 
+/**
+ * Checks whether an authenticated profile requires initial profile setup (claiming unique @username).
+ * Returns true only when a profile exists and username is null or empty.
+ */
+export function needsProfileSetup(p: Profile | null): boolean {
+  if (!p) return false;
+  return !p.username || p.username.trim() === '';
+}
+
+export interface AuthRouteResolutionInput {
+  session: unknown | null;
+  user: unknown | null;
+  isEmailVerified: boolean;
+  consentRequired: boolean;
+  profile: Profile | null;
+  isProfileOffline?: boolean;
+  profileState?: ProfileResolutionState;
+}
+
+/**
+ * Pure decision function determining the appropriate auth destination:
+ * 1. Unauthenticated -> /(auth)/welcome
+ * 2. Unverified email -> /(auth)/verify-email
+ * 3. Missing consent -> /(auth)/consent
+ * 4. Verified with username null -> /(auth)/setup-profile
+ * 5. Complete -> / (Dashboard)
+ */
+export function determineAuthRoute(input: AuthRouteResolutionInput): string {
+  if (!input.session || !input.user) {
+    return '/(auth)/welcome';
+  }
+  if (!input.isEmailVerified) {
+    return '/(auth)/verify-email';
+  }
+  if (input.consentRequired) {
+    return '/(auth)/consent';
+  }
+  if (needsProfileSetup(input.profile)) {
+    return '/(auth)/setup-profile';
+  }
+  return '/';
+}
+
 export interface ProfileResolutionInput {
   serverResponded: boolean;
   serverResponse: Profile | null;

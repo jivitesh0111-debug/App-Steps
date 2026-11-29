@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isProfileConsentComplete,
+  needsProfileSetup,
+  determineAuthRoute,
   resolveProfileAuthState,
 } from '../consent-utils.ts';
 import { isNetworkError } from '../offlineCache.ts';
@@ -159,5 +161,77 @@ describe('Auth & Consent Rule - Decision Tree (Offline vs Missing Consent)', () 
     assert.strictEqual(res.isProfileOffline, true);
     assert.strictEqual(res.profile, null);
     assert.strictEqual(res.profileState, 'offline_error');
+  });
+});
+
+describe('Auth & Profile Setup - needsProfileSetup & determineAuthRoute', () => {
+  const profileWithNullUsername: Profile = {
+    id: '66666666-6666-6666-6666-666666666666',
+    display_name: 'Builder-1234',
+    username: null,
+    timezone_name: 'UTC',
+    adult_attested_at: '2026-10-14T00:00:00Z',
+    accepted_terms_at: '2026-10-14T00:00:00Z',
+    accepted_privacy_at: '2026-10-14T00:00:00Z',
+    created_at: '2026-10-14T00:00:00Z',
+    updated_at: '2026-10-14T00:00:00Z',
+  };
+
+  it('needsProfileSetup returns true when profile has username null or empty string', () => {
+    assert.strictEqual(needsProfileSetup(profileWithNullUsername), true);
+    assert.strictEqual(needsProfileSetup({ ...profileWithNullUsername, username: '' }), true);
+    assert.strictEqual(needsProfileSetup({ ...profileWithNullUsername, username: '   ' }), true);
+  });
+
+  it('needsProfileSetup returns false when profile has a valid claimed username', () => {
+    assert.strictEqual(needsProfileSetup({ ...profileWithNullUsername, username: 'alex_builds' }), false);
+  });
+
+  it('needsProfileSetup returns false when profile is null (loading / unhydrated)', () => {
+    assert.strictEqual(needsProfileSetup(null), false);
+  });
+
+  it('routes unverified sign-up flow to verify-email first', () => {
+    const route = determineAuthRoute({
+      session: { user: { id: 'test-user' } },
+      user: { id: 'test-user', email: 'test@example.com' },
+      isEmailVerified: false,
+      consentRequired: false,
+      profile: profileWithNullUsername,
+    });
+    assert.strictEqual(route, '/(auth)/verify-email', 'Unverified sign-up must route to verification first');
+  });
+
+  it('routes verified users with username: null to setup-profile via needsProfileSetup', () => {
+    const route = determineAuthRoute({
+      session: { user: { id: 'test-user' } },
+      user: { id: 'test-user', email: 'test@example.com' },
+      isEmailVerified: true,
+      consentRequired: false,
+      profile: profileWithNullUsername,
+    });
+    assert.strictEqual(route, '/(auth)/setup-profile', 'Verified users with username: null must route to setup-profile');
+  });
+
+  it('routes verified users with claimed username to / (dashboard)', () => {
+    const route = determineAuthRoute({
+      session: { user: { id: 'test-user' } },
+      user: { id: 'test-user', email: 'test@example.com' },
+      isEmailVerified: true,
+      consentRequired: false,
+      profile: { ...profileWithNullUsername, username: 'alex_builds' },
+    });
+    assert.strictEqual(route, '/', 'Users with complete profile must enter dashboard');
+  });
+
+  it('routes unauthenticated users to welcome', () => {
+    const route = determineAuthRoute({
+      session: null,
+      user: null,
+      isEmailVerified: false,
+      consentRequired: false,
+      profile: null,
+    });
+    assert.strictEqual(route, '/(auth)/welcome');
   });
 });

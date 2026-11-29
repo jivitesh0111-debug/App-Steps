@@ -18,7 +18,7 @@
  * - ZERO stacked button text (numberOfLines={1}).
  */
 
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -29,12 +29,14 @@ import {
   Platform,
   Pressable,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../src/features/auth';
 import { supabase } from '../src/lib/supabase';
 import {
@@ -54,6 +56,15 @@ import { BottomNav } from '../src/components/BottomNav';
 import { useTheme } from '../src/context/ThemeContext';
 import { useErrorScroll } from '../src/hooks/useErrorScroll';
 import { ThemeMode } from '../src/theme';
+import { listUserProjects } from '../src/features/projects';
+import {
+  getNotificationPermissionStatusAsync,
+  syncDailyReminderSchedule,
+  getNotifPrePromptKey,
+  NOTIF_PREPROMPT_SEEN_KEY,
+  PermissionStatus,
+  ReminderHour,
+} from '../src/lib/notifications';
 import {
   AppButton,
   AppInput,
@@ -81,7 +92,88 @@ export default function AccountScreen() {
     setHapticsEnabled,
     defaultSprintDays,
     setDefaultSprintDays,
+    dailyRemindersEnabled,
+    setDailyRemindersEnabled,
+    reminderHour,
+    setReminderHour,
   } = useTheme();
+
+  // Notifications State
+  const [permissionStatus, setPermissionStatus] = useState<PermissionStatus>('undetermined');
+  const [localGroupAlertsEnabled, setLocalGroupAlertsEnabled] = useState<boolean | null>(null);
+
+  const groupAlertsEnabled =
+    localGroupAlertsEnabled !== null
+      ? localGroupAlertsEnabled
+      : ((profile as any)?.group_notifications_enabled ?? true);
+
+  // Check notification permission status
+  useEffect(() => {
+    let isMounted = true;
+    getNotificationPermissionStatusAsync()
+      .then((status) => {
+        if (isMounted) setPermissionStatus(status);
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const resyncReminders = useCallback(
+    async (enabled: boolean, hour: ReminderHour) => {
+      try {
+        const { projects } = await listUserProjects();
+        const active = (projects || []).filter((p) => p.status === 'active');
+        await syncDailyReminderSchedule({
+          enabled,
+          hour,
+          hasActiveProjects: active.length > 0,
+          loggedToday: false,
+        });
+      } catch (err) {
+        console.warn('[notifications] Failed to resync reminder schedule:', err);
+      }
+    },
+    []
+  );
+
+  const handleToggleDailyReminders = useCallback(
+    async (val: boolean) => {
+      await setDailyRemindersEnabled(val);
+      await resyncReminders(val, reminderHour);
+    },
+    [setDailyRemindersEnabled, resyncReminders, reminderHour]
+  );
+
+  const handleReminderHourChange = useCallback(
+    async (val: string) => {
+      const parsed = Number(val) as ReminderHour;
+      if (parsed === 19 || parsed === 20 || parsed === 21 || parsed === 22) {
+        await setReminderHour(parsed);
+        await resyncReminders(dailyRemindersEnabled, parsed);
+      }
+    },
+    [setReminderHour, resyncReminders, dailyRemindersEnabled]
+  );
+
+  const handleToggleGroupAlerts = useCallback(
+    async (val: boolean) => {
+      setLocalGroupAlertsEnabled(val);
+      if (user?.id) {
+        try {
+          await supabase
+            .from('profiles')
+            .update({ group_notifications_enabled: val })
+            .eq('id', user.id);
+          await refreshProfile();
+        } catch (err) {
+          console.warn('[notifications] Failed to update group_notifications_enabled:', err);
+        }
+      }
+    },
+    [user, refreshProfile]
+  );
 
   // Refresh state
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -340,6 +432,10 @@ export default function AccountScreen() {
     setIsClearingCache(true);
     try {
       await clearAllUserCaches();
+      if (user?.id) {
+        await AsyncStorage.removeItem(getNotifPrePromptKey(user.id));
+      }
+      await AsyncStorage.removeItem(NOTIF_PREPROMPT_SEEN_KEY);
       setSaveSuccessMessage('Local cache cleared successfully.');
       setTimeout(() => setSaveSuccessMessage(null), 3500);
     } catch (err: unknown) {
@@ -870,7 +966,144 @@ export default function AccountScreen() {
         </View>
 
         {/* ================================================================= */}
-        {/* 3. Challenge Preferences Section                                  */}
+        {/* 3. Notifications Section                                          */}
+        {/* ================================================================= */}
+        <View style={styles.sectionWrap}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.textPrimary, fontFamily: typography.fontFamilies.bold },
+            ]}
+          >
+            Notifications
+          </Text>
+
+          {/* If OS permission status is 'denied', render compact stacked notice */}
+          {permissionStatus === 'denied' ? (
+            <View
+              style={[
+                styles.deniedBanner,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.deniedBannerTopRow}>
+                <Feather name="bell-off" size={18} color={colors.coral} style={styles.deniedBannerIcon} />
+                <Text style={[styles.deniedBannerText, { color: colors.textSecondary }]}>
+                  Notifications are disabled in system settings. Enable them to receive daily reminders and group alerts.
+                </Text>
+              </View>
+              <AppButton
+                title="Open Settings"
+                variant="secondary"
+                size="sm"
+                onPress={() => Linking.openSettings()}
+                style={styles.openSettingsBtn}
+                numberOfLines={1}
+              />
+            </View>
+          ) : null}
+
+          <View style={styles.hairlineList}>
+            {/* Daily Reminders Row */}
+            <View style={styles.navRow}>
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="bell" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Daily Reminders
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Smart local reminder that silences once you log
+                  </Text>
+                </View>
+              </View>
+              <PillSwitch
+                value={dailyRemindersEnabled}
+                onValueChange={handleToggleDailyReminders}
+                accessibilityLabel="Toggle daily reminders"
+              />
+            </View>
+
+            {dailyRemindersEnabled ? (
+              <>
+                <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+
+                {/* Reminder Time Row */}
+                <View style={styles.sprintDurationWrap}>
+                  <View style={styles.navRowLeft}>
+                    <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                      <Feather name="clock" size={17} color={colors.textPrimary} />
+                    </View>
+                    <View style={styles.navRowTextGroup}>
+                      <Text
+                        style={[
+                          styles.navRowTitle,
+                          { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                        ]}
+                      >
+                        Reminder Time
+                      </Text>
+                      <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                        When to notify you each evening
+                      </Text>
+                    </View>
+                  </View>
+
+                  <SegmentedPillControl
+                    options={[
+                      { value: '19', label: '7 PM' },
+                      { value: '20', label: '8 PM' },
+                      { value: '21', label: '9 PM' },
+                      { value: '22', label: '10 PM' },
+                    ]}
+                    value={String(reminderHour)}
+                    onChange={handleReminderHourChange}
+                    accessibilityLabel="Select reminder time"
+                  />
+                </View>
+              </>
+            ) : null}
+
+            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+
+            {/* Group Activity Alerts Row */}
+            <View style={styles.navRow}>
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="users" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Group Activity Alerts
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Push notifications when members join or groups start
+                  </Text>
+                </View>
+              </View>
+              <PillSwitch
+                value={groupAlertsEnabled}
+                onValueChange={handleToggleGroupAlerts}
+                accessibilityLabel="Toggle group activity alerts"
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* ================================================================= */}
+        {/* 4. Challenge Preferences Section                                  */}
         {/* ================================================================= */}
         <View style={styles.sectionWrap}>
           <Text
@@ -1374,6 +1607,34 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: '600',
     flex: 1,
+  },
+
+  // Denied System Permissions Banner
+  deniedBanner: {
+    flexDirection: 'column',
+    padding: 16,
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  deniedBannerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  deniedBannerIcon: {
+    marginTop: 1,
+    flexShrink: 0,
+  },
+  deniedBannerText: {
+    fontSize: 13,
+    lineHeight: 19,
+    flex: 1,
+    flexShrink: 1,
+  },
+  openSettingsBtn: {
+    alignSelf: 'flex-start',
   },
 
   // Identity Hero Section

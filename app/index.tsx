@@ -43,7 +43,25 @@ import {
 } from '../src/lib/rpc-errors';
 import { getCachedData, setCachedData, isNetworkError } from '../src/lib/offlineCache';
 import { useTheme } from '../src/context/ThemeContext';
-import { AppButton, AppCard, ThemedRefreshControl, ConfirmModal } from '../src/components/ui';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  AppButton,
+  AppCard,
+  ThemedRefreshControl,
+  ConfirmModal,
+  FadeSlideIn,
+  SmoothProgressBar,
+  NotificationPromptModal,
+} from '../src/components/ui';
+import {
+  setupNotificationsOnLaunch,
+  getNotificationPermissionStatusAsync,
+  registerForPushNotificationsAsync,
+  shouldShowNotificationPrePrompt,
+  syncDailyReminderSchedule,
+  getNotifPrePromptKey,
+  NOTIF_PREPROMPT_SEEN_KEY,
+} from '../src/lib/notifications';
 import { getAdaptiveQuote, Quote } from '../src/lib/quotes';
 import {
   OfflineBanner,
@@ -242,8 +260,21 @@ function SquircleTile({
 export default function DashboardScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
-  const { colors, typography, isDark, reduceMotion } = useTheme();
+  const {
+    colors,
+    typography,
+    isDark,
+    reduceMotion,
+    effectiveReduceMotion,
+    dailyRemindersEnabled,
+    reminderHour,
+  } = useTheme();
+  const isReduced = effectiveReduceMotion || reduceMotion;
   const strideAiRef = useRef<StrideAiSidePillRef>(null);
+
+  // Option A Notification Pre-Prompt state
+  const [showPrePrompt, setShowPrePrompt] = useState(false);
+  const [isPromptLoading, setIsPromptLoading] = useState(false);
 
   const [projectsWithStats, setProjectsWithStats] = useState<ProjectWithStats[]>([]);
   const [groups, setGroups] = useState<GroupListItem[]>([]);
@@ -254,11 +285,8 @@ export default function DashboardScreen() {
   const [offlineAlertVisible, setOfflineAlertVisible] = useState(false);
 
   // Section 7 Screen entrance animation (320ms fade + 10dp upward slide)
-  const [fadeAnim] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
-  const [slideAnim] = useState(() => new Animated.Value(reduceMotion ? 0 : 10));
-
-  // Smooth animated progress bar for primary active sprint (500ms)
-  const [progressAnim] = useState(() => new Animated.Value(0));
+  const [fadeAnim] = useState(() => new Animated.Value(isReduced ? 1 : 0));
+  const [slideAnim] = useState(() => new Animated.Value(isReduced ? 0 : 10));
 
   // Dynamic 4-Accent Motivational Quote State & Smooth Fade Transition
   const [quoteIndex, setQuoteIndex] = useState(0);
@@ -316,6 +344,78 @@ export default function DashboardScreen() {
       }),
     ]).start();
   }, [reduceMotion, fadeAnim, slideAnim]);
+
+  useEffect(() => {
+    setupNotificationsOnLaunch().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let isSubscribed = true;
+    (async () => {
+      try {
+        const userKey = getNotifPrePromptKey(user.id);
+        const seen = await AsyncStorage.getItem(userKey);
+        const permStatus = await getNotificationPermissionStatusAsync();
+        if (
+          isSubscribed &&
+          shouldShowNotificationPrePrompt({
+            prepromptSeen: seen,
+            permissionStatus: permStatus,
+            isSignedIn: Boolean(user),
+          })
+        ) {
+          setShowPrePrompt(true);
+        }
+      } catch {
+        // Continue cleanly
+      }
+    })();
+    return () => {
+      isSubscribed = false;
+    };
+  }, [user]);
+
+  const handleEnableNotifications = useCallback(async () => {
+    setIsPromptLoading(true);
+    try {
+      if (user?.id) {
+        await AsyncStorage.setItem(getNotifPrePromptKey(user.id), 'true');
+      }
+      await AsyncStorage.setItem(NOTIF_PREPROMPT_SEEN_KEY, 'true');
+      setShowPrePrompt(false);
+      if (user?.id) {
+        await registerForPushNotificationsAsync(user.id);
+      }
+      const active = projectsWithStats.filter((p) => p.status === 'active');
+      const hasActive = active.length > 0;
+      const allLogged = hasActive && active.every((p) => p.isLoggedToday);
+      const finalDay = active.find((p) => p.dayInfo.dayNumber === p.duration_days);
+      await syncDailyReminderSchedule({
+        enabled: dailyRemindersEnabled,
+        hour: reminderHour,
+        hasActiveProjects: hasActive,
+        loggedToday: allLogged,
+        finalDayProjectTitle: finalDay?.name || null,
+      });
+    } catch (err) {
+      console.warn('[notifications] Failed to enable notifications from pre-prompt:', err);
+    } finally {
+      setIsPromptLoading(false);
+    }
+  }, [user, projectsWithStats, dailyRemindersEnabled, reminderHour]);
+
+  const handleDismissPrePrompt = useCallback(async () => {
+    try {
+      if (user?.id) {
+        await AsyncStorage.setItem(getNotifPrePromptKey(user.id), 'true');
+      }
+      await AsyncStorage.setItem(NOTIF_PREPROMPT_SEEN_KEY, 'true');
+    } catch {
+      // Continue cleanly
+    }
+    setShowPrePrompt(false);
+  }, [user]);
 
   const guardOfflineWrite = useCallback(
     (action: () => void) => {
@@ -375,6 +475,18 @@ export default function DashboardScreen() {
             setProjectsWithStats(projects);
             setGroups(userGroups);
 
+            const active = projects.filter((p) => p.status === 'active');
+            const hasActive = active.length > 0;
+            const allLogged = hasActive && active.every((p) => p.isLoggedToday);
+            const finalDay = active.find((p) => p.dayInfo.dayNumber === p.duration_days);
+            syncDailyReminderSchedule({
+              enabled: dailyRemindersEnabled,
+              hour: reminderHour,
+              hasActiveProjects: hasActive,
+              loggedToday: allLogged,
+              finalDayProjectTitle: finalDay?.name || null,
+            }).catch(() => {});
+
             const loggedTodayMap: Record<string, boolean> = {};
             projects.forEach((p) => {
               loggedTodayMap[p.id] = p.isLoggedToday;
@@ -410,7 +522,7 @@ export default function DashboardScreen() {
       return () => {
         isSubscribed = false;
       };
-    }, [user?.id])
+    }, [user?.id, dailyRemindersEnabled, reminderHour])
   );
 
   const onRefresh = async () => {
@@ -441,6 +553,18 @@ export default function DashboardScreen() {
         setProjectsWithStats(projects);
         setGroups(userGroups);
 
+        const active = projects.filter((p) => p.status === 'active');
+        const hasActive = active.length > 0;
+        const allLogged = hasActive && active.every((p) => p.isLoggedToday);
+        const finalDay = active.find((p) => p.dayInfo.dayNumber === p.duration_days);
+        syncDailyReminderSchedule({
+          enabled: dailyRemindersEnabled,
+          hour: reminderHour,
+          hasActiveProjects: hasActive,
+          loggedToday: allLogged,
+          finalDayProjectTitle: finalDay?.name || null,
+        }).catch(() => {});
+
         const loggedTodayMap: Record<string, boolean> = {};
         projects.forEach((p) => {
           loggedTodayMap[p.id] = p.isLoggedToday;
@@ -469,25 +593,6 @@ export default function DashboardScreen() {
   const activeProjects = projectsWithStats.filter((p) => p.status === 'active');
   const primaryProject = activeProjects[0] || null;
   const otherActiveProjects = activeProjects.slice(1);
-
-  // Animate primary project progress bar
-  useEffect(() => {
-    const targetPct = primaryProject?.progressPct || 0;
-    if (reduceMotion) {
-      progressAnim.setValue(targetPct);
-    } else {
-      Animated.timing(progressAnim, {
-        toValue: targetPct,
-        duration: 500,
-        useNativeDriver: false,
-      }).start();
-    }
-  }, [primaryProject?.progressPct, reduceMotion, progressAnim]);
-
-  const progressWidth = progressAnim.interpolate({
-    inputRange: [0, 100],
-    outputRange: ['0%', '100%'],
-  });
 
   const daysLeft = primaryProject
     ? primaryProject.dayInfo.isCompleted
@@ -613,193 +718,187 @@ export default function DashboardScreen() {
             <>
               {/* 2. Primary Active Sprint Card (Balancing Acid Lime, Code Blue, Coral & Lilac) */}
               {primaryProject ? (
-                <AppCard style={styles.primarySprintCard}>
-                  {/* Top Row: Understated Neutral Category Pill + Acid Lime Active Badge */}
-                  <View style={styles.cardTopRow}>
-                    <View
-                      style={[
-                        styles.categoryPill,
-                        {
-                          backgroundColor: colors.surfaceTint,
-                          borderColor: colors.border,
-                          borderWidth: 1,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.categoryPillText, { color: colors.textSecondary }]}>
-                        {primaryProject.displayCategory.toUpperCase()} · {primaryProject.duration_days}-DAY
-                      </Text>
-                    </View>
-                    <View style={styles.activePillBadge}>
-                      <Text
+                <FadeSlideIn index={0}>
+                  <AppCard style={styles.primarySprintCard}>
+                    {/* Top Row: Understated Neutral Category Pill + Acid Lime Active Badge */}
+                    <View style={styles.cardTopRow}>
+                      <View
                         style={[
-                          styles.activePillText,
-                          { fontFamily: typography.fontFamilies.semiBold },
-                        ]}
-                      >
-                        Active
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Project Title */}
-                  <Pressable
-                    style={styles.cardTitlePressable}
-                    onPress={() => router.push(`/projects/${primaryProject.id}`)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Project: ${primaryProject.name}`}
-                  >
-                    <Text
-                      style={[
-                        styles.primaryProjectTitle,
-                        {
-                          color: colors.textPrimary,
-                          fontFamily: typography.fontFamilies.bold,
-                        },
-                      ]}
-                      numberOfLines={2}
-                      maxFontSizeMultiplier={1.2}
-                    >
-                      {primaryProject.name}
-                    </Text>
-                  </Pressable>
-
-                  {/* Middle Row: 8dp Progress Track + Bold XX% */}
-                  <View style={styles.progressRow}>
-                    <View
-                      style={[
-                        styles.progressTrack,
-                        { backgroundColor: isDark ? '#262626' : '#E5E5DE' },
-                      ]}
-                    >
-                      <Animated.View
-                        style={[
-                          styles.progressFill,
+                          styles.categoryPill,
                           {
-                            width: progressWidth,
-                            backgroundColor: colors.lime,
+                            backgroundColor: colors.surfaceTint,
+                            borderColor: colors.border,
+                            borderWidth: 1,
                           },
                         ]}
+                      >
+                        <Text style={[styles.categoryPillText, { color: colors.textSecondary }]}>
+                          {primaryProject.displayCategory.toUpperCase()} · {primaryProject.duration_days}-DAY
+                        </Text>
+                      </View>
+                      <View style={styles.activePillBadge}>
+                        <Text
+                          style={[
+                            styles.activePillText,
+                            { fontFamily: typography.fontFamilies.semiBold },
+                          ]}
+                        >
+                          Active
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Project Title */}
+                    <Pressable
+                      style={styles.cardTitlePressable}
+                      onPress={() => router.push(`/projects/${primaryProject.id}`)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Project: ${primaryProject.name}`}
+                    >
+                      <Text
+                        style={[
+                          styles.primaryProjectTitle,
+                          {
+                            color: colors.textPrimary,
+                            fontFamily: typography.fontFamilies.bold,
+                          },
+                        ]}
+                        numberOfLines={2}
+                        maxFontSizeMultiplier={1.2}
+                      >
+                        {primaryProject.name}
+                      </Text>
+                    </Pressable>
+
+                    {/* Middle Row: 8dp Progress Track + Bold XX% */}
+                    <View style={styles.progressRow}>
+                      <SmoothProgressBar
+                        progressPct={primaryProject.progressPct}
+                        height={8}
+                        borderRadius={4}
+                        style={styles.progressTrack}
                       />
+                      <Text
+                        style={[
+                          styles.progressPctText,
+                          {
+                            color: colors.textPrimary,
+                            fontFamily: typography.fontFamilies.bold,
+                          },
+                        ]}
+                      >
+                        {primaryProject.progressPct}%
+                      </Text>
+                    </View>
+
+                    {/* Sub-caption Row: Days Logged + Soft Coral Urgency Pill & Soft Lilac Streak */}
+                    <View style={styles.subCaptionRow}>
+                      <Text
+                        style={[
+                          styles.subCaptionText,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        {primaryProject.daysLogged} of {primaryProject.duration_days} days logged
+                      </Text>
+                      <View style={styles.badgesInlineGroup}>
+                        {primaryProject.currentStreak >= 2 ? (
+                          <View style={[styles.streakBadge, { backgroundColor: colors.lilacSoft }]}>
+                            <Feather name="zap" size={11} color={isDark ? colors.lilac : '#5B21B6'} />
+                            <Text style={[styles.streakText, { color: isDark ? colors.lilac : '#5B21B6' }]}>
+                              {primaryProject.currentStreak}d streak
+                            </Text>
+                          </View>
+                        ) : null}
+                        <View style={[styles.coralUrgencyPill, { backgroundColor: colors.coralSoft }]}>
+                          <Feather name="clock" size={11} color={isDark ? colors.coral : '#C2410C'} />
+                          <Text style={[styles.coralUrgencyText, { color: isDark ? colors.coral : '#C2410C' }]}>
+                            {primaryProject.dayInfo.isCompleted ? 'Ended' : `${daysLeft} days left`}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Action Button: Compact 48dp Acid Lime Primary Button */}
+                    <View style={styles.ctaRow}>
+                      {primaryProject.dayInfo.isUpcoming ? (
+                        <View style={[styles.windowNoticeBox, { backgroundColor: colors.surfaceTint }]}>
+                          <Text style={[typography.bodyS, { color: colors.textSecondary }]}>
+                            Challenge starts on {formatDisplayDate(primaryProject.start_date)}
+                          </Text>
+                        </View>
+                      ) : primaryProject.dayInfo.isCompleted ? (
+                        <AppButton
+                          title="Finish Project"
+                          variant="primary"
+                          onPress={() => guardOfflineWrite(() => router.push(`/projects/${primaryProject.id}`))}
+                          style={styles.actionBtn}
+                        />
+                      ) : primaryProject.isLoggedToday ? (
+                        <AppButton
+                          title="Update Today's Progress"
+                          variant="secondary"
+                          leftIcon={<Feather name="check" size={16} color={colors.textPrimary} style={{ marginRight: 6 }} />}
+                          onPress={() => guardOfflineWrite(() => router.push(`/projects/${primaryProject.id}/log`))}
+                          style={styles.actionBtn}
+                        />
+                      ) : (
+                        <AppButton
+                          title="Log Today's Progress"
+                          variant="primary"
+                          onPress={() => guardOfflineWrite(() => router.push(`/projects/${primaryProject.id}/log`))}
+                          style={styles.actionBtn}
+                        />
+                      )}
+                    </View>
+                  </AppCard>
+                </FadeSlideIn>
+              ) : (
+                /* Compact Empty Active Challenge State Card */
+                <FadeSlideIn index={0}>
+                  <AppCard style={styles.emptyPrimaryCard}>
+                    <View
+                      style={[
+                        styles.emptyIconSquircle,
+                        {
+                          backgroundColor: isDark ? '#232E14' : '#E7F8C4',
+                        },
+                      ]}
+                    >
+                      <Feather name="target" size={24} color={isDark ? colors.lime : '#242424'} />
                     </View>
                     <Text
                       style={[
-                        styles.progressPctText,
+                        styles.emptyCardTitle,
                         {
                           color: colors.textPrimary,
                           fontFamily: typography.fontFamilies.bold,
                         },
                       ]}
+                      maxFontSizeMultiplier={1.2}
                     >
-                      {primaryProject.progressPct}%
+                      No active challenges
                     </Text>
-                  </View>
-
-                  {/* Sub-caption Row: Days Logged + Soft Coral Urgency Pill & Soft Lilac Streak */}
-                  <View style={styles.subCaptionRow}>
                     <Text
                       style={[
-                        styles.subCaptionText,
-                        { color: colors.textSecondary },
+                        styles.emptyCardSubtitle,
+                        {
+                          color: colors.textSecondary,
+                          fontFamily: typography.fontFamilies.regular,
+                        },
                       ]}
+                      maxFontSizeMultiplier={1.2}
                     >
-                      {primaryProject.daysLogged} of {primaryProject.duration_days} days logged
+                      Start a focused 15-day or 30-day challenge project, log a small step every day, and build momentum.
                     </Text>
-                    <View style={styles.badgesInlineGroup}>
-                      {primaryProject.currentStreak >= 2 ? (
-                        <View style={[styles.streakBadge, { backgroundColor: colors.lilacSoft }]}>
-                          <Feather name="zap" size={11} color={isDark ? colors.lilac : '#5B21B6'} />
-                          <Text style={[styles.streakText, { color: isDark ? colors.lilac : '#5B21B6' }]}>
-                            {primaryProject.currentStreak}d streak
-                          </Text>
-                        </View>
-                      ) : null}
-                      <View style={[styles.coralUrgencyPill, { backgroundColor: colors.coralSoft }]}>
-                        <Feather name="clock" size={11} color={isDark ? colors.coral : '#C2410C'} />
-                        <Text style={[styles.coralUrgencyText, { color: isDark ? colors.coral : '#C2410C' }]}>
-                          {primaryProject.dayInfo.isCompleted ? 'Ended' : `${daysLeft} days left`}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* Action Button: Compact 48dp Acid Lime Primary Button */}
-                  <View style={styles.ctaRow}>
-                    {primaryProject.dayInfo.isUpcoming ? (
-                      <View style={[styles.windowNoticeBox, { backgroundColor: colors.surfaceTint }]}>
-                        <Text style={[typography.bodyS, { color: colors.textSecondary }]}>
-                          Challenge starts on {formatDisplayDate(primaryProject.start_date)}
-                        </Text>
-                      </View>
-                    ) : primaryProject.dayInfo.isCompleted ? (
-                      <AppButton
-                        title="Finish Project"
-                        variant="primary"
-                        onPress={() => guardOfflineWrite(() => router.push(`/projects/${primaryProject.id}`))}
-                        style={styles.actionBtn}
-                      />
-                    ) : primaryProject.isLoggedToday ? (
-                      <AppButton
-                        title="Update Today's Progress"
-                        variant="secondary"
-                        leftIcon={<Feather name="check" size={16} color={colors.textPrimary} style={{ marginRight: 6 }} />}
-                        onPress={() => guardOfflineWrite(() => router.push(`/projects/${primaryProject.id}/log`))}
-                        style={styles.actionBtn}
-                      />
-                    ) : (
-                      <AppButton
-                        title="Log Today's Progress"
-                        variant="primary"
-                        onPress={() => guardOfflineWrite(() => router.push(`/projects/${primaryProject.id}/log`))}
-                        style={styles.actionBtn}
-                      />
-                    )}
-                  </View>
-                </AppCard>
-              ) : (
-                /* Compact Empty Active Challenge State Card */
-                <AppCard style={styles.emptyPrimaryCard}>
-                  <View
-                    style={[
-                      styles.emptyIconSquircle,
-                      {
-                        backgroundColor: isDark ? '#232E14' : '#E7F8C4',
-                      },
-                    ]}
-                  >
-                    <Feather name="target" size={24} color={isDark ? colors.lime : '#242424'} />
-                  </View>
-                  <Text
-                    style={[
-                      styles.emptyCardTitle,
-                      {
-                        color: colors.textPrimary,
-                        fontFamily: typography.fontFamilies.bold,
-                      },
-                    ]}
-                    maxFontSizeMultiplier={1.2}
-                  >
-                    No active challenges
-                  </Text>
-                  <Text
-                    style={[
-                      styles.emptyCardSubtitle,
-                      {
-                        color: colors.textSecondary,
-                        fontFamily: typography.fontFamilies.regular,
-                      },
-                    ]}
-                    maxFontSizeMultiplier={1.2}
-                  >
-                    Start a focused 15-day or 30-day challenge project, log a small step every day, and build momentum.
-                  </Text>
-                  <AppButton
-                    title="+ Start a Challenge Project"
-                    variant="primary"
-                    onPress={() => guardOfflineWrite(() => router.push('/projects/new'))}
-                    style={styles.actionBtn}
-                  />
-                </AppCard>
+                    <AppButton
+                      title="+ Start a Challenge Project"
+                      variant="primary"
+                      onPress={() => guardOfflineWrite(() => router.push('/projects/new'))}
+                      style={styles.actionBtn}
+                    />
+                  </AppCard>
+                </FadeSlideIn>
               )}
 
               {/* 3. 4 Quick Action Squircle Tiles */}
@@ -879,84 +978,80 @@ export default function DashboardScreen() {
                     Other Active Challenges
                   </Text>
 
-                  {otherActiveProjects.map((project) => (
-                    <AppCard
-                      key={project.id}
-                      style={styles.otherProjectCard}
-                      onPress={() => router.push(`/projects/${project.id}`)}
-                    >
-                      <View style={styles.otherCardTopRow}>
-                        <View
-                          style={[
-                            styles.categoryPillSmall,
-                            {
-                              backgroundColor: colors.surfaceTint,
-                              borderColor: colors.border,
-                              borderWidth: 1,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.categoryPillSmallText, { color: colors.textSecondary }]}>
-                            {project.displayCategory.toUpperCase()} · {project.duration_days}-DAY
-                          </Text>
-                        </View>
-                        {project.isLoggedToday ? (
-                          <View style={styles.loggedSmallBadge}>
-                            <Feather name="check" size={11} color={isDark ? colors.lime : '#2D6B10'} />
-                            <Text
-                              style={[
-                                styles.loggedSmallText,
-                                { color: isDark ? colors.lime : '#2D6B10' },
-                              ]}
-                            >
-                              Logged today
+                  {otherActiveProjects.map((project, idx) => (
+                    <FadeSlideIn key={project.id} index={idx + 1}>
+                      <AppCard
+                        style={styles.otherProjectCard}
+                        onPress={() => router.push(`/projects/${project.id}`)}
+                      >
+                        <View style={styles.otherCardTopRow}>
+                          <View
+                            style={[
+                              styles.categoryPillSmall,
+                              {
+                                backgroundColor: colors.surfaceTint,
+                                borderColor: colors.border,
+                                borderWidth: 1,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.categoryPillSmallText, { color: colors.textSecondary }]}>
+                              {project.displayCategory.toUpperCase()} · {project.duration_days}-DAY
                             </Text>
                           </View>
-                        ) : null}
-                      </View>
+                          {project.isLoggedToday ? (
+                            <View style={styles.loggedSmallBadge}>
+                              <Feather name="check" size={11} color={isDark ? colors.lime : '#2D6B10'} />
+                              <Text
+                                style={[
+                                  styles.loggedSmallText,
+                                  { color: isDark ? colors.lime : '#2D6B10' },
+                                ]}
+                              >
+                                Logged today
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
 
-                      <Text
-                        style={[
-                          styles.otherProjectTitle,
-                          {
-                            color: colors.textPrimary,
-                            fontFamily: typography.fontFamilies.bold,
-                          },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {project.name}
-                      </Text>
-
-                      <View style={styles.otherProgressRow}>
-                        <Text style={[styles.otherDaysText, { color: colors.textSecondary }]}>
-                          {project.daysLogged} of {project.duration_days} days
-                        </Text>
                         <Text
                           style={[
-                            styles.otherPctText,
+                            styles.otherProjectTitle,
                             {
                               color: colors.textPrimary,
                               fontFamily: typography.fontFamilies.bold,
                             },
                           ]}
+                          numberOfLines={1}
                         >
-                          {project.progressPct}%
+                          {project.name}
                         </Text>
-                      </View>
 
-                      <View style={[styles.progressTrackSlim, { backgroundColor: isDark ? '#262626' : '#E5E5DE' }]}>
-                        <View
-                          style={[
-                            styles.progressFill,
-                            {
-                              width: `${project.progressPct}%`,
-                              backgroundColor: colors.lime,
-                            },
-                          ]}
+                        <View style={styles.otherProgressRow}>
+                          <Text style={[styles.otherDaysText, { color: colors.textSecondary }]}>
+                            {project.daysLogged} of {project.duration_days} days
+                          </Text>
+                          <Text
+                            style={[
+                              styles.otherPctText,
+                              {
+                                color: colors.textPrimary,
+                                fontFamily: typography.fontFamilies.bold,
+                              },
+                            ]}
+                          >
+                            {project.progressPct}%
+                          </Text>
+                        </View>
+
+                        <SmoothProgressBar
+                          progressPct={project.progressPct}
+                          height={6}
+                          borderRadius={3}
+                          style={styles.progressTrackSlim}
                         />
-                      </View>
-                    </AppCard>
+                      </AppCard>
+                    </FadeSlideIn>
                   ))}
                 </View>
               )}
@@ -1147,6 +1242,14 @@ export default function DashboardScreen() {
         cancelText="Dismiss"
         onConfirm={() => setOfflineAlertVisible(false)}
         onCancel={() => setOfflineAlertVisible(false)}
+      />
+
+      {/* Option A Branded Notification Pre-Prompt Modal */}
+      <NotificationPromptModal
+        visible={showPrePrompt}
+        onEnable={handleEnableNotifications}
+        onDismiss={handleDismissPrePrompt}
+        isLoading={isPromptLoading}
       />
     </SafeAreaView>
   );

@@ -109,6 +109,7 @@ describe('Global Auto-Scroll Wiring Across Form Screens', () => {
     'app/(auth)/sign-up.tsx',
     'app/(auth)/forgot-password.tsx',
     'app/(auth)/consent.tsx',
+    'app/(auth)/setup-profile.tsx',
   ];
 
   for (const relPath of screensToVerify) {

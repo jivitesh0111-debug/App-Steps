@@ -91,8 +91,8 @@ export default function VerifyEmailScreen() {
       }
 
       if (data.session) {
-        setStatusMessage('Email verified successfully! Opening App Steps...');
-        router.replace('/');
+        setStatusMessage('Email verified successfully! Setting up your profile...');
+        router.replace('/(auth)/setup-profile');
       } else {
         router.replace({
           pathname: '/(auth)/sign-in',

@@ -45,8 +45,8 @@ describe('Layout & Responsive Scaling - 360dp Width and Max Font Scaling (1.3x)'
   it('ensures dashboard card meta badges wrap cleanly at 360dp width', () => {
     const availableCardInnerWidth = SCREEN_WIDTH - (16 * 2) - (16 * 2); // 296dp
     const categoryBadgeWidth = 16 + (9 * 7 * MAX_FONT_SCALE); // "SOFTWARE"
-    const streakBadgeWidth = 16 + (14 * 7 * MAX_FONT_SCALE); // "🔥 15d streak"
-    const bestStreakBadgeWidth = 16 + (12 * 7 * MAX_FONT_SCALE); // "🏆 15d best"
+    const streakBadgeWidth = 16 + (14 * 7 * MAX_FONT_SCALE); // "15d streak"
+    const bestStreakBadgeWidth = 16 + (12 * 7 * MAX_FONT_SCALE); // "15d best"
     const durationBadgeWidth = 14 * 7 * MAX_FONT_SCALE; // "15-Day Sprint"
 
     const totalBadgesWidth = categoryBadgeWidth + streakBadgeWidth + bestStreakBadgeWidth + durationBadgeWidth;
@@ -64,6 +64,6 @@ describe('Layout & Responsive Scaling - 360dp Width and Max Font Scaling (1.3x)'
   it('validates Stride AI naming and absence of doubled sparkle', () => {
     const featureName = 'Stride AI';
     assert.strictEqual(featureName, 'Stride AI');
-    assert.ok(!featureName.includes('✨'), 'Feature name must not contain doubled sparkle');
+    assert.ok(!featureName.includes('\u2728'), 'Feature name must not contain doubled sparkle');
   });
 });

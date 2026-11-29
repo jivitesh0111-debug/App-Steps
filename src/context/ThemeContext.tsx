@@ -35,6 +35,10 @@ import {
 export const REDUCE_ANIMATIONS_STORAGE_KEY = '@app_steps_reduce_animations';
 export const HAPTICS_ENABLED_STORAGE_KEY = '@app_steps_haptics_enabled';
 export const DEFAULT_SPRINT_DAYS_STORAGE_KEY = '@app_steps_default_sprint_days';
+export const DAILY_REMINDERS_STORAGE_KEY = '@app_steps_daily_reminders_enabled';
+export const REMINDER_HOUR_STORAGE_KEY = '@app_steps_reminder_hour';
+
+export type ReminderHour = 19 | 20 | 21 | 22;
 
 export interface ThemeContextValue {
   themeMode: ThemeMode;
@@ -50,10 +54,14 @@ export interface ThemeContextValue {
   effectiveReduceMotion: boolean;
   hapticsEnabled: boolean;
   defaultSprintDays: 15 | 30;
+  dailyRemindersEnabled: boolean;
+  reminderHour: ReminderHour;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
   setReduceAnimations: (enabled: boolean) => Promise<void>;
   setHapticsEnabled: (enabled: boolean) => Promise<void>;
   setDefaultSprintDays: (days: 15 | 30) => Promise<void>;
+  setDailyRemindersEnabled: (enabled: boolean) => Promise<void>;
+  setReminderHour: (hour: ReminderHour) => Promise<void>;
 }
 
 const defaultContextValue: ThemeContextValue = {
@@ -70,10 +78,14 @@ const defaultContextValue: ThemeContextValue = {
   effectiveReduceMotion: false,
   hapticsEnabled: true,
   defaultSprintDays: 15,
+  dailyRemindersEnabled: true,
+  reminderHour: 20,
   setThemeMode: async () => {},
   setReduceAnimations: async () => {},
   setHapticsEnabled: async () => {},
   setDefaultSprintDays: async () => {},
+  setDailyRemindersEnabled: async () => {},
+  setReminderHour: async () => {},
 };
 
 export const ThemeContext = createContext<ThemeContextValue>(defaultContextValue);
@@ -93,6 +105,8 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
   const [osReduceMotion, setOsReduceMotion] = useState<boolean>(false);
   const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(true);
   const [defaultSprintDays, setDefaultSprintDaysState] = useState<15 | 30>(15);
+  const [dailyRemindersEnabled, setDailyRemindersEnabledState] = useState<boolean>(true);
+  const [reminderHour, setReminderHourState] = useState<ReminderHour>(20);
 
   // Synchronize system color scheme with native Appearance events
   useEffect(() => {
@@ -114,8 +128,10 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
       AsyncStorage.getItem(REDUCE_ANIMATIONS_STORAGE_KEY),
       AsyncStorage.getItem(HAPTICS_ENABLED_STORAGE_KEY),
       AsyncStorage.getItem(DEFAULT_SPRINT_DAYS_STORAGE_KEY),
+      AsyncStorage.getItem(DAILY_REMINDERS_STORAGE_KEY),
+      AsyncStorage.getItem(REMINDER_HOUR_STORAGE_KEY),
     ])
-      .then(([storedTheme, storedAnimations, storedHaptics, storedSprintDays]) => {
+      .then(([storedTheme, storedAnimations, storedHaptics, storedSprintDays, storedDailyReminders, storedReminderHour]) => {
         if (!isMounted) return;
         if (storedTheme === 'light' || storedTheme === 'dark' || storedTheme === 'system') {
           setThemeModeState(storedTheme);
@@ -128,6 +144,15 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
         }
         if (storedSprintDays === '15' || storedSprintDays === '30') {
           setDefaultSprintDaysState(Number(storedSprintDays) as 15 | 30);
+        }
+        if (storedDailyReminders !== null) {
+          setDailyRemindersEnabledState(storedDailyReminders === 'true');
+        }
+        if (storedReminderHour !== null) {
+          const parsedHour = Number(storedReminderHour);
+          if (parsedHour === 19 || parsedHour === 20 || parsedHour === 21 || parsedHour === 22) {
+            setReminderHourState(parsedHour as ReminderHour);
+          }
         }
       })
       .catch((err) => {
@@ -197,6 +222,24 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
     }
   }, []);
 
+  const setDailyRemindersEnabled = useCallback(async (enabled: boolean) => {
+    setDailyRemindersEnabledState(enabled);
+    try {
+      await AsyncStorage.setItem(DAILY_REMINDERS_STORAGE_KEY, String(enabled));
+    } catch (err) {
+      console.warn('Failed to save dailyRemindersEnabled to AsyncStorage', err);
+    }
+  }, []);
+
+  const setReminderHour = useCallback(async (hour: ReminderHour) => {
+    setReminderHourState(hour);
+    try {
+      await AsyncStorage.setItem(REMINDER_HOUR_STORAGE_KEY, String(hour));
+    } catch (err) {
+      console.warn('Failed to save reminderHour to AsyncStorage', err);
+    }
+  }, []);
+
   const effectiveReduceMotion = useMemo(
     () => reduceAnimations || osReduceMotion,
     [reduceAnimations, osReduceMotion]
@@ -225,10 +268,14 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
       effectiveReduceMotion,
       hapticsEnabled,
       defaultSprintDays,
+      dailyRemindersEnabled,
+      reminderHour,
       setThemeMode,
       setReduceAnimations,
       setHapticsEnabled,
       setDefaultSprintDays,
+      setDailyRemindersEnabled,
+      setReminderHour,
     }),
     [
       themeMode,
@@ -240,10 +287,14 @@ export function ThemeProvider({ children, initialMode }: ThemeProviderProps) {
       osReduceMotion,
       hapticsEnabled,
       defaultSprintDays,
+      dailyRemindersEnabled,
+      reminderHour,
       setThemeMode,
       setReduceAnimations,
       setHapticsEnabled,
       setDefaultSprintDays,
+      setDailyRemindersEnabled,
+      setReminderHour,
     ]
   );
 

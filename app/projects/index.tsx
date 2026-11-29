@@ -36,7 +36,14 @@ import {
   formatDisplayDate,
 } from '../../src/lib/date-utils';
 import { useTheme } from '../../src/context/ThemeContext';
-import { AppButton, AppCard, AppBadge, ThemedRefreshControl } from '../../src/components/ui';
+import {
+  AppButton,
+  AppCard,
+  AppBadge,
+  ThemedRefreshControl,
+  FadeSlideIn,
+  SmoothProgressBar,
+} from '../../src/components/ui';
 import { BottomNav, SkeletonCard } from '../../src/components';
 import { Project, DailyLog } from '../../src/types';
 
@@ -273,7 +280,7 @@ export default function ProjectsScreen() {
                     Active Challenges ({activeProjects.length})
                   </Text>
 
-                  {activeProjects.map((project) => {
+                  {activeProjects.map((project, index) => {
                     const daysRemaining = project.dayInfo.isCompleted
                       ? 0
                       : project.dayInfo.isUpcoming
@@ -281,134 +288,130 @@ export default function ProjectsScreen() {
                       : Math.max(0, project.duration_days - project.dayInfo.dayNumber);
 
                     return (
-                      <AppCard
-                        key={project.id}
-                        style={styles.projectCard}
-                        onPress={() => router.push(`/projects/${project.id}`)}
-                      >
-                        <View style={styles.cardHeaderWithIcon}>
-                          {/* 40x40dp Neutral surface squircle icon */}
-                          <View
-                            style={[
-                              styles.projectIconSquircle,
-                              {
-                                backgroundColor: colors.surfaceTint,
-                                borderWidth: 1,
-                                borderColor: colors.border,
-                              },
-                            ]}
-                          >
-                            <Feather name="folder" size={20} color={colors.textPrimary} />
+                      <FadeSlideIn key={project.id} index={index}>
+                        <AppCard
+                          style={styles.projectCard}
+                          onPress={() => router.push(`/projects/${project.id}`)}
+                        >
+                          <View style={styles.cardHeaderWithIcon}>
+                            {/* 40x40dp Neutral surface squircle icon */}
+                            <View
+                              style={[
+                                styles.projectIconSquircle,
+                                {
+                                  backgroundColor: colors.surfaceTint,
+                                  borderWidth: 1,
+                                  borderColor: colors.border,
+                                },
+                              ]}
+                            >
+                              <Feather name="folder" size={20} color={colors.textPrimary} />
+                            </View>
+
+                            <View style={styles.cardHeaderContent}>
+                              <View style={styles.cardTopRow}>
+                                <View
+                                  style={[
+                                    styles.categoryPill,
+                                    {
+                                      backgroundColor: colors.surfaceTint,
+                                      borderWidth: 1,
+                                      borderColor: colors.border,
+                                    },
+                                  ]}
+                                >
+                                  <Text style={[styles.categoryPillText, { color: colors.textSecondary }]}>
+                                    {project.displayCategory.toUpperCase()} · {project.duration_days}-DAY
+                                  </Text>
+                                </View>
+                                <AppBadge
+                                  label="Active"
+                                  variant="lime"
+                                  size="sm"
+                                  style={{ backgroundColor: colors.lime }}
+                                  textStyle={{ color: colors.limeText, fontWeight: '700' }}
+                                />
+                              </View>
+
+                              <Text
+                                style={[
+                                  styles.projectTitle,
+                                  {
+                                    color: colors.textPrimary,
+                                    fontFamily: typography.fontFamilies.bold,
+                                  },
+                                ]}
+                                numberOfLines={2}
+                                maxFontSizeMultiplier={1.2}
+                              >
+                                {project.name}
+                              </Text>
+                            </View>
                           </View>
 
-                          <View style={styles.cardHeaderContent}>
-                            <View style={styles.cardTopRow}>
-                              <View
+                          {project.cleanDescription ? (
+                            <Text
+                              style={[
+                                styles.projectDesc,
+                                { color: colors.textSecondary },
+                              ]}
+                              numberOfLines={2}
+                            >
+                              {project.cleanDescription}
+                            </Text>
+                          ) : null}
+
+                          {/* Progress */}
+                          <View style={styles.progressRow}>
+                            <Text
+                              style={[
+                                styles.progressDays,
+                                { color: colors.textSecondary },
+                              ]}
+                            >
+                              {project.daysLogged} of {project.duration_days} days logged
+                            </Text>
+                            <View style={styles.progressRightGroup}>
+                              {/* Soft Coral countdown pill */}
+                              <View style={[styles.coralUrgencyPill, { backgroundColor: colors.coralSoft }]}>
+                                <Feather name="clock" size={11} color={isDark ? colors.coral : '#C2410C'} />
+                                <Text style={[styles.coralUrgencyText, { color: isDark ? colors.coral : '#C2410C' }]}>
+                                  {project.dayInfo.isCompleted ? 'Ended' : `${daysRemaining}d left`}
+                                </Text>
+                              </View>
+                              <Text
                                 style={[
-                                  styles.categoryPill,
+                                  styles.progressPct,
                                   {
-                                    backgroundColor: colors.surfaceTint,
-                                    borderWidth: 1,
-                                    borderColor: colors.border,
+                                    color: colors.textPrimary,
+                                    fontFamily: typography.fontFamilies.bold,
                                   },
                                 ]}
                               >
-                                <Text style={[styles.categoryPillText, { color: colors.textSecondary }]}>
-                                  {project.displayCategory.toUpperCase()} · {project.duration_days}-DAY
-                                </Text>
-                              </View>
-                              <AppBadge
-                                label="Active"
-                                variant="lime"
-                                size="sm"
-                                style={{ backgroundColor: colors.lime }}
-                                textStyle={{ color: colors.limeText, fontWeight: '700' }}
-                              />
-                            </View>
-
-                            <Text
-                              style={[
-                                styles.projectTitle,
-                                {
-                                  color: colors.textPrimary,
-                                  fontFamily: typography.fontFamilies.bold,
-                                },
-                              ]}
-                              numberOfLines={2}
-                              maxFontSizeMultiplier={1.2}
-                            >
-                              {project.name}
-                            </Text>
-                          </View>
-                        </View>
-
-                        {project.cleanDescription ? (
-                          <Text
-                            style={[
-                              styles.projectDesc,
-                              { color: colors.textSecondary },
-                            ]}
-                            numberOfLines={2}
-                          >
-                            {project.cleanDescription}
-                          </Text>
-                        ) : null}
-
-                        {/* Progress */}
-                        <View style={styles.progressRow}>
-                          <Text
-                            style={[
-                              styles.progressDays,
-                              { color: colors.textSecondary },
-                            ]}
-                          >
-                            {project.daysLogged} of {project.duration_days} days logged
-                          </Text>
-                          <View style={styles.progressRightGroup}>
-                            {/* Soft Coral countdown pill */}
-                            <View style={[styles.coralUrgencyPill, { backgroundColor: colors.coralSoft }]}>
-                              <Feather name="clock" size={11} color={isDark ? colors.coral : '#C2410C'} />
-                              <Text style={[styles.coralUrgencyText, { color: isDark ? colors.coral : '#C2410C' }]}>
-                                {project.dayInfo.isCompleted ? 'Ended' : `${daysRemaining}d left`}
+                                {project.progressPct}%
                               </Text>
                             </View>
-                            <Text
-                              style={[
-                                styles.progressPct,
-                                {
-                                  color: colors.textPrimary,
-                                  fontFamily: typography.fontFamilies.bold,
-                                },
-                              ]}
-                            >
-                              {project.progressPct}%
-                            </Text>
                           </View>
-                        </View>
 
-                        <View style={[styles.progressTrack, { backgroundColor: isDark ? '#262626' : '#E5E5DE' }]}>
-                          <View
-                            style={[
-                              styles.progressFill,
-                              {
-                                width: `${project.progressPct}%`,
-                                backgroundColor: colors.lime,
-                              },
-                            ]}
+                          <SmoothProgressBar
+                            progressPct={project.progressPct}
+                            height={6}
+                            borderRadius={3}
+                            style={styles.progressTrack}
                           />
-                        </View>
 
-                        <View style={styles.cardFooter}>
-                          <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                            {project.dayInfo.isUpcoming
-                              ? `Starts ${formatDisplayDate(project.start_date)}`
-                              : project.dayInfo.isCompleted
-                              ? 'Challenge window ended'
-                              : `Day ${project.dayInfo.dayNumber} of ${project.duration_days}`}
-                          </Text>
-                          <Feather name="chevron-right" size={16} color={colors.textTertiary} />
-                        </View>
-                      </AppCard>
+                          <View style={styles.cardFooter}>
+                            <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                              {project.dayInfo.isUpcoming
+                                ? `Starts ${formatDisplayDate(project.start_date)}`
+                                : project.dayInfo.isCompleted
+                                ? 'Challenge window ended'
+                                : `Day ${project.dayInfo.dayNumber} of ${project.duration_days}`}
+                            </Text>
+                            <Feather name="chevron-right" size={16} color={colors.textTertiary} />
+                          </View>
+                        </AppCard>
+                      </FadeSlideIn>
                     );
                   })}
                 </View>
@@ -445,71 +448,72 @@ export default function ProjectsScreen() {
                     Completed Challenges ({completedProjects.length})
                   </Text>
 
-                  {completedProjects.map((project) => (
-                    <AppCard
-                      key={project.id}
-                      style={styles.projectCard}
-                      onPress={() => router.push(`/projects/${project.id}/summary`)}
-                    >
-                      <View style={styles.cardHeaderWithIcon}>
-                        <View
-                          style={[
-                            styles.projectIconSquircle,
-                            {
-                              backgroundColor: colors.surfaceTint,
-                              borderWidth: 1,
-                              borderColor: colors.border,
-                            },
-                          ]}
-                        >
-                          <Feather name="folder" size={20} color={colors.textPrimary} />
-                        </View>
-                        <View style={styles.cardHeaderContent}>
-                          <View style={styles.cardTopRow}>
-                            <View
-                              style={[
-                                styles.categoryPill,
-                                {
-                                  backgroundColor: colors.surfaceTint,
-                                  borderWidth: 1,
-                                  borderColor: colors.border,
-                                },
-                              ]}
-                            >
-                              <Text style={[styles.categoryPillText, { color: colors.textSecondary }]}>
-                                {project.displayCategory.toUpperCase()} · {project.duration_days}-DAY
-                              </Text>
-                            </View>
-                            <AppBadge
-                              label="Completed"
-                              variant="neutral"
-                              size="sm"
-                            />
-                          </View>
-
-                          <Text
+                  {completedProjects.map((project, index) => (
+                    <FadeSlideIn key={project.id} index={index}>
+                      <AppCard
+                        style={styles.projectCard}
+                        onPress={() => router.push(`/projects/${project.id}/summary`)}
+                      >
+                        <View style={styles.cardHeaderWithIcon}>
+                          <View
                             style={[
-                              styles.projectTitle,
+                              styles.projectIconSquircle,
                               {
-                                color: colors.textPrimary,
-                                fontFamily: typography.fontFamilies.bold,
+                                backgroundColor: colors.surfaceTint,
+                                borderWidth: 1,
+                                borderColor: colors.border,
                               },
                             ]}
-                            numberOfLines={2}
-                            maxFontSizeMultiplier={1.2}
                           >
-                            {project.name}
-                          </Text>
-                        </View>
-                      </View>
+                            <Feather name="folder" size={20} color={colors.textPrimary} />
+                          </View>
+                          <View style={styles.cardHeaderContent}>
+                            <View style={styles.cardTopRow}>
+                              <View
+                                style={[
+                                  styles.categoryPill,
+                                  {
+                                    backgroundColor: colors.surfaceTint,
+                                    borderWidth: 1,
+                                    borderColor: colors.border,
+                                  },
+                                ]}
+                              >
+                                <Text style={[styles.categoryPillText, { color: colors.textSecondary }]}>
+                                  {project.displayCategory.toUpperCase()} · {project.duration_days}-DAY
+                                </Text>
+                              </View>
+                              <AppBadge
+                                label="Completed"
+                                variant="neutral"
+                                size="sm"
+                              />
+                            </View>
 
-                      <View style={styles.completedMetaRow}>
-                        <Text style={[typography.bodyS, { color: colors.textSecondary }]}>
-                          Finished: {project.daysLogged} of {project.duration_days} days logged
-                        </Text>
-                        <Feather name="chevron-right" size={16} color={colors.textTertiary} />
-                      </View>
-                    </AppCard>
+                            <Text
+                              style={[
+                                styles.projectTitle,
+                                {
+                                  color: colors.textPrimary,
+                                  fontFamily: typography.fontFamilies.bold,
+                                },
+                              ]}
+                              numberOfLines={2}
+                              maxFontSizeMultiplier={1.2}
+                            >
+                              {project.name}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.completedMetaRow}>
+                          <Text style={[typography.bodyS, { color: colors.textSecondary }]}>
+                            Finished: {project.daysLogged} of {project.duration_days} days logged
+                          </Text>
+                          <Feather name="chevron-right" size={16} color={colors.textTertiary} />
+                        </View>
+                      </AppCard>
+                    </FadeSlideIn>
                   ))}
                 </View>
               ) : filter === 'completed' ? (
@@ -537,46 +541,47 @@ export default function ProjectsScreen() {
                   Other Challenges ({otherProjects.length})
                 </Text>
 
-                {otherProjects.map((project) => (
-                  <AppCard
-                    key={project.id}
-                    style={styles.projectCard}
-                    onPress={() => router.push(`/projects/${project.id}`)}
-                  >
-                    <View style={styles.cardTopRow}>
-                      <View
+                {otherProjects.map((project, index) => (
+                  <FadeSlideIn key={project.id} index={index}>
+                    <AppCard
+                      style={styles.projectCard}
+                      onPress={() => router.push(`/projects/${project.id}`)}
+                    >
+                      <View style={styles.cardTopRow}>
+                        <View
+                          style={[
+                            styles.categoryPill,
+                            {
+                              backgroundColor: colors.surfaceTint,
+                              borderWidth: 1,
+                              borderColor: colors.border,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.categoryPillText, { color: colors.textSecondary }]}>
+                            {project.displayCategory.toUpperCase()}
+                          </Text>
+                        </View>
+                        <AppBadge
+                          label={project.status.toUpperCase()}
+                          variant="neutral"
+                          size="sm"
+                        />
+                      </View>
+                      <Text
                         style={[
-                          styles.categoryPill,
+                          styles.projectTitle,
                           {
-                            backgroundColor: colors.surfaceTint,
-                            borderWidth: 1,
-                            borderColor: colors.border,
+                            color: colors.textPrimary,
+                            fontFamily: typography.fontFamilies.bold,
                           },
                         ]}
+                        numberOfLines={1}
                       >
-                        <Text style={[styles.categoryPillText, { color: colors.textSecondary }]}>
-                          {project.displayCategory.toUpperCase()}
-                        </Text>
-                      </View>
-                      <AppBadge
-                        label={project.status.toUpperCase()}
-                        variant="neutral"
-                        size="sm"
-                      />
-                    </View>
-                    <Text
-                      style={[
-                        styles.projectTitle,
-                        {
-                          color: colors.textPrimary,
-                          fontFamily: typography.fontFamilies.bold,
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {project.name}
-                    </Text>
-                  </AppCard>
+                        {project.name}
+                      </Text>
+                    </AppCard>
+                  </FadeSlideIn>
                 ))}
               </View>
             )}

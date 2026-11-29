@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,6 +8,7 @@ import {
   ScrollView,
   Pressable,
   ActivityIndicator,
+  Animated,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
@@ -16,12 +17,81 @@ import { Milestone, ProjectStatus } from '../types';
 import { formatDisplayDate } from '../lib/date-utils';
 import { getFriendlyErrorMessage } from '../lib/rpc-errors';
 import { DatePickerField } from './DatePickerField';
+import { SPRING_SNAPPY, SPRING_BOUNCY_SOFT } from '../lib/motion';
+import { gentleSuccess, softTap } from '../lib/haptics';
 import {
   createMilestone,
   updateMilestone,
   deleteMilestone,
   setMilestoneCompleted,
 } from '../features/milestones';
+
+interface MilestoneCheckboxProps {
+  isCompleted: boolean;
+  isToggling: boolean;
+  onPress: () => void;
+  disabled: boolean;
+  title: string;
+  colors: any;
+  isReduced: boolean;
+}
+
+function MilestoneCheckbox({
+  isCompleted,
+  isToggling,
+  onPress,
+  disabled,
+  title,
+  colors,
+  isReduced,
+}: MilestoneCheckboxProps) {
+  const [popScale] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (isCompleted && !isReduced) {
+      Animated.sequence([
+        Animated.spring(popScale, {
+          toValue: 1.15,
+          ...SPRING_SNAPPY,
+          useNativeDriver: true,
+        }),
+        Animated.spring(popScale, {
+          toValue: 1,
+          ...SPRING_BOUNCY_SOFT,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [isCompleted, isReduced, popScale]);
+
+  return (
+    <Animated.View style={{ transform: [{ scale: popScale }] }}>
+      <TouchableOpacity
+        style={[
+          styles.checkbox,
+          {
+            backgroundColor: isCompleted ? colors.lilac : colors.surface,
+            borderColor: isCompleted ? colors.lilac : colors.border,
+          },
+          disabled && styles.checkboxDisabled,
+        ]}
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: isCompleted }}
+        accessibilityLabel={`Milestone ${title}: ${
+          isCompleted ? 'Completed' : 'Pending'
+        }`}
+      >
+        {isToggling ? (
+          <ActivityIndicator size="small" color={colors.lilac} />
+        ) : isCompleted ? (
+          <Feather name="check" size={13} color="#242424" />
+        ) : null}
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
 
 export interface ProjectMilestonesSectionProps {
   projectId: string;
@@ -42,7 +112,8 @@ export function ProjectMilestonesSection({
   timezone,
   onMilestonesChange,
 }: ProjectMilestonesSectionProps) {
-  const { colors, typography, isDark } = useTheme();
+  const { colors, typography, isDark, hapticsEnabled, effectiveReduceMotion, reduceMotion } = useTheme();
+  const isReduced = effectiveReduceMotion || reduceMotion;
   const [modalVisible, setModalVisible] = useState(false);
   const [editingMilestone, setEditingMilestone] = useState<Milestone | null>(null);
   const [title, setTitle] = useState('');
@@ -183,6 +254,11 @@ export function ProjectMilestonesSection({
     if (isTerminal || togglingId === m.id) return;
 
     const newCompleted = !m.completed_at;
+    if (newCompleted) {
+      gentleSuccess(hapticsEnabled).catch(() => {});
+    } else {
+      softTap(hapticsEnabled).catch(() => {});
+    }
     setTogglingId(m.id);
 
     try {
@@ -383,29 +459,15 @@ export function ProjectMilestonesSection({
                 ]}
               >
                 {/* Checkbox */}
-                <TouchableOpacity
-                  style={[
-                    styles.checkbox,
-                    {
-                      backgroundColor: isCompleted ? colors.lilac : colors.surface,
-                      borderColor: isCompleted ? colors.lilac : colors.border,
-                    },
-                    isTerminal && styles.checkboxDisabled,
-                  ]}
+                <MilestoneCheckbox
+                  isCompleted={isCompleted}
+                  isToggling={isToggling}
                   onPress={() => handleToggleCompleted(m)}
                   disabled={isTerminal || isToggling}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: isCompleted }}
-                  accessibilityLabel={`Milestone ${m.title}: ${
-                    isCompleted ? 'Completed' : 'Pending'
-                  }`}
-                >
-                  {isToggling ? (
-                    <ActivityIndicator size="small" color={colors.lilac} />
-                  ) : isCompleted ? (
-                    <Feather name="check" size={13} color="#242424" />
-                  ) : null}
-                </TouchableOpacity>
+                  title={m.title}
+                  colors={colors}
+                  isReduced={isReduced}
+                />
 
                 {/* Milestone Details */}
                 <View style={styles.milestoneDetails}>

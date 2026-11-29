@@ -15,3 +15,6 @@ export * from './ConfettiCelebration';
 export * from './UserAvatar';
 export * from './UsernameInput';
 export * from './AvatarCropModal';
+export * from './FadeSlideIn';
+export * from './SmoothProgressBar';
+export * from './NotificationPromptModal';

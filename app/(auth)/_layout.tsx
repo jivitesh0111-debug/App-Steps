@@ -67,6 +67,13 @@ export default function AuthLayout() {
           headerBackVisible: false,
         }}
       />
+      <Stack.Screen
+        name="setup-profile"
+        options={{
+          title: 'Create Profile',
+          headerBackVisible: false,
+        }}
+      />
     </Stack>
   );
 }

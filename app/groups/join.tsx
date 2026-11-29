@@ -42,6 +42,7 @@ import { getCachedData, setCachedData } from '../../src/lib/offlineCache';
 import { AppButton, AppInput, SegmentedPillControl } from '../../src/components/ui';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useErrorScroll } from '../../src/hooks/useErrorScroll';
+import { sendGroupPushNotification } from '../../src/lib/notifications';
 import { Project, ProjectCategory, GroupInvitePreview } from '../../src/types';
 
 const CATEGORIES: { label: string; value: ProjectCategory }[] = [
@@ -259,6 +260,12 @@ export default function JoinChallengeGroupScreen() {
         setIsJoining(false);
         return;
       }
+
+      // Fire-and-forget push notification to other lobby members
+      sendGroupPushNotification({
+        groupId: data.group_id,
+        eventType: 'member_joined',
+      }).catch(() => {});
 
       // Navigate to joined group screen
       router.replace(`/groups/${data.group_id}`);
