@@ -17,6 +17,7 @@ import {
   shouldShowNotificationPrePrompt,
   syncDailyReminderSchedule,
   registerForPushNotificationsAsync,
+  requestOrOpenNotificationSettings,
   setNotificationDriver,
   type NotificationDriver,
   DEFAULT_REMINDER_HOUR,
@@ -148,7 +149,7 @@ describe('Option A Pre-Prompt Gating - shouldShowNotificationPrePrompt', () => {
     );
   });
 
-  it('returns false when permission is already granted or denied', () => {
+  it('returns false when permission is already granted or denied permanently', () => {
     assert.strictEqual(
       shouldShowNotificationPrePrompt({
         prepromptSeen: null,
@@ -162,9 +163,34 @@ describe('Option A Pre-Prompt Gating - shouldShowNotificationPrePrompt', () => {
       shouldShowNotificationPrePrompt({
         prepromptSeen: null,
         permissionStatus: 'denied',
+        canAskAgain: false,
         isSignedIn: true,
       }),
       false
+    );
+
+    // Default without canAskAgain returns false
+    assert.strictEqual(
+      shouldShowNotificationPrePrompt({
+        prepromptSeen: null,
+        permissionStatus: 'denied',
+        isSignedIn: true,
+      }),
+      false
+    );
+  });
+
+  it('triggers pre-prompt on Android 13+ when status is denied with canAskAgain: true', () => {
+    // Android 13+ (API 33+) returns status: 'denied' with canAskAgain: true on first launch
+    assert.strictEqual(
+      shouldShowNotificationPrePrompt({
+        prepromptSeen: null,
+        permissionStatus: 'denied',
+        canAskAgain: true,
+        isSignedIn: true,
+      }),
+      true,
+      'Android 13+ initial status must trigger pre-prompt modal'
     );
   });
 
@@ -321,35 +347,155 @@ describe('Notification Scheduling & Driver Execution', () => {
   });
 });
 
-describe('Account Notifications Disabled Banner Layout Specification', () => {
-  it('verifies vertical column stacking, full horizontal text room, and single-line button in account.tsx', () => {
+describe('requestOrOpenNotificationSettings - Android 13+ Smart Routing', () => {
+  afterEach(() => {
+    setNotificationDriver(null);
+  });
+
+  it('calls requestPermissionsAsync directly when status is denied with canAskAgain: true (Android 13+)', async () => {
+    let requested = false;
+    let openedSettings = false;
+
+    setNotificationDriver({
+      getPermissionsAsync: async () => ({ status: 'denied', canAskAgain: true }),
+      requestPermissionsAsync: async () => {
+        requested = true;
+        return { status: 'granted', canAskAgain: true };
+      },
+      getExpoPushTokenAsync: async () => ({ data: 'mock-token' }),
+      getAllScheduledNotificationsAsync: async () => [],
+      cancelScheduledNotificationAsync: async () => {},
+      cancelAllScheduledNotificationsAsync: async () => {},
+      scheduleNotificationAsync: async () => 'mock-id',
+      setNotificationChannelAsync: async () => {},
+    });
+
+    const res = await requestOrOpenNotificationSettings({
+      openSettingsFn: () => {
+        openedSettings = true;
+      },
+    });
+
+    assert.strictEqual(res.action, 'requested');
+    assert.strictEqual(res.status, 'granted');
+    assert.strictEqual(requested, true, 'Must call requestPermissionsAsync directly');
+    assert.strictEqual(openedSettings, false, 'Must NOT open system settings when canAskAgain is true');
+  });
+
+  it('calls openSettings ONLY when status is denied with canAskAgain: false', async () => {
+    let requested = false;
+    let openedSettings = false;
+
+    setNotificationDriver({
+      getPermissionsAsync: async () => ({ status: 'denied', canAskAgain: false }),
+      requestPermissionsAsync: async () => {
+        requested = true;
+        return { status: 'denied', canAskAgain: false };
+      },
+      getExpoPushTokenAsync: async () => ({ data: 'mock-token' }),
+      getAllScheduledNotificationsAsync: async () => [],
+      cancelScheduledNotificationAsync: async () => {},
+      cancelAllScheduledNotificationsAsync: async () => {},
+      scheduleNotificationAsync: async () => 'mock-id',
+      setNotificationChannelAsync: async () => {},
+    });
+
+    const res = await requestOrOpenNotificationSettings({
+      openSettingsFn: () => {
+        openedSettings = true;
+      },
+    });
+
+    assert.strictEqual(res.action, 'opened_settings');
+    assert.strictEqual(res.status, 'denied');
+    assert.strictEqual(res.canAskAgain, false);
+    assert.strictEqual(openedSettings, true, 'Must call openSettings when permanently denied');
+    assert.strictEqual(requested, false, 'Must NOT call requestPermissionsAsync when permanently denied');
+  });
+
+  it('calls requestPermissionsAsync directly when status is undetermined', async () => {
+    let requested = false;
+
+    setNotificationDriver({
+      getPermissionsAsync: async () => ({ status: 'undetermined', canAskAgain: true }),
+      requestPermissionsAsync: async () => {
+        requested = true;
+        return { status: 'granted', canAskAgain: true };
+      },
+      getExpoPushTokenAsync: async () => ({ data: 'mock-token' }),
+      getAllScheduledNotificationsAsync: async () => [],
+      cancelScheduledNotificationAsync: async () => {},
+      cancelAllScheduledNotificationsAsync: async () => {},
+      scheduleNotificationAsync: async () => 'mock-id',
+      setNotificationChannelAsync: async () => {},
+    });
+
+    const res = await requestOrOpenNotificationSettings();
+    assert.strictEqual(res.action, 'requested');
+    assert.strictEqual(res.status, 'granted');
+    assert.strictEqual(requested, true);
+  });
+});
+
+describe('Account Screen Permissions Row & Dedicated Permissions Screen', () => {
+  it('verifies account.tsx has removed bulky inline banner and wired clean Permissions row', () => {
     const accountPath = resolve(process.cwd(), 'app/account.tsx');
     const content = readFileSync(accountPath, 'utf8');
 
-    // Vertical column layout with 16 padding and 12 gap
-    assert.ok(content.includes("flexDirection: 'column'"));
-    assert.ok(content.includes('padding: 16'));
-    assert.ok(content.includes('gap: 12'));
-
-    // Top row with bell-off Feather icon size 18 and coral color
-    assert.ok(content.includes('name="bell-off"'));
-    assert.ok(content.includes('size={18}'));
-    assert.ok(content.includes('color={colors.coral}'));
-
-    // Accurate clear copy
-    assert.ok(
-      content.includes(
-        'Notifications are disabled in system settings. Enable them to receive daily reminders and group alerts.'
-      )
+    // Bulky disabled box removed from Notifications section
+    assert.strictEqual(
+      content.includes('Notifications are disabled in system settings'),
+      false,
+      'Old bulky inline disabled banner must be removed'
+    );
+    assert.strictEqual(
+      content.includes('styles.deniedBanner'),
+      false,
+      'deniedBanner style must be removed from account.tsx'
     );
 
-    // Self-aligned or full-width button with single-line constraint
-    assert.ok(content.includes('title="Open Settings"'));
-    assert.ok(content.includes('numberOfLines={1}'));
+    // Clean Permissions row wired
+    assert.ok(content.includes('router.push(\'/permissions\')'));
+    assert.ok(content.includes('name="shield"'));
+    assert.ok(content.includes('Manage notifications, photos, and device access'));
+    assert.ok(content.includes('All Set'));
+    assert.ok(content.includes('Action Needed'));
+  });
 
-    // Clears user-scoped pre-prompt key on Clear Local Cache
-    assert.ok(content.includes('getNotifPrePromptKey(user.id)'));
-    assert.ok(content.includes('AsyncStorage.removeItem(getNotifPrePromptKey(user.id))'));
+  it('verifies dedicated app/permissions.tsx structure and zero emojis', () => {
+    const permPath = resolve(process.cwd(), 'app/permissions.tsx');
+    const content = readFileSync(permPath, 'utf8');
+
+    // Header & subtitle
+    assert.ok(content.includes('Permissions'));
+    assert.ok(content.includes('App Steps only requests permissions required for your sprints and group alerts.'));
+
+    // 4 permissions items
+    assert.ok(content.includes('Notifications'));
+    assert.ok(content.includes('Daily streak reminders and live Challenge Group updates.'));
+    assert.ok(content.includes('Photos & Avatar Picker'));
+    assert.ok(content.includes('Select a single image from your gallery when setting a custom profile avatar.'));
+    assert.ok(content.includes('Haptics & Vibration'));
+    assert.ok(content.includes('Subtle tactile feedback for daily log completions, toggles, and celebrations.'));
+    assert.ok(content.includes('Internet & Cloud Sync'));
+    assert.ok(content.includes('Syncs your sprints, daily logs, and Challenge Group leaderboards with Supabase.'));
+
+    // Badges & Actions
+    assert.ok(content.includes('Allowed'));
+    assert.ok(content.includes('Not Allowed'));
+    assert.ok(content.includes('On-Demand'));
+    assert.ok(content.includes('Active'));
+    assert.ok(content.includes('requestOrOpenNotificationSettings'));
+
+    // AppState foreground listener
+    assert.ok(content.includes('AppState.addEventListener'));
+
+    // Footer note
+    assert.ok(
+      content.includes(
+        'App Steps never accesses your location, contacts, Bluetooth, or installed apps.'
+      )
+    );
   });
 });
 
@@ -360,6 +506,7 @@ describe('Zero Emoji Policy Audit', () => {
     'src/context/ThemeContext.tsx',
     'app/index.tsx',
     'app/account.tsx',
+    'app/permissions.tsx',
     'app/groups/join.tsx',
     'app/groups/[id].tsx',
     'app/projects/[id]/log.tsx',

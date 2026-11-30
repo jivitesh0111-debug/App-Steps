@@ -206,6 +206,7 @@ function RootLayoutNav() {
         <Stack.Screen name="groups/create" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
         <Stack.Screen name="groups/join" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
         <Stack.Screen name="groups/[id]" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
+        <Stack.Screen name="permissions" options={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }} />
       </Stack>
       <LaunchTransition isReady={isAppReady} />
     </View>

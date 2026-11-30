@@ -29,7 +29,6 @@ import {
   Platform,
   Pressable,
   ActivityIndicator,
-  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -978,31 +977,6 @@ export default function AccountScreen() {
             Notifications
           </Text>
 
-          {/* If OS permission status is 'denied', render compact stacked notice */}
-          {permissionStatus === 'denied' ? (
-            <View
-              style={[
-                styles.deniedBanner,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.deniedBannerTopRow}>
-                <Feather name="bell-off" size={18} color={colors.coral} style={styles.deniedBannerIcon} />
-                <Text style={[styles.deniedBannerText, { color: colors.textSecondary }]}>
-                  Notifications are disabled in system settings. Enable them to receive daily reminders and group alerts.
-                </Text>
-              </View>
-              <AppButton
-                title="Open Settings"
-                variant="secondary"
-                size="sm"
-                onPress={() => Linking.openSettings()}
-                style={styles.openSettingsBtn}
-                numberOfLines={1}
-              />
-            </View>
-          ) : null}
-
           <View style={styles.hairlineList}>
             {/* Daily Reminders Row */}
             <View style={styles.navRow}>
@@ -1099,6 +1073,67 @@ export default function AccountScreen() {
                 accessibilityLabel="Toggle group activity alerts"
               />
             </View>
+
+            <View style={[styles.hairline, { backgroundColor: colors.border }]} />
+
+            {/* Permissions Navigation Row */}
+            <Pressable
+              style={({ pressed }) => [
+                styles.navRow,
+                { opacity: pressed ? 0.7 : 1 },
+              ]}
+              onPress={() => router.push('/permissions')}
+              accessibilityRole="button"
+              accessibilityLabel="Manage system permissions"
+            >
+              <View style={styles.navRowLeft}>
+                <View style={[styles.navIconSquircle, { backgroundColor: colors.surfaceTint }]}>
+                  <Feather name="shield" size={17} color={colors.textPrimary} />
+                </View>
+                <View style={styles.navRowTextGroup}>
+                  <Text
+                    style={[
+                      styles.navRowTitle,
+                      { color: colors.textPrimary, fontFamily: typography.fontFamilies.semiBold },
+                    ]}
+                  >
+                    Permissions
+                  </Text>
+                  <Text style={[styles.navRowSubtitle, { color: colors.textSecondary }]}>
+                    Manage notifications, photos, and device access
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.navRowRightPillGroup}>
+                <View
+                  style={[
+                    styles.statusPillBadge,
+                    {
+                      backgroundColor:
+                        permissionStatus === 'granted' ? colors.limeSoft : colors.coralSoft,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusPillBadgeText,
+                      {
+                        color:
+                          permissionStatus === 'granted'
+                            ? isDark
+                              ? colors.lime
+                              : '#2D6B10'
+                            : colors.coral,
+                      },
+                    ]}
+                  >
+                    {permissionStatus === 'granted' ? 'All Set' : 'Action Needed'}
+                  </Text>
+                </View>
+                <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+              </View>
+            </Pressable>
           </View>
         </View>
 
@@ -1609,32 +1644,20 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // Denied System Permissions Banner
-  deniedBanner: {
-    flexDirection: 'column',
-    padding: 16,
-    gap: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    marginBottom: 12,
-  },
-  deniedBannerTopRow: {
+  // Permissions Status Pill
+  navRowRightPillGroup: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
+    alignItems: 'center',
+    gap: 8,
   },
-  deniedBannerIcon: {
-    marginTop: 1,
-    flexShrink: 0,
+  statusPillBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
   },
-  deniedBannerText: {
-    fontSize: 13,
-    lineHeight: 19,
-    flex: 1,
-    flexShrink: 1,
-  },
-  openSettingsBtn: {
-    alignSelf: 'flex-start',
+  statusPillBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 
   // Identity Hero Section

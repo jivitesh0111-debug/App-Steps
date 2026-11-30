@@ -55,7 +55,7 @@ import {
 } from '../src/components/ui';
 import {
   setupNotificationsOnLaunch,
-  getNotificationPermissionStatusAsync,
+  getNotificationPermissionResponseAsync,
   registerForPushNotificationsAsync,
   shouldShowNotificationPrePrompt,
   syncDailyReminderSchedule,
@@ -356,12 +356,13 @@ export default function DashboardScreen() {
       try {
         const userKey = getNotifPrePromptKey(user.id);
         const seen = await AsyncStorage.getItem(userKey);
-        const permStatus = await getNotificationPermissionStatusAsync();
+        const permRes = await getNotificationPermissionResponseAsync();
         if (
           isSubscribed &&
           shouldShowNotificationPrePrompt({
             prepromptSeen: seen,
-            permissionStatus: permStatus,
+            permissionStatus: permRes.status,
+            canAskAgain: permRes.canAskAgain,
             isSignedIn: Boolean(user),
           })
         ) {

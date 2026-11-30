@@ -41,9 +41,15 @@ export const NOTIFICATION_CHANNELS = {
 
 export type PermissionStatus = 'granted' | 'denied' | 'undetermined';
 
+export interface NotificationPermissionResponse {
+  status: PermissionStatus;
+  canAskAgain: boolean;
+  granted: boolean;
+}
+
 export interface NotificationDriver {
-  getPermissionsAsync: () => Promise<{ status: PermissionStatus }>;
-  requestPermissionsAsync: () => Promise<{ status: PermissionStatus }>;
+  getPermissionsAsync: () => Promise<{ status: PermissionStatus; canAskAgain?: boolean; granted?: boolean }>;
+  requestPermissionsAsync: () => Promise<{ status: PermissionStatus; canAskAgain?: boolean; granted?: boolean }>;
   getExpoPushTokenAsync: (options?: { projectId?: string }) => Promise<{ data: string }>;
   getAllScheduledNotificationsAsync: () => Promise<{ identifier: string; content?: any }[]>;
   cancelScheduledNotificationAsync: (identifier: string) => Promise<void>;
@@ -125,48 +131,110 @@ function getIsPhysicalDevice(): boolean {
 }
 
 /**
- * Configure global foreground notification handler and Android notification channels.
- * Runs on app initialization.
+ * Creates Android notification channels ('daily-reminders' and 'group-alerts').
+ * CRITICAL: Must be invoked BEFORE calling requestPermissionsAsync() so Android 13+ (API 33+)
+ * reliably displays the native OS permission popup.
  */
-export async function setupNotificationsOnLaunch(): Promise<void> {
-  const notif = getExpoNotifications();
-  if (!notif) return;
-
-  try {
-    notif.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowAlert: true,
-        shouldPlaySound: true,
-        shouldSetBadge: false,
-      }),
-    });
-  } catch {
-    // Graceful fallback
-  }
-
-  // Setup Android channels if on Android
-  if (getPlatformOS() === 'android') {
+export async function setupAndroidNotificationChannelsAsync(): Promise<void> {
+  if (customDriver) {
     try {
-      const importanceHigh = notif.AndroidImportance?.HIGH ?? 4;
-
-      await notif.setNotificationChannelAsync(NOTIFICATION_CHANNELS.DAILY_REMINDERS, {
+      await customDriver.setNotificationChannelAsync(NOTIFICATION_CHANNELS.DAILY_REMINDERS, {
         name: 'Daily Reminders',
-        importance: importanceHigh,
+        importance: 4,
         sound: 'default',
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#C6F36B',
       });
 
-      await notif.setNotificationChannelAsync(NOTIFICATION_CHANNELS.GROUP_ALERTS, {
+      await customDriver.setNotificationChannelAsync(NOTIFICATION_CHANNELS.GROUP_ALERTS, {
         name: 'Challenge Groups',
-        importance: importanceHigh,
+        importance: 4,
         sound: 'default',
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#C6F36B',
       });
     } catch {
-      // Channel creation failed or not supported
+      // Mock driver channel creation error ignored
     }
+    return;
+  }
+
+  if (getPlatformOS() !== 'android') return;
+  const notif = getExpoNotifications();
+  if (!notif) return;
+
+  try {
+    const importanceHigh = notif.AndroidImportance?.HIGH ?? 4;
+
+    await notif.setNotificationChannelAsync(NOTIFICATION_CHANNELS.DAILY_REMINDERS, {
+      name: 'Daily Reminders',
+      importance: importanceHigh,
+      sound: 'default',
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#C6F36B',
+    });
+
+    await notif.setNotificationChannelAsync(NOTIFICATION_CHANNELS.GROUP_ALERTS, {
+      name: 'Challenge Groups',
+      importance: importanceHigh,
+      sound: 'default',
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#C6F36B',
+    });
+  } catch {
+    // Channel creation failed or not supported in current environment
+  }
+}
+
+/**
+ * Configure global foreground notification handler and Android notification channels.
+ * Runs on app initialization.
+ */
+export async function setupNotificationsOnLaunch(): Promise<void> {
+  const notif = getExpoNotifications();
+  if (notif) {
+    try {
+      notif.setNotificationHandler({
+        handleNotification: async () => ({
+          shouldShowAlert: true,
+          shouldPlaySound: true,
+          shouldSetBadge: false,
+        }),
+      });
+    } catch {
+      // Graceful fallback
+    }
+  }
+
+  await setupAndroidNotificationChannelsAsync();
+}
+
+/**
+ * Checks current OS notification permission response including canAskAgain flag.
+ * Essential for Android 13+ where initial status is 'denied' with canAskAgain: true.
+ */
+export async function getNotificationPermissionResponseAsync(): Promise<NotificationPermissionResponse> {
+  if (customDriver) {
+    const res = await customDriver.getPermissionsAsync();
+    return {
+      status: res.status,
+      canAskAgain: res.canAskAgain !== false,
+      granted: res.status === 'granted' || (res as any).granted === true,
+    };
+  }
+
+  const notif = getExpoNotifications();
+  if (!notif) return { status: 'undetermined', canAskAgain: true, granted: false };
+
+  try {
+    const res = await notif.getPermissionsAsync();
+    return {
+      status: (res.status as PermissionStatus) || 'undetermined',
+      canAskAgain: res.canAskAgain !== false,
+      granted: res.status === 'granted' || res.granted === true,
+    };
+  } catch {
+    return { status: 'undetermined', canAskAgain: true, granted: false };
   }
 }
 
@@ -174,40 +242,81 @@ export async function setupNotificationsOnLaunch(): Promise<void> {
  * Checks current OS notification permission status.
  */
 export async function getNotificationPermissionStatusAsync(): Promise<PermissionStatus> {
+  const res = await getNotificationPermissionResponseAsync();
+  return res.status;
+}
+
+/**
+ * Requests native OS notification permission after ensuring channels are ready.
+ */
+export async function requestNotificationPermissionAsync(): Promise<NotificationPermissionResponse> {
+  await setupAndroidNotificationChannelsAsync();
+
   if (customDriver) {
-    const res = await customDriver.getPermissionsAsync();
-    return res.status;
+    const res = await customDriver.requestPermissionsAsync();
+    return {
+      status: res.status,
+      canAskAgain: res.canAskAgain !== false,
+      granted: res.status === 'granted' || (res as any).granted === true,
+    };
   }
 
   const notif = getExpoNotifications();
-  if (!notif) return 'undetermined';
+  if (!notif) return { status: 'undetermined', canAskAgain: true, granted: false };
 
   try {
-    const { status } = await notif.getPermissionsAsync();
-    return (status as PermissionStatus) || 'undetermined';
+    const res = await notif.requestPermissionsAsync();
+    return {
+      status: (res.status as PermissionStatus) || 'undetermined',
+      canAskAgain: res.canAskAgain !== false,
+      granted: res.status === 'granted' || res.granted === true,
+    };
   } catch {
-    return 'undetermined';
+    return { status: 'undetermined', canAskAgain: true, granted: false };
   }
 }
 
 /**
- * Requests native OS notification permission.
+ * Helper to request notification permission or redirect to device settings:
+ * - If canAskAgain !== false, calls requestNotificationPermissionAsync() directly to trigger native OS popup.
+ * - ONLY calls Linking.openSettings() if status === 'denied' AND canAskAgain === false.
  */
-export async function requestNotificationPermissionAsync(): Promise<PermissionStatus> {
-  if (customDriver) {
-    const res = await customDriver.requestPermissionsAsync();
-    return res.status;
+export async function requestOrOpenNotificationSettings(
+  options?: { openSettingsFn?: () => Promise<void> | void }
+): Promise<{
+  action: 'requested' | 'opened_settings';
+  status: PermissionStatus;
+  canAskAgain: boolean;
+}> {
+  const current = await getNotificationPermissionResponseAsync();
+
+  if (current.status === 'denied' && current.canAskAgain === false) {
+    if (options?.openSettingsFn) {
+      await options.openSettingsFn();
+    } else {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { Linking } = require('react-native');
+        if (Linking?.openSettings) {
+          await Linking.openSettings();
+        }
+      } catch {
+        // Fallback
+      }
+    }
+    return {
+      action: 'opened_settings',
+      status: current.status,
+      canAskAgain: false,
+    };
   }
 
-  const notif = getExpoNotifications();
-  if (!notif) return 'undetermined';
-
-  try {
-    const { status } = await notif.requestPermissionsAsync();
-    return (status as PermissionStatus) || 'undetermined';
-  } catch {
-    return 'undetermined';
-  }
+  const requested = await requestNotificationPermissionAsync();
+  return {
+    action: 'requested',
+    status: requested.status,
+    canAskAgain: requested.canAskAgain,
+  };
 }
 
 /**
@@ -220,6 +329,8 @@ export async function registerForPushNotificationsAsync(userId: string): Promise
   status: PermissionStatus;
   token: string | null;
 }> {
+  await setupAndroidNotificationChannelsAsync();
+
   if (customDriver) {
     const perm = await customDriver.requestPermissionsAsync();
     if (perm.status !== 'granted') {
@@ -235,12 +346,12 @@ export async function registerForPushNotificationsAsync(userId: string): Promise
   }
 
   try {
-    const { status: existingStatus } = await notif.getPermissionsAsync();
-    let finalStatus = existingStatus;
+    const existing = await notif.getPermissionsAsync();
+    let finalStatus = existing.status;
 
-    if (existingStatus !== 'granted') {
-      const { status } = await notif.requestPermissionsAsync();
-      finalStatus = status;
+    if (existing.status !== 'granted') {
+      const res = await notif.requestPermissionsAsync();
+      finalStatus = res.status;
     }
 
     if (finalStatus !== 'granted') {
@@ -339,17 +450,25 @@ export function calculateNextReminderTimestamps(params: {
 
 /**
  * Evaluates whether Option A branded pre-prompt modal should be shown on Home dashboard.
- * Shown only for signed-in users when preprompt has not been seen and permission is undetermined.
+ * On Android 13+ (API 33+), getPermissionsAsync() returns { status: 'denied', canAskAgain: true }
+ * before the app has ever requested permission.
+ * Gated to show when: !hasSeenPrePrompt AND (status === 'undetermined' OR (status === 'denied' && canAskAgain === true)).
  */
 export function shouldShowNotificationPrePrompt(params: {
   prepromptSeen: boolean | string | null;
-  permissionStatus: string | null;
+  permissionStatus?: string | null;
+  canAskAgain?: boolean;
   isSignedIn: boolean;
 }): boolean {
-  const { prepromptSeen, permissionStatus, isSignedIn } = params;
+  const { prepromptSeen, permissionStatus, canAskAgain, isSignedIn } = params;
   if (!isSignedIn) return false;
   if (prepromptSeen === true || prepromptSeen === 'true') return false;
-  return permissionStatus === 'undetermined';
+
+  const isPromptable =
+    permissionStatus === 'undetermined' ||
+    (permissionStatus === 'denied' && canAskAgain === true);
+
+  return isPromptable;
 }
 
 export interface SyncReminderParams {
