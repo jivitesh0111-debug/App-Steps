@@ -38,23 +38,25 @@ Deno.serve(async (req: Request) => {
 
     // 1. Authenticate caller using their JWT from Authorization header
     const authHeader = req.headers.get('Authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const bearerMatch = authHeader?.match(/^Bearer\s+(\S+)$/i);
+    const token = bearerMatch?.[1]?.trim();
+
+    if (!token) {
       return new Response(
         JSON.stringify({ error: 'UNAUTHORIZED_MISSING_TOKEN' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    const token = authHeader.replace('Bearer ', '').trim();
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: `Bearer ${token}` } },
       auth: { persistSession: false },
     });
 
-    const { data: { user }, error: authError } = await userClient.auth.getUser();
+    const { data: { user }, error: authError } = await userClient.auth.getUser(token);
     if (authError || !user) {
       return new Response(
-        JSON.stringify({ error: 'UNAUTHORIZED_INVALID_TOKEN', details: authError?.message }),
+        JSON.stringify({ error: 'UNAUTHORIZED_INVALID_TOKEN' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -93,7 +95,6 @@ Deno.serve(async (req: Request) => {
         JSON.stringify({
           error: 'RELATIONAL_CLEANUP_FAILED',
           message: 'Failed to clean up user data. Auth identity preserved for retry.',
-          details: rpcError.message,
         }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
@@ -109,7 +110,6 @@ Deno.serve(async (req: Request) => {
         JSON.stringify({
           error: 'AUTH_DELETION_FAILED',
           message: 'Relational data removed, but Auth deletion encountered an error. Safe to retry.',
-          details: deleteUserError.message,
         }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
@@ -127,10 +127,9 @@ Deno.serve(async (req: Request) => {
     );
 
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown server error';
     console.error('[delete-account] Unhandled exception:', err);
     return new Response(
-      JSON.stringify({ error: 'INTERNAL_SERVER_ERROR', message }),
+      JSON.stringify({ error: 'INTERNAL_SERVER_ERROR' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

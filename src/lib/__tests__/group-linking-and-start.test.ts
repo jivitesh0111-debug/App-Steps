@@ -87,7 +87,10 @@ describe('Project Eligibility Filter (getEligibleProjectsForGroup)', () => {
     const eligible = getEligibleProjectsForGroup(
       sampleProjects,
       15,
-      ['proj-already-linked']
+      ['proj-already-linked'],
+      'Asia/Kolkata',
+      [],
+      '2026-11-26'
     );
 
     const eligibleIds = eligible.map((p) => p.id);
@@ -97,16 +100,37 @@ describe('Project Eligibility Filter (getEligibleProjectsForGroup)', () => {
   });
 
   it('excludes projects with mismatched duration_days', () => {
-    const eligible15 = getEligibleProjectsForGroup(sampleProjects, 15);
+    const eligible15 = getEligibleProjectsForGroup(
+      sampleProjects,
+      15,
+      [],
+      'Asia/Kolkata',
+      [],
+      '2026-11-26'
+    );
     assert.ok(!eligible15.some((p) => p.id === 'proj-30d'));
 
-    const eligible30 = getEligibleProjectsForGroup(sampleProjects, 30);
+    const eligible30 = getEligibleProjectsForGroup(
+      sampleProjects,
+      30,
+      [],
+      'Asia/Kolkata',
+      [],
+      '2026-11-26'
+    );
     assert.ok(eligible30.some((p) => p.id === 'proj-30d'));
     assert.ok(!eligible30.some((p) => p.id === 'proj-today'));
   });
 
   it('excludes non-active (completed, paused, abandoned) projects', () => {
-    const eligible = getEligibleProjectsForGroup(sampleProjects, 15);
+    const eligible = getEligibleProjectsForGroup(
+      sampleProjects,
+      15,
+      [],
+      'Asia/Kolkata',
+      [],
+      '2026-11-26'
+    );
     assert.ok(!eligible.some((p) => p.id === 'proj-completed'));
   });
 
@@ -114,7 +138,10 @@ describe('Project Eligibility Filter (getEligibleProjectsForGroup)', () => {
     const eligible = getEligibleProjectsForGroup(
       sampleProjects,
       15,
-      ['proj-already-linked']
+      ['proj-already-linked'],
+      'Asia/Kolkata',
+      [],
+      '2026-11-26'
     );
     assert.ok(!eligible.some((p) => p.id === 'proj-already-linked'));
   });

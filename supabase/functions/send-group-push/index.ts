@@ -1,6 +1,7 @@
 // supabase/functions/send-group-push/index.ts
 // Secure Challenge Group remote push notification dispatcher.
 // Dispatches batched Expo push notifications for member_joined, group_started, and group_completed.
+// Strictly validates caller JWT, active group membership, group status/role, and token format.
 // Strictly ZERO emojis in titles, bodies, and code.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.48.1';
@@ -10,6 +11,9 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EXPO_TOKEN_REGEX = /^Expo(?:nent)?PushToken\[[^\]]+\]$/;
 
 interface PushRequestBody {
   event_type: 'member_joined' | 'group_started' | 'group_completed';
@@ -44,23 +48,25 @@ Deno.serve(async (req: Request) => {
 
     // 1. Authenticate caller using their JWT from Authorization header
     const authHeader = req.headers.get('Authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const bearerMatch = authHeader?.match(/^Bearer\s+(\S+)$/i);
+    const token = bearerMatch?.[1]?.trim();
+
+    if (!token) {
       return new Response(
         JSON.stringify({ error: 'UNAUTHORIZED_MISSING_TOKEN' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    const token = authHeader.replace('Bearer ', '').trim();
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: `Bearer ${token}` } },
       auth: { persistSession: false },
     });
 
-    const { data: { user }, error: authError } = await userClient.auth.getUser();
+    const { data: { user }, error: authError } = await userClient.auth.getUser(token);
     if (authError || !user) {
       return new Response(
-        JSON.stringify({ error: 'UNAUTHORIZED_INVALID_TOKEN', details: authError?.message }),
+        JSON.stringify({ error: 'UNAUTHORIZED_INVALID_TOKEN' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -69,7 +75,11 @@ Deno.serve(async (req: Request) => {
     const bodyText = await req.text();
     let body: PushRequestBody;
     try {
-      body = JSON.parse(bodyText);
+      const parsed = JSON.parse(bodyText);
+      if (!parsed || typeof parsed !== 'object') {
+        throw new Error('Body must be a JSON object');
+      }
+      body = parsed as PushRequestBody;
     } catch {
       return new Response(
         JSON.stringify({ error: 'INVALID_JSON_BODY' }),
@@ -78,10 +88,15 @@ Deno.serve(async (req: Request) => {
     }
 
     const { event_type, group_id } = body;
-    const validEvents = ['member_joined', 'group_started', 'group_completed'];
-    if (!event_type || !validEvents.includes(event_type) || !group_id) {
+    const validEvents = ['member_joined', 'group_started', 'group_completed'] as const;
+    if (
+      !event_type ||
+      !(validEvents as readonly string[]).includes(event_type) ||
+      typeof group_id !== 'string' ||
+      !UUID_REGEX.test(group_id)
+    ) {
       return new Response(
-        JSON.stringify({ error: 'INVALID_PARAMETERS', details: 'event_type and group_id are required' }),
+        JSON.stringify({ error: 'INVALID_PARAMETERS', details: 'Valid event_type and UUID group_id are required' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -91,26 +106,34 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    // 4. Verify caller belongs to group_id
+    // 4. Verify caller is an active member of group_id
     const { data: callerMembership, error: membershipError } = await adminClient
       .from('group_members')
-      .select('id, user_id')
+      .select('id, user_id, role')
       .eq('group_id', group_id)
       .eq('user_id', user.id)
       .is('left_at', null)
       .maybeSingle();
 
-    if (membershipError || !callerMembership) {
+    if (membershipError) {
+      console.error('[send-group-push] Membership check failed:', membershipError);
+      return new Response(
+        JSON.stringify({ error: 'FAILED_TO_VERIFY_MEMBERSHIP' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (!callerMembership) {
       return new Response(
         JSON.stringify({ error: 'FORBIDDEN_NOT_A_GROUP_MEMBER' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    // 5. Fetch group details (title and member count)
+    // 5. Fetch group details (title, status, and owner) and enforce event authorization
     const { data: groupData, error: groupError } = await adminClient
       .from('challenge_groups')
-      .select('id, name')
+      .select('id, name, status, owner_id')
       .eq('id', group_id)
       .single();
 
@@ -121,6 +144,36 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    if (event_type === 'group_started') {
+      const isOwner = groupData.owner_id === user.id || callerMembership.role === 'owner';
+      if (!isOwner) {
+        return new Response(
+          JSON.stringify({ error: 'FORBIDDEN_OWNER_ONLY' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      if (groupData.status !== 'active') {
+        return new Response(
+          JSON.stringify({ error: 'INVALID_GROUP_STATE' }),
+          { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    } else if (event_type === 'member_joined') {
+      if (groupData.status !== 'waiting' && groupData.status !== 'upcoming') {
+        return new Response(
+          JSON.stringify({ error: 'INVALID_GROUP_STATE' }),
+          { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    } else if (event_type === 'group_completed') {
+      if (groupData.status !== 'completed') {
+        return new Response(
+          JSON.stringify({ error: 'INVALID_GROUP_STATE' }),
+          { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+
     // 6. Fetch all active members in the group
     const { data: activeMembers, error: membersError } = await adminClient
       .from('group_members')
@@ -129,8 +182,9 @@ Deno.serve(async (req: Request) => {
       .is('left_at', null);
 
     if (membersError) {
+      console.error('[send-group-push] Failed to fetch active members:', membersError);
       return new Response(
-        JSON.stringify({ error: 'FAILED_TO_FETCH_MEMBERS', details: membersError.message }),
+        JSON.stringify({ error: 'FAILED_TO_FETCH_MEMBERS' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -155,8 +209,9 @@ Deno.serve(async (req: Request) => {
       .eq('group_notifications_enabled', true);
 
     if (profilesError) {
+      console.error('[send-group-push] Failed to fetch eligible profiles:', profilesError);
       return new Response(
-        JSON.stringify({ error: 'FAILED_TO_FETCH_PROFILES', details: profilesError.message }),
+        JSON.stringify({ error: 'FAILED_TO_FETCH_PROFILES' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -176,15 +231,18 @@ Deno.serve(async (req: Request) => {
       .in('user_id', eligibleUserIds);
 
     if (tokensError) {
+      console.error('[send-group-push] Failed to fetch push tokens:', tokensError);
       return new Response(
-        JSON.stringify({ error: 'FAILED_TO_FETCH_PUSH_TOKENS', details: tokensError.message }),
+        JSON.stringify({ error: 'FAILED_TO_FETCH_PUSH_TOKENS' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     const rawTokens = (tokensData || []).map((t: { expo_push_token: string }) => t.expo_push_token);
-    // Deduplicate tokens
-    const uniqueTokens = Array.from(new Set(rawTokens.filter(Boolean)));
+    // Deduplicate and enforce Expo push token format
+    const uniqueTokens = Array.from(
+      new Set(rawTokens.filter((t): t is string => typeof t === 'string' && EXPO_TOKEN_REGEX.test(t)))
+    );
 
     if (uniqueTokens.length === 0) {
       return new Response(
@@ -215,7 +273,7 @@ Deno.serve(async (req: Request) => {
 
     if (event_type === 'member_joined') {
       title = `New member in ${groupData.name}`;
-      pushBody = `${callerName} joined — ${memberCount} members in lobby.`;
+      pushBody = `${callerName} joined - ${memberCount} members in lobby.`;
     } else if (event_type === 'group_started') {
       title = `${groupData.name} has started`;
       pushBody = `Day 1 is live. Log today's progress to get on the board.`;
@@ -269,10 +327,9 @@ Deno.serve(async (req: Request) => {
     );
 
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown server error';
     console.error('[send-group-push] Unhandled exception:', err);
     return new Response(
-      JSON.stringify({ error: 'INTERNAL_SERVER_ERROR', message }),
+      JSON.stringify({ error: 'INTERNAL_SERVER_ERROR' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

@@ -41,7 +41,7 @@ Before deploying App Steps to production and releasing mobile builds (iOS App St
 
 ## 5. Use a Separate Production Supabase Project
 - **Action**:
-  - Provision a dedicated Supabase project for production, completely separate from the development / test environment (`oqaizlactjqvihnrnwzf`).
+  - Provision a dedicated Supabase project for production, completely separate from the development / test environment (`<dev-project-ref>`).
   - Run all production database migrations (`000001` through `000009`) in sequence.
   - Verify that Row Level Security (RLS) is enabled and verified on all public tables by running `supabase/tests/rls_verification.sql` and `supabase/tests/rls_consent_tests.sql`.
   - Populate production `.env` / EAS Secrets with the production project URL and publishable key:
