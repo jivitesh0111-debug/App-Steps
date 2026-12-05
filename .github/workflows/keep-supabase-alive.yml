@@ -11,9 +11,10 @@ jobs:
     steps:
       - name: Ping Supabase API
         run: |
+          BASE_URL="${{ secrets.SUPABASE_URL }}"
+          BASE_URL="${BASE_URL%/}"
           status=$(curl -s -o /dev/null -w "%{http_code}" \
-            "${{ secrets.SUPABASE_URL }}/rest/v1/" \
-            -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}" \
-            -H "Authorization: Bearer ${{ secrets.SUPABASE_ANON_KEY }}")
-          echo "Supabase response: $status"
+            "${BASE_URL}/auth/v1/health" \
+            -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}")
+          echo "Supabase health status: $status"
           [ "$status" -eq 200 ]
