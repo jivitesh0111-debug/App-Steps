@@ -7,26 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [1.0.0-alpha] - 2026-12-01
 
 ### Added
-- **Core Sprint Tracker:**
-  - 15-day and 30-day sprint creation with built-in and custom categories, target milestones (up to 10 per project), and visual sprint calendar grids.
-  - Timezone-aware daily progress logging via secure `save_daily_log` RPC with completion, blocker, next-step, and time-spent tracking.
-  - Project lifecycle transitions (active, paused, completed, abandoned) with detailed completion and post-abandonment summaries, offline cache hydration, and automatic error auto-scrolling.
+- **15 & 30-Day Personal Sprints:**
+  - Focused sprint creation with built-in and custom categories, target milestones (up to 10 per sprint), and monthly visual sprint calendars.
+  - Timezone-aware daily progress logging through the `save_daily_log` RPC covering shipped work, blockers, next steps, and minutes invested.
+  - Project lifecycle transitions (active, paused, completed, abandoned) with detailed completion and post-abandonment summaries, achievement badges, completion confetti, offline cache hydration, and automatic error scrolling.
 - **Fair Challenge Groups:**
-  - Group creation and joining via cryptographically hashed 256-bit invite tokens (`challenge_groups`, `group_members`).
-  - Waiting Lobby workflow enforcing a minimum of 2 members before the owner can start a sprint.
-  - Strict zero-head-start leaderboard scoring counting only qualifying daily logs and milestones within the `[start_date, end_date]` challenge window against an equal `duration_days` denominator.
-  - Opt-in milestone count visibility (`share_milestones`) keeping individual project IDs and daily notes private.
-- **Custom Avatar Cropper & Identity:**
-  - Interactive circular avatar cropper powered by `react-native-gesture-handler` (1-finger pan + 2-finger pinch-to-zoom) and `expo-image-manipulator`.
-  - 8 built-in flat-vector character avatars alongside Supabase Storage custom avatar uploads.
-  - Post-verification `@username` claiming and live availability checks (`check_username_available`, `update_user_profile_identity`) with a 30-day username change cooldown.
-- **Notifications & Privacy-First Permissions:**
-  - Branded notification pre-prompt modal scoped per user account with Android 13+ (`canAskAgain`) detection and pre-created notification channels (`daily-reminders`, `group-alerts`).
-  - Offline daily reminder scheduler with automatic same-day silencing after logging and configurable evening hours (`7 PM` - `10 PM`).
-  - Remote Challenge Group push notifications dispatched via the `send-group-push` Edge Function.
-  - Dedicated `Permissions` screen (`app/permissions.tsx`) with live foreground `AppState` status refresh and zero-surveillance commitments.
-- **Theme, Motion & Haptics:**
-  - Warm-White Light (`#FBFBF9`) and Pure-Black Dark (`#0B0B0C`) themes with `Plus Jakarta Sans` typography, 4-accent palette (`#C6F36B`, `#FF805D`, `#82B8FF`, `#C5A5FF`), centralized soft-haptics engine, Reduce Motion compliance, and completion confetti celebrations.
+  - Group creation and joining via hashed private invite codes (`challenge_groups`, `group_members`).
+  - Waiting Lobby workflow requiring at least 2 joined members before the group owner starts the sprint.
+  - Zero-head-start leaderboard scoring counting only qualifying daily logs and completed milestones inside the shared `[start_date, end_date]` window against an equal `duration_days` denominator.
+  - Opt-in milestone count sharing (`share_milestones`) while keeping each member's project IDs and daily notes private.
+- **Custom Profiles & Avatars:**
+  - Interactive circular avatar cropper with 1-finger pan, 2-finger pinch-to-zoom, and cloud avatar upload.
+  - 8 built-in flat-vector character avatars alongside Android's on-demand photo picker.
+  - Post-verification `@username` claiming with live availability checks (`check_username_available`, `update_user_profile_identity`) and a 30-day change cooldown.
+- **Smart Notifications & Permissions:**
+  - User-scoped notification pre-prompt modal with Android 13+ (`canAskAgain`) permission detection and pre-created notification channels (`daily-reminders`, `group-alerts`).
+  - Offline local daily check-in reminders with automatic same-day silencing after logging and configurable evening reminder hours (`7 PM` to `10 PM`).
+  - Remote Challenge Group push alerts for member joins and sprint starts, plus per-account notification toggles.
+  - Dedicated `Permissions` screen (`app/permissions.tsx`) displaying live system access states and foreground status refresh.
+- **Themes, Launcher Icons & Tactile Polish:**
+  - Warm-White Light (`#F5F5F0`) and Pure-Black Dark (`#000000`) themes with `Plus Jakarta Sans` typography, Acid Lime (`#C6F36B`), Coral (`#FF805D`), Lilac (`#C5A5FF`), and Code Blue (`#82B8FF`) accents, soft haptic feedback, and Reduce Motion support.
+  - Custom Acid Lime and black broken-ring app launcher icons, Android adaptive foreground/monochrome safe-zone icons, splash screen icon, and web favicon.
 - **Security Hardening:**
-  - Row-Level Security enabled across every `public` table, `security_invoker = true` enforced on `challenge_group_members`, strict ownership policies and column-level update grants, pinned `search_path = ''` on database functions and triggers, and strict JWT + active-membership validation in Edge Functions.
-  - PKCE mobile OAuth flow, chunked `expo-secure-store` session persistence, mandatory Terms & Privacy consent gate, and 4-step self-service account deletion (`delete-account`).
+  - Row-Level Security enabled across every `public` table, `security_invoker = true` enforced on `challenge_group_members`, strict ownership policies and column-level update grants, pinned `search_path = ''` on database functions and triggers, and strict JWT plus active-membership validation in Edge Functions.
+  - PKCE mobile OAuth flow, chunked `expo-secure-store` session persistence, mandatory Terms & Privacy consent gate, and permanent self-service account deletion (`delete-account`).
